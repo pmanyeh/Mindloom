@@ -17,6 +17,7 @@ describe("buildTemplate", () => {
 
   it("gives the expected starter structure per template", () => {
     expect(buildTemplate("blank").root.children).toHaveLength(0);
+    expect(buildTemplate("blank").root.topic).toBe("中心主題");
     expect(buildTemplate("brainstorm").root.children.map((c) => c.topic)).toEqual([
       "Who",
       "What",

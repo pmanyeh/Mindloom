@@ -11,6 +11,7 @@ import type { MindMapHandle } from "../mindmap";
 import { findAnyNode } from "../mindmap/flow/ops";
 import type { MapNode, MindMapDoc } from "../model/types";
 import { outlineRows } from "../outline";
+import { isEditableElement } from "../ui";
 
 // Guided walk (presentation tour): step through every topic in depth-first outline order with a
 // spotlight + speaker notes. Lifted out of App; behaviour is verbatim. The hook owns the step index +
@@ -109,14 +110,7 @@ export function useGuidedWalk(opts: {
       }
       // While walking, ←/→ step through topics (ignored when typing in a field/editor).
       if (walk != null && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
-        const el = document.activeElement;
-        const typing =
-          el instanceof HTMLElement &&
-          (el.isContentEditable ||
-            el.tagName === "INPUT" ||
-            el.tagName === "TEXTAREA" ||
-            el.tagName === "SELECT");
-        if (typing) return;
+        if (isEditableElement(document.activeElement)) return;
         e.preventDefault();
         step(e.key === "ArrowRight" ? 1 : -1);
       }

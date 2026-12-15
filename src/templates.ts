@@ -20,7 +20,7 @@ function doc(title: string, children: MapNode[]): MindMapDoc {
 }
 
 export const templates: MapTemplate[] = [
-  { id: "blank", name: "Blank", build: () => doc("Untitled map", []) },
+  { id: "blank", name: "Blank", build: () => doc("中心主題", []) },
   {
     id: "brainstorm",
     name: "Brainstorm",

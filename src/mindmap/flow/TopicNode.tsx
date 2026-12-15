@@ -416,6 +416,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
   // Type-to-edit: when edit was started by typing a character on the selected node, seed the editor
   // with that character (caret at the end) instead of the existing topic + select-all.
   const seed = isEditing ? (editing?.seed ?? null) : null;
+  const liveEdit = isEditing && !!editing?.liveEdit;
   const editRef = useRef<HTMLDivElement>(null);
   // Hover state drives the lift/shadow (#5) and reveals the ＋ add affordances (#1). Mouse/pen only:
   // a tap fires a compat mouseenter with no matching mouseleave, so touch "hover" used to stick after
@@ -448,6 +449,11 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
     null,
   );
   const singleSelected = selected && !multiSelected && !isEditing;
+  // Standby IME capture: when a single topic is selected (not yet editing, not read-only), keep the
+  // exact same `editRef` element mounted and invisibly focused so Windows 注音 / Pinyin / CJK IME
+  // receives the very first keystroke without dropping it or cancelling composition on focus move.
+  const standbyIme = singleSelected && !editing?.readOnly;
+  const mountEditor = isEditing || standbyIme;
   // Measure the box HEIGHT while this node is the sole selection, and keep it current via a
   // ResizeObserver — so the clearance gate re-evaluates whenever the content that affects height
   // (text, wrap cap, font) changes, without listing those as effect deps (biome) and without a static
@@ -623,11 +629,52 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
     [editing, id, tagTrigger],
   );
 
+  // Standby IME arming: keep the invisible capture sink empty and focused while this topic is the
+  // sole selection and the canvas owns focus (never steal focus from Notes, Search, Inspector, or dialogs).
+  useEffect(() => {
+    if (!standbyIme || !editRef.current) return;
+    const el = editRef.current;
+    el.textContent = "";
+    const active = document.activeElement;
+    const interactiveFocused =
+      active instanceof HTMLElement &&
+      (/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(active.tagName) ||
+        active.getAttribute("role") === "menuitem" ||
+        !!active.closest("[data-mm-menu], [role='dialog']"));
+    const canvasOwnsFocus =
+      !interactiveFocused &&
+      !document.querySelector("[data-mm-menu]") &&
+      (!active ||
+        active === document.body ||
+        active === document.documentElement ||
+        (active instanceof Element && !!active.closest("#mm-canvas")));
+    if (!canvasOwnsFocus) return;
+    let raf = 0;
+    let tries = 0;
+    const arm = () => {
+      el.focus({ preventScroll: true });
+      if (document.activeElement === el) return;
+      if (tries++ < 10 && typeof requestAnimationFrame === "function") {
+        raf = requestAnimationFrame(arm);
+      }
+    };
+    arm();
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [standbyIme]);
+
   // On entering edit mode: seed the text, focus, and select all (uncontrolled — React must
   // not re-render over the user's keystrokes, so the text is set imperatively, once).
   useEffect(() => {
     if (!isEditing || !editRef.current) return;
     const el = editRef.current;
+    // Seamless live-IME / direct-input handoff from the standby sink: the browser is ALREADY
+    // composing inside `el`, so never overwrite textContent or reset selection/focus.
+    if (liveEdit) {
+      syncMenus();
+      return;
+    }
     // Type-to-edit seeds with the typed character (plain text); otherwise seed with the rich HTML so
     // existing formatting stays editable, else the plain topic.
     if (seed !== null) el.textContent = seed;
@@ -661,7 +708,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
     return () => {
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [isEditing, topic, richHtml, seed, syncMenus]);
+  }, [isEditing, liveEdit, topic, richHtml, seed, syncMenus]);
 
   // Leaving edit mode tears both menus down so they can't linger with stale items on the next edit.
   useEffect(() => {
@@ -1001,25 +1048,67 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
             </span>
           ) : null}
           {isEditing ? <RichEditToolbar editRef={editRef} /> : null}
-          {isEditing ? (
-            <span style={{ position: "relative", display: "inline-block" }}>
+          <span style={{ position: "relative", display: "inline-block" }}>
+            {!isEditing ? (
+              richHtml ? (
+                // biome-ignore lint/security/noDangerouslySetInnerHtml: richHtml is sanitised in io/richText
+                <span dangerouslySetInnerHTML={{ __html: richHtml }} />
+              ) : (
+                topic
+              )
+            ) : null}
+            {mountEditor ? (
               <span
                 ref={editRef}
                 contentEditable
                 suppressContentEditableWarning
+                data-mm-ime-standby={isEditing ? undefined : "true"}
+                aria-hidden={isEditing ? undefined : true}
+                tabIndex={isEditing ? undefined : -1}
                 // contentEditable already exposes an implicit textbox role + focusability; just name it.
                 aria-label={
-                  topic ? t("canvas.node.editTopicNamed", { topic }) : t("canvas.node.editTopic")
+                  isEditing
+                    ? topic
+                      ? t("canvas.node.editTopicNamed", { topic })
+                      : t("canvas.node.editTopic")
+                    : undefined
                 }
                 spellCheck={editing?.spellcheck ?? false}
                 className="nodrag nopan"
-                style={{ outline: "none", display: "inline-block", minWidth: 16 }}
+                style={
+                  isEditing
+                    ? { outline: "none", display: "inline-block", minWidth: 16 }
+                    : {
+                        position: "absolute",
+                        inset: 0,
+                        opacity: 0,
+                        caretColor: "transparent",
+                        pointerEvents: "none",
+                        outline: "none",
+                        overflow: "hidden",
+                        whiteSpace: "pre-wrap",
+                      }
+                }
+                onCompositionStart={() => {
+                  if (!isEditing) editing?.beginLiveEdit(id);
+                }}
                 // Also re-sync on keyup/click so the link menu tracks caret moves (arrow keys, clicks),
                 // not just text changes — onInput alone misses a caret that moves without editing.
-                onInput={syncMenus}
-                onKeyUp={syncMenus}
-                onClick={syncMenus}
+                onInput={() => {
+                  if (!isEditing) {
+                    if ((editRef.current?.textContent ?? "").length > 0) editing?.beginLiveEdit(id);
+                    return;
+                  }
+                  syncMenus();
+                }}
+                onKeyUp={() => {
+                  if (isEditing) syncMenus();
+                }}
+                onClick={() => {
+                  if (isEditing) syncMenus();
+                }}
                 onKeyDown={(e) => {
+                  if (!isEditing) return;
                   // An open menu owns Arrow/Enter/Tab/Escape; anything else falls through to normal
                   // typing (and re-filters via onInput/onKeyUp). Slash and link menus never co-exist.
                   if (slashOpen) {
@@ -1066,7 +1155,10 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
                       metaKey: e.metaKey,
                       shiftKey: e.shiftKey,
                       altKey: e.altKey,
-                      isComposing: e.nativeEvent.isComposing,
+                      isComposing:
+                        e.nativeEvent.isComposing ||
+                        e.key === "Process" ||
+                        e.nativeEvent.keyCode === 229,
                       preventDefault: () => e.preventDefault(),
                     },
                     {
@@ -1082,94 +1174,89 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
                     },
                   );
                 }}
-                onBlur={() => editing?.commitEdit(id, editRef.current?.innerHTML ?? "")}
+                onBlur={() => {
+                  if (!isEditing) return;
+                  editing?.commitEdit(id, editRef.current?.innerHTML ?? "");
+                }}
               />
-              {slashOpen ? (
-                // Plain buttons (not an ARIA listbox): keyboard focus stays in the editor — the menu is
-                // driven by the editor's keydown + aria-pressed reflects the highlighted row — so a
-                // focusable listbox would fight the contentEditable. Buttons are natively interactive.
-                <div
-                  className="nodrag nopan mm-slash-menu"
-                  aria-label={t("canvas.menu.insertCommand")}
-                >
-                  {slashItems.map((cmd, i) => (
-                    <button
-                      key={cmd.id}
-                      type="button"
-                      aria-pressed={i === slashIndex}
-                      // Keep focus in the editor (a blur would commit/discard the node before the
-                      // command runs); the click still fires.
-                      onMouseDown={(e) => e.preventDefault()}
-                      onMouseEnter={() => setSlashIndex(i)}
-                      onClick={() => editing?.runSlashCommand(id, cmd.id)}
-                      data-active={i === slashIndex || undefined}
-                      className="mm-slash-item"
-                    >
-                      <span>{cmd.label}</span>
-                      {cmd.hint ? <span className="mm-slash-hint">{cmd.hint}</span> : null}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {linkOpen ? (
-                <div
-                  className="nodrag nopan mm-slash-menu"
-                  aria-label={t("canvas.menu.linkToTopic")}
-                >
-                  {linkItems.map((cand, i) => (
-                    <button
-                      key={cand.id}
-                      type="button"
-                      aria-pressed={i === linkIndex}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onMouseEnter={() => setLinkIndex(i)}
-                      onClick={() => selectLink(cand)}
-                      data-active={i === linkIndex || undefined}
-                      className="mm-slash-item"
-                    >
-                      <span>{cand.label}</span>
-                      <span className="mm-slash-hint">🔗</span>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {tagOpen ? (
-                <div className="nodrag nopan mm-slash-menu" aria-label={t("common.addTag")}>
-                  {tagItems.map((tag, i) => {
-                    // The first row for a brand-new (not-yet-existing) tag reads as "create".
-                    const isNew =
-                      i === 0 &&
-                      tag.trim().length > 0 &&
-                      !(editing?.tagCandidates() ?? []).some(
-                        (t) => t.toLowerCase() === tag.toLowerCase(),
-                      );
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        aria-pressed={i === tagIndex}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onMouseEnter={() => setTagIndex(i)}
-                        onClick={() => selectTag(tag)}
-                        data-active={i === tagIndex || undefined}
-                        className="mm-slash-item"
-                      >
-                        <span>
-                          {isNew ? t("canvas.slash.newTagPrefix") : ""}#{tag}
-                        </span>
-                        <span className="mm-slash-hint">🏷️</span>
-                      </button>
+            ) : null}
+            {slashOpen ? (
+              // Plain buttons (not an ARIA listbox): keyboard focus stays in the editor — the menu is
+              // driven by the editor's keydown + aria-pressed reflects the highlighted row — so a
+              // focusable listbox would fight the contentEditable. Buttons are natively interactive.
+              <div
+                className="nodrag nopan mm-slash-menu"
+                aria-label={t("canvas.menu.insertCommand")}
+              >
+                {slashItems.map((cmd, i) => (
+                  <button
+                    key={cmd.id}
+                    type="button"
+                    aria-pressed={i === slashIndex}
+                    // Keep focus in the editor (a blur would commit/discard the node before the
+                    // command runs); the click still fires.
+                    onMouseDown={(e) => e.preventDefault()}
+                    onMouseEnter={() => setSlashIndex(i)}
+                    onClick={() => editing?.runSlashCommand(id, cmd.id)}
+                    data-active={i === slashIndex || undefined}
+                    className="mm-slash-item"
+                  >
+                    <span>{cmd.label}</span>
+                    {cmd.hint ? <span className="mm-slash-hint">{cmd.hint}</span> : null}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {linkOpen ? (
+              <div className="nodrag nopan mm-slash-menu" aria-label={t("canvas.menu.linkToTopic")}>
+                {linkItems.map((cand, i) => (
+                  <button
+                    key={cand.id}
+                    type="button"
+                    aria-pressed={i === linkIndex}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onMouseEnter={() => setLinkIndex(i)}
+                    onClick={() => selectLink(cand)}
+                    data-active={i === linkIndex || undefined}
+                    className="mm-slash-item"
+                  >
+                    <span>{cand.label}</span>
+                    <span className="mm-slash-hint">🔗</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {tagOpen ? (
+              <div className="nodrag nopan mm-slash-menu" aria-label={t("common.addTag")}>
+                {tagItems.map((tag, i) => {
+                  // The first row for a brand-new (not-yet-existing) tag reads as "create".
+                  const isNew =
+                    i === 0 &&
+                    tag.trim().length > 0 &&
+                    !(editing?.tagCandidates() ?? []).some(
+                      (t) => t.toLowerCase() === tag.toLowerCase(),
                     );
-                  })}
-                </div>
-              ) : null}
-            </span>
-          ) : richHtml ? (
-            // biome-ignore lint/security/noDangerouslySetInnerHtml: richHtml is sanitised in io/richText
-            <span dangerouslySetInnerHTML={{ __html: richHtml }} />
-          ) : (
-            topic
-          )}
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      aria-pressed={i === tagIndex}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onMouseEnter={() => setTagIndex(i)}
+                      onClick={() => selectTag(tag)}
+                      data-active={i === tagIndex || undefined}
+                      className="mm-slash-item"
+                    >
+                      <span>
+                        {isNew ? t("canvas.slash.newTagPrefix") : ""}#{tag}
+                      </span>
+                      <span className="mm-slash-hint">🏷️</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </span>
           {hyperlink ? (
             <button
               type="button"

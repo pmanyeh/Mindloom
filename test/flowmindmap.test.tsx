@@ -130,6 +130,10 @@ const nodeEl = (container: HTMLElement, id: string): Element => {
   if (!el) throw new Error(`node ${id} not rendered`);
   return el;
 };
+const activeEditor = (container: HTMLElement): HTMLElement | null =>
+  container.querySelector('[contenteditable="true"]:not([data-mm-ime-standby])');
+const standbyEditor = (container: HTMLElement): HTMLElement | null =>
+  container.querySelector('[contenteditable="true"][data-mm-ime-standby="true"]');
 const openMenu = () => document.querySelector("[data-mm-menu]") as HTMLElement | null;
 
 describe("FlowMindMap canvas", () => {
@@ -391,7 +395,7 @@ describe("FlowMindMap canvas", () => {
     const { container, h } = mount();
     run(() => h.focusNode("a"));
     run(() => fireEvent.keyDown(document, { key: "X" }));
-    const editable = container.querySelector('[contenteditable="true"]');
+    const editable = activeEditor(container);
     expect(editable).toBeTruthy();
     expect(editable?.textContent).toBe("X"); // seeded with the typed char, not the old topic
   });
@@ -400,7 +404,7 @@ describe("FlowMindMap canvas", () => {
     const { container, h } = mount();
     run(() => h.focusNode("a"));
     run(() => fireEvent.keyDown(document, { key: "b", ctrlKey: true })); // a shortcut, not an edit
-    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+    expect(activeEditor(container)).toBeNull();
   });
 
   it("slash menu: typing / opens the command menu; Enter runs a command and preserves the topic", () => {
@@ -408,7 +412,7 @@ describe("FlowMindMap canvas", () => {
     run(() => h.focusNode("b")); // Beta, no children
     // Type-to-edit with "/" seeds the editor and opens the slash menu (all commands, index 0 = child).
     run(() => fireEvent.keyDown(document, { key: "/" }));
-    const editable = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    const editable = activeEditor(container) as HTMLElement;
     expect(editable).toBeTruthy();
     expect(screen.getByRole("button", { name: /Add child topic/ })).toBeTruthy();
     onChange.mockClear();
@@ -424,7 +428,7 @@ describe("FlowMindMap canvas", () => {
     const { container, h, onChange } = mount();
     run(() => h.focusNode("b"));
     run(() => fireEvent.keyDown(document, { key: "/" }));
-    const editable = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    const editable = activeEditor(container) as HTMLElement;
     // Narrow to the Due-today command by setting the editor text + firing input.
     editable.textContent = "/due";
     run(() => fireEvent.input(editable));
@@ -452,7 +456,7 @@ describe("FlowMindMap canvas", () => {
     const { container, h, onChange } = mount(); // root > [a "Alpha" (→ a1 "Alpha 1"), b "Beta"]
     run(() => h.focusNode("b"));
     run(() => fireEvent.keyDown(document, { key: "F2" })); // enter edit on Beta
-    const editable = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    const editable = activeEditor(container) as HTMLElement;
     // Author a wiki link.
     typeInEditor(editable, "[[Al");
     // Both "Alpha" and "Alpha 1" match "Al"; the menu is open with ≥2 candidates.
@@ -469,7 +473,7 @@ describe("FlowMindMap canvas", () => {
     // b already has a primary link, so the autocomplete should add to the extras.
     run(() => h.focusNode("b"));
     run(() => fireEvent.keyDown(document, { key: "F2" }));
-    const editable = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    const editable = activeEditor(container) as HTMLElement;
     typeInEditor(editable, "[[Alpha");
     run(() => fireEvent.keyDown(editable, { key: "Enter" })); // → primary #node=a
     // Author another link to "Alpha 1".
@@ -487,7 +491,7 @@ describe("FlowMindMap canvas", () => {
     const { container, h } = mount();
     run(() => h.focusNode("b"));
     run(() => fireEvent.keyDown(document, { key: "F2" }));
-    const editable = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    const editable = activeEditor(container) as HTMLElement;
     typeInEditor(editable, "[[Al");
     expect(container.querySelectorAll(".mm-slash-item").length).toBeGreaterThanOrEqual(2);
     // Escape closes it — and the keyup re-sync must NOT reopen it (the bug this guards).
@@ -503,7 +507,7 @@ describe("FlowMindMap canvas", () => {
     const { container, h } = mount();
     run(() => h.focusNode("b"));
     run(() => fireEvent.keyDown(document, { key: "/" })); // seeds "/", opens the menu
-    const editable = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    const editable = activeEditor(container) as HTMLElement;
     expect(container.querySelectorAll(".mm-slash-item").length).toBeGreaterThanOrEqual(1);
     run(() => fireEvent.keyDown(editable, { key: "Escape" }));
     run(() => fireEvent.keyUp(editable, { key: "Escape" }));
@@ -514,7 +518,7 @@ describe("FlowMindMap canvas", () => {
     const { container, h, onChange } = mount();
     run(() => h.focusNode("b"));
     run(() => fireEvent.keyDown(document, { key: "F2" }));
-    const editable = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    const editable = activeEditor(container) as HTMLElement;
     // A formatted buffer: bold "Beta" then a wiki token typed after it.
     editable.innerHTML = "<b>Beta</b> [[Al";
     const range = document.createRange();
@@ -600,34 +604,34 @@ describe("FlowMindMap canvas", () => {
     expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: "root" }));
     expect(onChange).not.toHaveBeenCalled();
 
-    // Q1-1a: Enter on Root creates a Main Topic child in selected state (NOT inline editing).
+    // Q1-1a: Enter on Root creates a 主要主題 child in selected state (NOT inline editing).
     run(() => fireEvent.keyDown(document, { key: "Enter" }));
-    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+    expect(activeEditor(container)).toBeNull();
     let doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
     const fromRoot = doc.root.children.at(-1);
-    expect(fromRoot?.topic).toBe("Main Topic");
+    expect(fromRoot?.topic).toBe("主要主題");
     expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: fromRoot?.id }));
 
     // Q1-4a: Pressing Enter on an untyped new topic creates another sibling.
     run(() => fireEvent.keyDown(document, { key: "Enter" }));
     doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
     expect(doc.root.children).toHaveLength(4);
-    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+    expect(activeEditor(container)).toBeNull();
 
     // Q2-1: Shift+Enter on "a" inserts a sibling ABOVE "a" (index 0).
     run(() => h.focusNode("a"));
     run(() => fireEvent.keyDown(document, { key: "Enter", shiftKey: true }));
     doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
-    expect(doc.root.children[0].topic).toBe("Main Topic");
+    expect(doc.root.children[0].topic).toBe("主要主題");
     expect(doc.root.children[1].id).toBe("a");
 
-    // Q2-1: Insert on "a" appends a Subtopic child in selected state.
+    // Q2-1: Insert on "a" appends a 副主題 child in selected state.
     run(() => h.focusNode("a"));
     run(() => fireEvent.keyDown(document, { key: "Insert" }));
     doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
     const sub = doc.root.children.find((n) => n.id === "a")?.children.at(-1);
-    expect(sub?.topic).toBe("Subtopic");
-    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+    expect(sub?.topic).toBe("副主題");
+    expect(activeEditor(container)).toBeNull();
   });
 
   it("MM-BEH-001 Q1/Q2/Q3: inline Enter commits only, Shift+Enter breaks lines, Tab stays editing, Insert adds child, Escape reverts", () => {
@@ -637,8 +641,7 @@ describe("FlowMindMap canvas", () => {
     run(() => fireEvent.keyDown(document, { key: "Enter" }));
     const createdId = (onSelect.mock.calls.at(-1)?.[0] as { id: string }).id;
     run(() => fireEvent.keyDown(document, { key: "X" }));
-    const editable = () =>
-      container.querySelector('[contenteditable="true"]') as HTMLElement | null;
+    const editable = () => activeEditor(container);
     expect(editable()?.textContent).toBe("X");
     run(() => fireEvent.keyDown(editable() as HTMLElement, { key: "Tab" }));
     expect(editable()).toBeTruthy(); // Q1-4c: Tab keeps edit open
@@ -655,9 +658,7 @@ describe("FlowMindMap canvas", () => {
     run(() => fireEvent.keyDown(document, { key: "Insert" }));
     const subId = (onSelect.mock.calls.at(-1)?.[0] as { id: string }).id;
     run(() => fireEvent.keyDown(document, { key: "Escape" })); // Q3-3a untyped Escape keeps node
-    expect(findAnyNode(onChange.mock.calls.at(-1)?.[0] as MindMapDoc, subId)?.topic).toBe(
-      "Subtopic",
-    );
+    expect(findAnyNode(onChange.mock.calls.at(-1)?.[0] as MindMapDoc, subId)?.topic).toBe("副主題");
     run(() => fireEvent.keyDown(document, { key: "N" }));
     const edSub = editable() as HTMLElement;
     edSub.innerHTML = "NewText";
@@ -667,7 +668,7 @@ describe("FlowMindMap canvas", () => {
     });
     expect(editable()).toBeNull();
     doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
-    expect(findAnyNode(doc, subId)?.topic).toBe("Subtopic");
+    expect(findAnyNode(doc, subId)?.topic).toBe("副主題");
     expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: subId }));
 
     // Q2-2: Inline Shift+Enter inserts a line break, then Insert commits and adds a child.
@@ -689,7 +690,7 @@ describe("FlowMindMap canvas", () => {
     const nodeA = findAnyNode(doc, "a");
     expect(nodeA?.topic).toBe("Line 1\nLine 2");
     expect(nodeA?.topicRich).toBe("Line 1<br>Line 2");
-    expect(nodeA?.children.at(-1)?.topic).toBe("Subtopic");
+    expect(nodeA?.children.at(-1)?.topic).toBe("副主題");
 
     // Native JSON data-safety regression: round-trip preserves multiline topic and unaffected IDs.
     const roundTripped = parseDoc(serializeDoc(doc));
@@ -701,21 +702,21 @@ describe("FlowMindMap canvas", () => {
   it("MM-BEH-001 Q3/Q6: blur commits + pane click clears selection; two-step Undo/Redo for create + text edit", () => {
     const { container, h, onChange, onSelect } = mount(); // root > [a (> a1), b]
     // Q6-1a & Q6-1b: select "a" → Enter (create) → type "X" → Enter (commit) →
-    // 1st Ctrl+Z reverts text to "Main Topic" keeping new node selected →
+    // 1st Ctrl+Z reverts text to "主要主題" keeping new node selected →
     // Ctrl+Y restores "X" keeping new node selected →
     // 2x Ctrl+Z removes new node and restores selection to "a".
     run(() => h.focusNode("a"));
     run(() => fireEvent.keyDown(document, { key: "Enter" }));
     const newId = (onSelect.mock.calls.at(-1)?.[0] as { id: string }).id;
     run(() => fireEvent.keyDown(document, { key: "X" }));
-    const ed = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    const ed = activeEditor(container) as HTMLElement;
     run(() => fireEvent.keyDown(ed, { key: "Enter" }));
     expect(findAnyNode(onChange.mock.calls.at(-1)?.[0] as MindMapDoc, newId)?.topic).toBe("X");
 
-    // 1st Ctrl+Z: text reverts to default "Main Topic", node stays selected.
+    // 1st Ctrl+Z: text reverts to default "主要主題", node stays selected.
     run(() => fireEvent.keyDown(document, { key: "z", ctrlKey: true }));
     let doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
-    expect(findAnyNode(doc, newId)?.topic).toBe("Main Topic");
+    expect(findAnyNode(doc, newId)?.topic).toBe("主要主題");
     expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: newId }));
 
     // Ctrl+Y: restores "X" with node selected.
@@ -733,7 +734,7 @@ describe("FlowMindMap canvas", () => {
 
     // Q3-2b: Editing existing "a" then clicking blank canvas commits text and clears selection.
     run(() => fireEvent.keyDown(document, { key: "F2" }));
-    const edA = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    const edA = activeEditor(container) as HTMLElement;
     edA.innerHTML = "A-temp";
     const pane = container.querySelector(".react-flow__pane") as HTMLElement;
     run(() => {
@@ -743,6 +744,47 @@ describe("FlowMindMap canvas", () => {
     doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
     expect(findAnyNode(doc, "a")?.topic).toBe("A-temp");
     expect(onSelect).toHaveBeenLastCalledWith(null);
+  });
+
+  it("seamless IME (注音 / CJK) + digit/letter direct typing on a selected topic without dropping the first stroke", () => {
+    const { container, h, onChange, onSelect } = mount(); // root > [a (> a1), b]
+    run(() => h.focusNode("root"));
+    run(() => fireEvent.keyDown(document, { key: "Enter" }));
+    const newId = (onSelect.mock.calls.at(-1)?.[0] as { id: string }).id;
+    // Standby IME sink is mounted and focused while the node stays visually non-editing.
+    const standby = standbyEditor(container);
+    expect(standby).toBeTruthy();
+    expect(activeEditor(container)).toBeNull();
+    expect(document.activeElement).toBe(standby);
+
+    // Windows 注音 starts with key="Process" + compositionstart directly on the focused standby node.
+    run(() => {
+      fireEvent.keyDown(standby as HTMLElement, { key: "Process" });
+      fireEvent.compositionStart(standby as HTMLElement);
+    });
+    // The EXACT same DOM element transitioned in-place to active edit (zero unmount / zero lost stroke).
+    const live = activeEditor(container);
+    expect(live).toBe(standby);
+    expect(live?.dataset.mmImeStandby).toBeUndefined();
+
+    // Browser composes "ㄅㄢˋ" → commits "半" → user presses Enter to finish editing.
+    (live as HTMLElement).textContent = "半";
+    run(() => fireEvent.compositionEnd(live as HTMLElement));
+    run(() => fireEvent.keyDown(live as HTMLElement, { key: "Enter" }));
+    expect(activeEditor(container)).toBeNull();
+    let doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(findAnyNode(doc, newId)?.topic).toBe("半");
+
+    // Digit typing ("1") on the focused standby sink replaces the topic text cleanly.
+    const standby2 = standbyEditor(container) as HTMLElement;
+    expect(standby2).toBeTruthy();
+    run(() => fireEvent.keyDown(standby2, { key: "1" }));
+    const digitEd = activeEditor(container) as HTMLElement;
+    expect(digitEd.textContent).toBe("1");
+    digitEd.textContent = "1234";
+    run(() => fireEvent.keyDown(digitEd, { key: "Enter" }));
+    doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(findAnyNode(doc, newId)?.topic).toBe("1234");
   });
 
   it("drops a URL onto the canvas as a floating topic", () => {
@@ -993,7 +1035,7 @@ describe("FlowMindMap canvas", () => {
     // Clicking ＋ adds a child and drops straight into editing it.
     run(() => fireEvent.click(addChildBtn));
     expect(onChange).toHaveBeenCalled();
-    expect(container.querySelector('[contenteditable="true"]')).toBeTruthy();
+    expect(activeEditor(container)).toBeTruthy();
   });
 
   it("a touch doesn't count as hover — no sticky ＋ / edit hint after a tap", () => {
@@ -1014,7 +1056,7 @@ describe("FlowMindMap canvas", () => {
     expect(child).toBeTruthy();
     run(() => fireEvent.click(child as HTMLElement));
     expect(onChange).toHaveBeenCalled();
-    expect(container.querySelector('[contenteditable="true"]')).toBeTruthy();
+    expect(activeEditor(container)).toBeTruthy();
   });
 
   it("read-only mode blocks every edit but still folds branches", () => {
@@ -1034,7 +1076,7 @@ describe("FlowMindMap canvas", () => {
     run(() => fireEvent.keyDown(document, { key: "Delete" }));
     run(() => fireEvent.keyDown(document, { key: "x" }));
     run(() => fireEvent.doubleClick(nodeEl(container, "b").firstElementChild as HTMLElement));
-    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+    expect(activeEditor(container)).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
     expect(onHint).toHaveBeenCalledWith(expect.stringMatching(/Read-only/));
     // No right-click menu.
@@ -1095,7 +1137,7 @@ describe("FlowMindMap canvas", () => {
     run(() => fireEvent.doubleClick(pane));
     expect(onChange).toHaveBeenCalled();
     // Lands straight in inline edit of the new topic.
-    expect(container.querySelector('[contenteditable="true"]')).toBeTruthy();
+    expect(activeEditor(container)).toBeTruthy();
   });
 
   it("names the canvas region for assistive tech and exposes the skip-link target id", () => {
@@ -1119,7 +1161,7 @@ describe("FlowMindMap canvas", () => {
     run(() => fireEvent.keyDown(document, { key: "Insert" }));
     const doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
     expect(doc.root.children).toHaveLength(1);
-    expect(doc.root.children[0].topic).toBe("Main Topic");
+    expect(doc.root.children[0].topic).toBe("主要主題");
   });
 
   it("the empty-map fallback is empty-map-only: Insert does nothing on a populated map with no selection", () => {
@@ -1211,7 +1253,7 @@ describe("FlowMindMap canvas", () => {
     const onOpenNote = vi.fn();
     const { container, onChange, h } = mount(doc, { onOpenNote });
     const editable = (): Element => {
-      const e = container.querySelector('[contenteditable="true"]');
+      const e = activeEditor(container);
       if (!e) throw new Error("no contenteditable in edit mode");
       return e;
     };

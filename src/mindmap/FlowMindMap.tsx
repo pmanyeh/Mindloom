@@ -20,6 +20,7 @@ import {
 } from "react";
 import { ContextMenu, MenuItem, MenuLabel, MenuSeparator } from "../design/primitives";
 import { colors, motion } from "../design/tokens";
+import { isEditableElement } from "../domEditable";
 import { useLongPress } from "../hooks/useLongPress";
 // `../i18n/registry`, NOT the `../i18n` barrel: the barrel pulls in the eager core catalogue, which
 // would drag the whole chrome catalogue into this lazy chunk. The side-effect import registers the
@@ -280,7 +281,7 @@ const EMPTY_SHAPES: CanvasShape[] = [];
 // Keyboard hints shown right-aligned on the matching right-click menu rows (#2) — kept in step with
 // the canvas keydown handler + the cheat-sheet (src/shortcuts.ts).
 const MENU_SHORTCUT: Record<string, string> = {
-  "Add child": "Tab",
+  "Add child": "Insert",
   "Add sibling": "Enter",
   Rename: "F2",
   Delete: "Del",
@@ -386,6 +387,9 @@ function FlowInner({
   // When edit was started by typing on a selected node, the character to seed the editor with
   // (caret at end); null for a normal edit (double-click / F2 / new node → seed topic, select all).
   const [editSeed, setEditSeed] = useState<string | null>(null);
+  // True when editing transitioned live from the standby IME sink (compositionstart / direct input)
+  // so TopicNode preserves the browser's live composition buffer instead of overwriting textContent.
+  const [liveEdit, setLiveEdit] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   // Relationship right-click menu (edit label / arrow / line / type / delete) — the edge counterpart
   // of the node menu, replacing the old jump-straight-to-delete confirm.
@@ -757,6 +761,7 @@ function FlowInner({
         fireSelect(result.selectId);
         if (edit) {
           setEditSeed(null); // a new node seeds with its (empty) topic, not a leftover typed char
+          setLiveEdit(false);
           setEditingId(result.selectId);
           justAddedRef.current = result.selectId; // discardable if left empty (Escape / click-away)
         }
@@ -773,7 +778,21 @@ function FlowInner({
       return;
     }
     suppressCommitRef.current = null; // a fresh edit is never a leftover slash-command suppression
+    setLiveEdit(false);
     setEditSeed(seed);
+    setEditingId(id);
+  }, []);
+
+  // Live IME / direct-input handoff from the standby capture element: enters edit mode without
+  // overwriting the live DOM buffer or resetting focus/selection.
+  const startLiveEdit = useCallback((id: string) => {
+    if (readOnlyRef.current) {
+      onHintRef.current?.(t("canvas.hint.viewOnly"));
+      return;
+    }
+    suppressCommitRef.current = null;
+    setEditSeed(null);
+    setLiveEdit(true);
     setEditingId(id);
   }, []);
 
@@ -1032,11 +1051,22 @@ function FlowInner({
     return {
       editingId,
       seed: editSeed,
+      liveEdit,
+      readOnly,
       beginEdit: (id: string) => startEdit(id),
+      beginLiveEdit: (id: string) => startLiveEdit(id),
       // On-node hover ＋ affordances (#1): add a child/sibling and drop straight into editing it.
       // These never commit the node's own text (no inline-edit in flight), unlike commitAndAdd.
-      addChild: (id: string) => apply(addChild(docRef.current, id), true),
-      addSibling: (id: string) => apply(addSibling(docRef.current, id), true),
+      addChild: (id: string) => {
+        const d = docRef.current;
+        const label = id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub");
+        apply(addChild(d, id, label), true);
+      },
+      addSibling: (id: string) => {
+        const d = docRef.current;
+        const isMain = id === d.root.id || findParent(d, id)?.id === d.root.id;
+        apply(addSibling(d, id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")), true);
+      },
       // Escape leaves edit mode: existing / selected-created topics revert to their committed/default
       // text (never discarding the topic), while suppressing any unmount blur so cancelled text cannot
       // race-commit. A brand-new inline-edited node (e.g. double-click empty floating topic) still
@@ -1046,6 +1076,7 @@ function FlowInner({
         if (id) suppressCommitRef.current = id;
         setEditingId(null);
         setEditSeed(null);
+        setLiveEdit(false);
         const wasJustAdded = !!id && id === justAddedRef.current;
         justAddedRef.current = null;
         if (!id || !wasJustAdded) return; // existing or selected-created node → revert, keep selected
@@ -1068,6 +1099,7 @@ function FlowInner({
         suppressCommitRef.current = id;
         setEditingId(null);
         setEditSeed(null);
+        setLiveEdit(false);
         const { rich, plain } = parse(html);
         // Click-away (blur) that leaves a just-created inline node empty discards it.
         const wasJustAdded = id === justAddedRef.current;
@@ -1080,6 +1112,7 @@ function FlowInner({
         suppressCommitRef.current = id;
         setEditingId(null);
         setEditSeed(null);
+        setLiveEdit(false);
         justAddedRef.current = null;
         let d = docRef.current;
         const n = findNode(d, id);
@@ -1154,11 +1187,16 @@ function FlowInner({
         justAddedRef.current = null;
         switch (commandId) {
           case "child":
-            apply(addChild(d, id), true);
+            apply(
+              addChild(d, id, id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub")),
+              true,
+            );
             return;
-          case "sibling":
-            apply(addSibling(d, id), true);
+          case "sibling": {
+            const isMain = id === d.root.id || findParent(d, id)?.id === d.root.id;
+            apply(addSibling(d, id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")), true);
             return;
+          }
           case "todo":
             apply(setProgress(d, id, 0));
             return;
@@ -1236,7 +1274,10 @@ function FlowInner({
   }, [
     editingId,
     editSeed,
+    liveEdit,
+    readOnly,
     startEdit,
+    startLiveEdit,
     apply,
     focusNodeById,
     selectOnly,
@@ -1524,10 +1565,7 @@ function FlowInner({
       // (Digit1/Digit2) so they're keyboard-layout robust — e.key would be "!"/"@" with Shift held, and
       // would otherwise fall through to type-to-edit. Skipped while inline-editing or focused in a field.
       if (e.shiftKey && (e.code === "Digit1" || e.code === "Digit2") && !editingRef.current) {
-        const tgt = e.target as HTMLElement | null;
-        const inField =
-          !!tgt?.isContentEditable ||
-          (tgt?.tagName ? /^(INPUT|TEXTAREA|SELECT)$/.test(tgt.tagName) : false);
+        const inField = isEditableElement(e.target);
         if (!inField) {
           e.preventDefault();
           if (e.code === "Digit1")
@@ -1546,6 +1584,8 @@ function FlowInner({
           return;
         }
       }
+      const rawTarget = e.target as HTMLElement | null;
+      const isStandby = rawTarget?.dataset?.mmImeStandby === "true";
       const intent = keyIntent(
         {
           key: e.key,
@@ -1553,8 +1593,8 @@ function FlowInner({
           metaKey: e.metaKey,
           shiftKey: e.shiftKey,
           altKey: e.altKey,
-          isComposing: e.isComposing,
-          target: e.target as HTMLElement | null,
+          isComposing: e.isComposing || e.key === "Process" || e.keyCode === 229,
+          target: isStandby ? null : rawTarget,
         },
         {
           editing: !!editingRef.current,
@@ -1771,14 +1811,7 @@ function FlowInner({
   // inline topic editor / any text field so a typed space still types; preventDefault on keydown stops
   // the page from scrolling. A window blur resets the flag so the mode can't get stuck held.
   useEffect(() => {
-    const inField = () => {
-      const el = document.activeElement as HTMLElement | null;
-      return (
-        !!editingRef.current ||
-        !!el?.isContentEditable ||
-        (!!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
-      );
-    };
+    const inField = () => !!editingRef.current || isEditableElement(document.activeElement);
     const onDown = (e: KeyboardEvent) => {
       if (e.code !== "Space" && e.key !== " ") return;
       if (e.repeat || inField()) return;
@@ -1872,8 +1905,7 @@ function FlowInner({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Delete" && e.key !== "Backspace") return;
       if (!selectedOverlayRef.current || editingRef.current) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (isEditableElement(e.target)) return;
       e.preventDefault();
       deleteSelectedOverlay();
     };
@@ -2197,7 +2229,14 @@ function FlowInner({
         const res = addSubtree(docRef.current, parentId, nodes);
         apply({ doc: res.doc });
       },
-      addChildToSelected: () => withSelected((id) => apply(addChild(docRef.current, id), true)),
+      addChildToSelected: () =>
+        withSelected((id) => {
+          const d = docRef.current;
+          apply(
+            addChild(d, id, id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub")),
+            true,
+          );
+        }),
       // Start drawing a relationship FROM the selected topic (the ⌘K / command path for the keyboard
       // Ctrl/⌘+Shift+L gesture): arm linking mode, then the next click on another topic completes it
       // (with the label prompt). False if nothing is selected.
@@ -2809,8 +2848,31 @@ function FlowInner({
                   );
                 }
                 const items: [string, () => void, boolean?][] = [
-                  [t("canvas.menu.addChild"), () => apply(addChild(docRef.current, id), true)],
-                  [t("canvas.menu.addSibling"), () => apply(addSibling(docRef.current, id), true)],
+                  [
+                    t("canvas.menu.addChild"),
+                    () => {
+                      const d = docRef.current;
+                      apply(
+                        addChild(
+                          d,
+                          id,
+                          id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub"),
+                        ),
+                        true,
+                      );
+                    },
+                  ],
+                  [
+                    t("canvas.menu.addSibling"),
+                    () => {
+                      const d = docRef.current;
+                      const isMain = id === d.root.id || findParent(d, id)?.id === d.root.id;
+                      apply(
+                        addSibling(d, id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")),
+                        true,
+                      );
+                    },
+                  ],
                   [t("common.rename"), () => startEdit(id)],
                   [
                     t("canvas.menu.addNote"),

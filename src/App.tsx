@@ -149,7 +149,7 @@ import { useTabPresence } from "./store/tabCoordination";
 import { setTagColor, tagColor } from "./tagColors";
 import { todayISO } from "./taskDate";
 import { buildTemplate } from "./templates";
-import { controlStyle, inputStyle, timeAgo } from "./ui";
+import { controlStyle, inputStyle, isEditableElement, timeAgo } from "./ui";
 import { resolveChromeDark, useAppearance } from "./useAppearance";
 import { useFind } from "./useFind";
 import { useHighContrast } from "./useHighContrast";
@@ -849,9 +849,7 @@ export function App() {
       } else if (k === "f" && !e.shiftKey) {
         // Don't hijack Ctrl/⌘+F while the user is typing in a field/note/inline editor — match the
         // "/" find shortcut's editing-context guard (Save/Open stay global on purpose).
-        const el = document.activeElement as HTMLElement | null;
-        if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable))
-          return;
+        if (isEditableElement(document.activeElement)) return;
         e.preventDefault();
         setFindOpen(true);
       } else if (k === "," && !e.shiftKey) {
@@ -1355,10 +1353,7 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
-      const el = document.activeElement as HTMLElement | null;
-      const editing =
-        el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
-      if (editing) return;
+      if (isEditableElement(document.activeElement)) return;
       e.preventDefault();
       setFindOpen(true);
     };
@@ -1478,9 +1473,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.shiftKey || e.ctrlKey || e.metaKey) return;
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-      const el = document.activeElement as HTMLElement | null;
-      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable))
-        return;
+      if (isEditableElement(document.activeElement)) return;
       e.preventDefault();
       if (e.key === "ArrowLeft") navBack();
       else navForward();

@@ -5,6 +5,7 @@
 import { getLocale, t } from "./i18n";
 
 export { controlStyle, inputStyle } from "./design/primitives";
+export { isEditableElement } from "./domEditable";
 
 /** Human-friendly relative time ("just now", "5 min. ago", "2 hr. ago", "3 days ago", else a date).
  *  `now` is injectable for deterministic tests. Used by the version-history list.

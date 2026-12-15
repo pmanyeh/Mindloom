@@ -11,8 +11,16 @@ export interface EditingApi {
    *  seeds with it (caret at the end) instead of the existing topic. `null` for a normal edit
    *  (double-click / F2 / a new node), which seeds with the topic and selects all. */
   seed: string | null;
-  /** Enter inline edit for a node. */
+  /** True when inline edit started seamlessly from a live IME composition (e.g. Windows Bopomofo)
+   *  or direct input on the standby capture element — TopicNode must NOT overwrite its textContent. */
+  liveEdit: boolean;
+  /** True when the map is in read-only View mode (disables the standby IME sink). */
+  readOnly: boolean;
+  /** Enter inline edit for a node (seeds existing topic + selects all). */
   beginEdit: (id: string) => void;
+  /** Transition the already-focused standby IME element directly into active edit without resetting
+   *  DOM text or focus, preserving the first composition stroke (e.g. 注音 / Pinyin / Japanese IME). */
+  beginLiveEdit: (id: string) => void;
   /** Commit the edited topic (raw contenteditable HTML) and leave edit mode. */
   commitEdit: (id: string, html: string) => void;
   /** Commit the current edit, then add a child topic (Insert while editing). `html` is raw editor HTML. */
