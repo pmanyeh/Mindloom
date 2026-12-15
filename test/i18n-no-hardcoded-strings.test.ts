@@ -71,7 +71,6 @@ const MIGRATED = [
   "src/Panels.tsx",
   "src/mindmap/flow/BulkNodeMenu.tsx",
   "src/mindmap/flow/ShapeLayer.tsx",
-  "src/mindmap/flow/NodePopover.tsx",
   "src/mindmap/flow/CrosslinkEdge.tsx",
   "src/mindmap/flow/slashCommands.ts",
   "src/components/start/AppTips.tsx",

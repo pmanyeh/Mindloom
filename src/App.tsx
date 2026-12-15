@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { Kanban } from "./Kanban";
 import {
   AgendaPanel,
   FilterPanel,
@@ -186,6 +185,10 @@ const BranchExportDialog = lazy(() =>
 const ThemeDesignerDialog = lazy(() =>
   import("./components/ThemeDesignerDialog").then((m) => ({ default: m.ThemeDesignerDialog })),
 );
+// Docked MindManager-style Format strip: lazy-loaded so it adds zero bytes to the entry bundle.
+const FormatBar = lazy(() => import("./components/FormatBar"));
+// On-demand: Kanban board only loads when opened, keeping it out of the entry bundle.
+const Kanban = lazy(() => import("./Kanban").then((m) => ({ default: m.Kanban })));
 
 // How many recently-used document tabs keep their canvas session (viewport + undo/redo) cached for
 // lossless switching; beyond this the least-recently-used session is dropped (that tab reopens fresh).
@@ -250,6 +253,8 @@ export function App() {
   // View mode (read-only): the canvas blocks every edit but folds (FlowMindMap readOnly). Session-only
   // and app-wide, so it holds while switching maps (like SimpleMind's read-only mode).
   const [viewOnly, setViewOnly] = useState(false);
+  // Docked Format bar (MindManager-style): open by default on desktop, collapsible via Toolbar.
+  const [formatBarOpen, setFormatBarOpen] = useState(() => !isMobile);
   const [warnings, setWarnings] = useState<string[]>([]);
   // The import-warnings banner collapses to the first note + "(+N more)"; this reveals the full list.
   const [warningsExpanded, setWarningsExpanded] = useState(false);
@@ -1692,6 +1697,10 @@ export function App() {
         showHint(next ? t("hint.viewOnlyOn") : t("hint.viewOnlyOff"));
       },
     },
+    formatBar: {
+      open: formatBarOpen,
+      toggle: () => setFormatBarOpen((v) => !v),
+    },
     showHint,
     saveState,
   };
@@ -1803,6 +1812,34 @@ export function App() {
       />
       <div className="mm-editor-main">
         <Toolbar {...toolbarProps} />
+
+        {formatBarOpen && !viewOnly ? (
+          <Suspense fallback={null}>
+            <FormatBar
+              hasSelection={Boolean(selected)}
+              style={selectedCount > 1 ? undefined : selectedNode?.style}
+              branchColor={selectedNode?.branchColor}
+              onStyle={(patch) => {
+                const ok = mapRef.current?.setSelectedStyle(patch);
+                if (!ok) showHint(t("hint.selectNodeForStyle"));
+              }}
+              onBranchColor={(color) => {
+                const ok = mapRef.current?.setSelectedBranchColor(color);
+                if (!ok) showHint(t("hint.selectNodeForBranchColour"));
+              }}
+              infoOpen={panels.infoOpen}
+              onToggleInfo={() => {
+                if (panels.infoOpen) {
+                  panels.setInfoOpen(false);
+                  panels.setInfoMinimized(true);
+                } else {
+                  panels.setInfoMinimized(false);
+                  panels.setInfoOpen(true);
+                }
+              }}
+            />
+          </Suspense>
+        ) : null}
 
         {openIds.length > 0 && (
           <DocumentTabs
@@ -2329,17 +2366,19 @@ export function App() {
               {/* Kanban board overlays the canvas (the map stays mounted underneath). */}
               {panels.boardOpen && (
                 <div style={{ position: "absolute", inset: 0, zIndex: 10 }}>
-                  <Kanban
-                    doc={liveDoc}
-                    onPick={(id) => {
-                      panels.setBoardOpen(false);
-                      mapRef.current?.focusNode(id);
-                    }}
-                    onRetag={(id, tags) => mapRef.current?.setNodeTags(id, tags)}
-                    onSetMarkers={(id, icons) => mapRef.current?.setNodeMarkers(id, icons)}
-                    onSetDue={(id, due) => mapRef.current?.setNodeDue(id, due)}
-                    onClose={() => panels.setBoardOpen(false)}
-                  />
+                  <Suspense fallback={null}>
+                    <Kanban
+                      doc={liveDoc}
+                      onPick={(id) => {
+                        panels.setBoardOpen(false);
+                        mapRef.current?.focusNode(id);
+                      }}
+                      onRetag={(id, tags) => mapRef.current?.setNodeTags(id, tags)}
+                      onSetMarkers={(id, icons) => mapRef.current?.setNodeMarkers(id, icons)}
+                      onSetDue={(id, due) => mapRef.current?.setNodeDue(id, due)}
+                      onClose={() => panels.setBoardOpen(false)}
+                    />
+                  </Suspense>
                 </div>
               )}
               {/* Version-history timeline playback overlay (the canvas above shows the snapshot). */}

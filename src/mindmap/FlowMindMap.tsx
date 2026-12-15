@@ -66,7 +66,6 @@ import { CanvasOverlaysSR } from "./flow/CanvasOverlaysSR";
 import { CanvasRelationshipsSR } from "./flow/CanvasRelationshipsSR";
 import { CrosslinkEdge } from "./flow/CrosslinkEdge";
 import { DiagramBackdrop } from "./flow/DiagramBackdrop";
-import { NodePopover } from "./flow/NodePopover";
 import { ShapeLayer } from "./flow/ShapeLayer";
 import { Summaries } from "./flow/Summaries";
 import { TopicNode } from "./flow/TopicNode";
@@ -2006,23 +2005,6 @@ function FlowInner({
     },
     [selectOverlay],
   );
-  // Open the full node right-click menu at a node by id — the popover's "More…" opener (C6). The node's
-  // on-screen rect comes from the DOM (useReactFlow() here doesn't expose flowToScreenPosition); the
-  // ContextMenu primitive clamps to the viewport, so a node near an edge still opens on-screen.
-  const openNodeMenuAt = useCallback(
-    (id: string) => {
-      clearEdgeSelection();
-      clearOverlaySelection();
-      selectOnly(id);
-      fireSelect(id);
-      const rect = document
-        .querySelector(`.react-flow__node[data-id="${id}"]`)
-        ?.getBoundingClientRect();
-      if (!rect) return;
-      setMenu({ x: rect.left + rect.width / 2, y: rect.top, id });
-    },
-    [clearEdgeSelection, clearOverlaySelection, selectOnly, fireSelect],
-  );
   const handleSelectBoundary = useCallback(
     (id: string) => selectOverlay({ kind: "boundary", id }),
     [selectOverlay],
@@ -2697,23 +2679,6 @@ function FlowInner({
                 openOverlayMenu(e, { kind: "callout", id: calloutId, nodeId })
               }
             />
-            <NodePopover
-              // View mode has no action bar — every button in it edits (ⓘ is in the Panels menu).
-              selectedId={readOnly ? null : selectedId}
-              editingId={editingId}
-              doc={renderDoc}
-              onToggleCollapse={(id) => apply(toggleCollapse(docRef.current, id))}
-              onOpenNote={editingApi.openNote}
-              onCyclePriority={editingApi.cyclePriority}
-              onStartLink={(id) => {
-                setLinkingFrom(id);
-                onHintRef.current?.(t("canvas.hint.linkingPointer"));
-              }}
-              onMore={openNodeMenuAt}
-              onAddChild={editingApi.addChild}
-              onAddSibling={editingApi.addSibling}
-              onOpenInfo={() => onOpenInfoRef.current?.()}
-            />
             <CoachMark show={showCoach} rootId={renderDoc.root.id} touch={isMobile} />
             <DropLabel dropTargetId={dropTargetId} doc={renderDoc} />
             {/* Sibling-reorder insertion line (#8): a bar at the target node's top/bottom edge. */}
@@ -2951,7 +2916,21 @@ function FlowInner({
                       onOpenNoteRef.current?.();
                     },
                   ],
-                  [t("canvas.menu.linkTo"), () => setLinkingFrom(id)],
+                  [
+                    t("panel.topicInfo"),
+                    () => {
+                      selectOnly(id);
+                      fireSelect(id);
+                      onOpenInfoRef.current?.();
+                    },
+                  ],
+                  [
+                    t("canvas.menu.linkTo"),
+                    () => {
+                      setLinkingFrom(id);
+                      onHintRef.current?.(t("canvas.hint.linkingPointer"));
+                    },
+                  ],
                   [t("canvas.menu.addCallout"), () => apply(addCallout(docRef.current, id))],
                   [t("canvas.menu.groupInBoundary"), () => apply(groupBranch(docRef.current, id))],
                   [t("canvas.menu.summarizeBranch"), () => apply(groupSummary(docRef.current, id))],

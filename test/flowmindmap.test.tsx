@@ -963,20 +963,17 @@ describe("FlowMindMap canvas", () => {
     expect(openMenu()).toBeNull();
   });
 
-  it("selects on node click, shows the quick-action popover, and deselects on pane click", () => {
-    const { container, onSelect, onChange } = mount();
-    const sel = (id: string) => run(() => fireEvent.click(nodeEl(container, id)));
-    const pop = (name: string) => run(() => fireEvent.click(screen.getByRole("button", { name })));
-    sel("a");
+  it("selects on node click without a floating popover, exposes actions via right-click, and deselects on pane click", () => {
+    const { container, onSelect } = mount();
+    run(() => fireEvent.click(nodeEl(container, "a")));
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
-    // Popover quick actions (NodeToolbar): Collapse stays inline; Rename/Delete now live behind the
-    // "More…" opener, which raises the full right-click menu at the node (C6).
-    pop("Collapse / expand"); // toggleCollapse — popover stays, fires onChange
-    expect(onChange).toHaveBeenCalled();
-    sel("a");
-    pop("More actions"); // opens the node's full context menu
+    // No floating NodePopover action bar occluding adjacent topics on selection.
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    // All node actions live in the right-click context menu.
+    run(() => fireEvent.contextMenu(nodeEl(container, "a")));
     const menu = openMenu() as HTMLElement;
     expect(within(menu).getByText("Rename")).toBeTruthy();
+    expect(within(menu).getByText("Topic info")).toBeTruthy();
     expect(within(menu).getByText("Delete")).toBeTruthy();
     // Escape closes the menu; a pane click then clears the selection.
     run(() => fireEvent.keyDown(document, { key: "Escape" }));
@@ -1059,17 +1056,14 @@ describe("FlowMindMap canvas", () => {
     expect(container.querySelector(".mm-node-hint")).toBeNull();
   });
 
-  it("the action bar carries touch-only Add child / Add sibling (no sibling on the root)", () => {
-    const { container, onChange } = mount();
-    run(() => fireEvent.click(nodeEl(container, "b")));
-    const bar = (name: RegExp) =>
-      screen.getAllByRole("button", { name }).find((b) => b.classList.contains("mm-pop-touch"));
-    expect(bar(/Add sibling/)).toBeTruthy();
-    const child = bar(/Add child/);
-    expect(child).toBeTruthy();
-    run(() => fireEvent.click(child as HTMLElement));
-    expect(onChange).toHaveBeenCalled();
-    expect(activeEditor(container)).toBeTruthy();
+  it("inline editing does not render a floating rich-text toolbar over adjacent topics", () => {
+    const { container } = mount();
+    run(() => fireEvent.doubleClick(nodeEl(container, "b").firstElementChild as HTMLElement));
+    const ed = activeEditor(container);
+    expect(ed).toBeTruthy();
+    expect(ed?.getAttribute("data-mm-inline-edit")).toBe("true");
+    // No floating B/I/U bar inside the node — formatting lives in the docked top FormatBar.
+    expect(within(nodeEl(container, "b") as HTMLElement).queryByTitle(/Bold/)).toBeNull();
   });
 
   it("read-only mode blocks every edit but still folds branches", () => {
@@ -1102,30 +1096,27 @@ describe("FlowMindMap canvas", () => {
     expect(!!folded.root.collapsed || folded.root.children.some((c) => c.collapsed)).toBe(true);
   });
 
-  it("the action bar's ⓘ asks the app to open the inspector (it no longer opens on select)", () => {
+  it("right-click menu Topic info asks the app to open the inspector (selecting alone does not)", () => {
     const onOpenInfo = vi.fn();
     const { container } = mount(baseDoc(), { onOpenInfo });
     run(() => fireEvent.click(nodeEl(container, "b")));
     expect(onOpenInfo).not.toHaveBeenCalled();
-    run(() => fireEvent.click(screen.getByRole("button", { name: "Topic info" })));
+    run(() => fireEvent.contextMenu(nodeEl(container, "b")));
+    const menu = openMenu() as HTMLElement;
+    run(() => fireEvent.click(within(menu).getByRole("menuitem", { name: "Topic info" })));
     expect(onOpenInfo).toHaveBeenCalledTimes(1);
   });
 
-  it("the on-selection action bar wires note + priority quick-actions (UI-3)", () => {
+  it("right-click menu wires Add note + inline priority controls", () => {
     const onOpenNote = vi.fn();
     const { container, onChange } = mount(baseDoc(), { onOpenNote });
-    // Nothing selected → no action bar.
-    expect(screen.queryByRole("button", { name: /Add note/ })).toBeNull();
-    // Selecting a note-less, priority-less node reveals the note + priority quick-actions in the
-    // contextual action bar (the popover above the selection — note/priority moved here from the hover pill).
-    run(() => fireEvent.click(nodeEl(container, "b")));
-    const prioBtn = screen.getByRole("button", { name: "Add priority" });
-    // Add-priority sets a priority on the topic (cyclePriority undefined → High).
-    run(() => fireEvent.click(prioBtn));
+    run(() => fireEvent.contextMenu(nodeEl(container, "b")));
+    const menu = openMenu() as HTMLElement;
+    // Set priority via the context menu priority chip.
+    run(() => fireEvent.click(within(menu).getByRole("button", { name: "High" })));
     expect(onChange).toHaveBeenCalled();
     // Add-note asks the app to open the inspector's Notes tab.
-    const noteBtn = screen.getByRole("button", { name: /Add note/ });
-    run(() => fireEvent.click(noteBtn));
+    run(() => fireEvent.click(within(menu).getByRole("menuitem", { name: "Add note" })));
     expect(onOpenNote).toHaveBeenCalled();
   });
 

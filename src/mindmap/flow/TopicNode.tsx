@@ -2,9 +2,7 @@ import { Handle, type NodeProps, Position, useStore, useStoreApi } from "@xyflow
 import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
-  type RefObject,
   memo,
   useCallback,
   useEffect,
@@ -21,7 +19,7 @@ import { sanitizeRich } from "../../io/richText";
 import { priorityColor, priorityLabel } from "../../priority";
 import type { ProgressInfo } from "../../progress";
 import { toPercent } from "../../progress";
-import { type InlineTag, applyColor, toggleInline } from "../../richTextCommands";
+import { toggleInline } from "../../richTextCommands";
 import { isOverdue, taskInfoLine, todayISO } from "../../taskDate";
 import {
   WRAP_MAX,
@@ -219,110 +217,6 @@ const chipStyle: CSSProperties = {
   background: "rgba(0,0,0,0.06)",
   color: "inherit",
 };
-
-// Text colours offered by the inline rich-text mini-toolbar (red / green / blue / amber / ink).
-const RICH_COLORS = ["#e23b3b", "#1b8a5e", "#3f6fb0", "#b5852a", "#111827"];
-
-/** The floating bold/italic/underline + colour bar shown above a topic while it's being edited
- *  (MindManager's inline format bar). Buttons preventDefault on mousedown so clicking them keeps the
- *  contentEditable's selection + focus (no blur/commit); the commands mirror the Ctrl+B/I/U path.
- *  `editRef` is the contentEditable being edited — every command is scoped to it so a stray selection
- *  elsewhere on the page can't be reformatted. */
-function RichEditToolbar({ editRef }: { editRef: RefObject<HTMLDivElement | null> }) {
-  const stop = (e: ReactMouseEvent) => e.preventDefault();
-  const fmt = (tag: InlineTag) => {
-    if (editRef.current) toggleInline(editRef.current, tag);
-  };
-  const color = (c: string) => {
-    if (editRef.current) applyColor(editRef.current, c);
-  };
-  const btn: CSSProperties = {
-    width: 22,
-    height: 22,
-    border: "none",
-    borderRadius: 5,
-    background: "transparent",
-    cursor: "pointer",
-    font: "inherit",
-    // Themed so the floating rich-text bar follows the app appearance (was a fixed near-black that
-    // sat unreadable on the dark-mode card surface below).
-    color: "var(--ed-ink, #1f2933)",
-  };
-  return (
-    <div
-      className="nodrag nopan"
-      style={{
-        position: "absolute",
-        top: -34,
-        left: 0,
-        display: "flex",
-        alignItems: "center",
-        gap: 2,
-        padding: 3,
-        borderRadius: 7,
-        // Themed surface + shadow (was a hardcoded white card + dark shadow — a light box in dark mode).
-        background: "var(--ed-card, #fff)",
-        boxShadow: "var(--ed-shadow-pop, 0 2px 10px rgba(0,0,0,0.2))",
-        zIndex: 6,
-      }}
-    >
-      <button
-        type="button"
-        title={t("canvas.format.bold")}
-        onMouseDown={stop}
-        onClick={() => fmt("b")}
-        style={{ ...btn, fontWeight: 800 }}
-      >
-        B
-      </button>
-      <button
-        type="button"
-        title={t("canvas.format.italic")}
-        onMouseDown={stop}
-        onClick={() => fmt("i")}
-        style={{ ...btn, fontStyle: "italic" }}
-      >
-        I
-      </button>
-      <button
-        type="button"
-        title={t("canvas.format.underline")}
-        onMouseDown={stop}
-        onClick={() => fmt("u")}
-        style={{ ...btn, textDecoration: "underline" }}
-      >
-        U
-      </button>
-      <span
-        style={{
-          width: 1,
-          alignSelf: "stretch",
-          background: "var(--ed-border, #e4e4e7)",
-          margin: "0 2px",
-        }}
-      />
-      {RICH_COLORS.map((c) => (
-        <button
-          key={c}
-          type="button"
-          title={t("canvas.format.textColour", { colour: c })}
-          aria-label={t("canvas.format.textColour", { colour: c })}
-          onMouseDown={stop}
-          onClick={() => color(c)}
-          style={{
-            width: 16,
-            height: 16,
-            borderRadius: "50%",
-            border: "1px solid rgba(0,0,0,0.15)",
-            background: c,
-            cursor: "pointer",
-            padding: 0,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
 
 /** A small task-completion pie on the node (MindManager-style); the exact figure lives in the
  *  tooltip + the Info panel, so the canvas stays uncluttered. When `onCycle` is given (a leaf task,
@@ -801,15 +695,17 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
   const box: CSSProperties = isRoot
     ? {
         // The central topic dominates: larger bold type + a slightly bigger capsule, text centred.
-        background: "var(--mm-root-bg, #1b8a5e)",
-        color: "var(--mm-root-color, #ffffff)",
-        borderRadius: 16,
+        background: style?.background ?? "var(--mm-root-bg, #1b8a5e)",
+        color: style?.color ?? "var(--mm-root-color, #ffffff)",
+        borderRadius: style?.borderRadius ?? 16,
         padding: "9px 20px",
-        fontWeight: 700,
-        fontSize: 20 * fontScale,
-        fontFamily: mapFontFamily,
+        fontWeight: style?.fontWeight ?? 700,
+        fontStyle: style?.fontStyle,
+        textDecoration: style?.textDecoration,
+        fontSize: style?.fontSize ?? 20 * fontScale,
+        fontFamily: familyFor(style),
         textAlign: "center",
-        border: "none",
+        border: style?.border ?? "none",
       }
     : geom && ins
       ? {
@@ -819,6 +715,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
           padding: `${6 + ins.top}px ${12 + ins.right}px ${6 + ins.bottom}px ${12 + ins.left}px`,
           fontSize: style?.fontSize ?? scaledFont,
           fontWeight: style?.fontWeight,
+          fontStyle: style?.fontStyle,
           fontFamily: familyFor(style),
           textDecoration: style?.textDecoration,
           textAlign: "center",
@@ -857,6 +754,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
           overflowWrap: style?.maxWidth ? "anywhere" : undefined,
           fontSize: style?.fontSize ?? scaledFont,
           fontWeight: style?.fontWeight ?? (filledMain ? 600 : undefined),
+          fontStyle: style?.fontStyle,
           fontFamily: familyFor(style),
           textDecoration: style?.textDecoration,
           textAlign: "center",
@@ -1099,7 +997,6 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
               {number}
             </span>
           ) : null}
-          {isEditing ? <RichEditToolbar editRef={editRef} /> : null}
           <span style={{ position: "relative", display: "inline-block" }}>
             {!isEditing ? (
               richHtml ? (
@@ -1114,6 +1011,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
                 ref={editRef}
                 contentEditable
                 suppressContentEditableWarning
+                data-mm-inline-edit={isEditing ? "true" : undefined}
                 data-mm-ime-standby={isEditing ? undefined : "true"}
                 aria-hidden={isEditing ? undefined : true}
                 tabIndex={isEditing ? undefined : -1}

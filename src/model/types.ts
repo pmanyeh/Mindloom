@@ -39,6 +39,7 @@ export interface NodeStyle {
   /** CSS size string, e.g. "20px" — matches the editor's node-style shape. */
   fontSize?: string;
   fontWeight?: string;
+  fontStyle?: string;
   /** Per-topic shape (CSS border-radius, e.g. "4px" box, "999px" pill). */
   borderRadius?: string;
   /** Per-topic geometric shape (diamond/ellipse/parallelogram/hexagon/cylinder/trapezoid/

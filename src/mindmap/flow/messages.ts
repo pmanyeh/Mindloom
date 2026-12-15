@@ -25,11 +25,6 @@ export const CANVAS_EN = {
   "canvas.arrowheadsNamed": "Arrowheads: {arrow}",
   "canvas.addMarkerNamed": "Add marker {marker}",
   "canvas.removeMarkerNamed": "Remove marker {marker}",
-  // Inline rich-text toolbar (shown while editing a topic)
-  "canvas.format.bold": "Bold (Ctrl/⌘+B)",
-  "canvas.format.italic": "Italic (Ctrl/⌘+I)",
-  "canvas.format.underline": "Underline (Ctrl/⌘+U)",
-  "canvas.format.textColour": "Text colour {colour}",
 
   // Node affordances
   "canvas.node.relateGrip": "Drag onto another topic to link them",
@@ -189,10 +184,6 @@ export const CANVAS_EN = {
   "canvas.defaultBranchColourOnThe": "Default branch colour on the selection",
   "canvas.deleteShape": "Delete shape",
   "canvas.matrix": "Matrix",
-  "canvas.moreActions": "More actions",
-  "canvas.openNote": "Open note",
-  "canvas.cyclePriority": "Cycle priority",
-  "canvas.addPriority": "Add priority",
   "canvas.dragToReshapeTheRelationship": "Drag to reshape the relationship",
   "canvas.reshapeRelationship": "Reshape relationship",
   "canvas.label": "label…",

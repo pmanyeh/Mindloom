@@ -1,0 +1,381 @@
+import type { MouseEvent as ReactMouseEvent } from "react";
+import { t } from "../i18n";
+import type { NodeShape, NodeStyle } from "../model/types";
+import { type InlineTag, applyColor, toggleInline } from "../richTextCommands";
+import {
+  FONT_SIZES,
+  QUICK_TEXT_COLORS,
+  RESET_STYLE_PATCH,
+  activeInlineEditor,
+  hasDecoration,
+  parseFontSizePx,
+  stepFontSize,
+  toggleDecoration,
+} from "../styleHelpers";
+
+const hexOr = (v: string | undefined, fallback: string) =>
+  v && /^#[0-9a-fA-F]{6}$/.test(v) ? v : fallback;
+
+const borderHex = (border: string | undefined): string | undefined =>
+  border?.match(/#[0-9a-fA-F]{6}/)?.[0];
+
+const SHAPE_OPTIONS: readonly { value: string; labelKey: Parameters<typeof t>[0] }[] = [
+  { value: "", labelKey: "panel.shape" },
+  { value: "box", labelKey: "panel.box" },
+  { value: "rounded", labelKey: "panel.rounded" },
+  { value: "pill", labelKey: "panel.pill" },
+  { value: "diamond", labelKey: "panel.shape.diamond" },
+  { value: "ellipse", labelKey: "panel.shape.oval" },
+  { value: "parallelogram", labelKey: "panel.shape.parallelogram" },
+  { value: "hexagon", labelKey: "panel.shape.hexagon" },
+  { value: "cylinder", labelKey: "panel.shape.cylinder" },
+  { value: "trapezoid", labelKey: "panel.shape.trapezoid" },
+  { value: "octagon", labelKey: "panel.shape.octagon" },
+  { value: "document", labelKey: "panel.shape.document" },
+  { value: "callout", labelKey: "panel.shape.callout" },
+  { value: "star", labelKey: "panel.shape.star" },
+  { value: "cloud", labelKey: "panel.shape.cloud" },
+];
+
+export interface FormatBarProps {
+  /** Whether at least one topic is currently selected. */
+  hasSelection: boolean;
+  /** Single-selected topic's style (undefined when bulk-selecting or nothing selected). */
+  style?: NodeStyle;
+  /** Single-selected topic's branch colour (for the branch connector picker). */
+  branchColor?: string;
+  onStyle: (patch: Partial<NodeStyle>) => void;
+  onBranchColor: (color: string) => void;
+  /** Open/toggle the right-hand Topic Info inspector for advanced style & metadata controls. */
+  infoOpen: boolean;
+  onToggleInfo: () => void;
+}
+
+/** Docked MindManager-style Format ribbon strip sitting cleanly above the canvas (never floating
+ *  over topics). Buttons call `preventDefault` on mousedown so clicking B / I / U / S / colour while
+ *  inline-editing formats the selected text in place without blurring the editor; when not editing,
+ *  the same controls style the selected topic(s). */
+export default function FormatBar({
+  hasSelection,
+  style,
+  branchColor,
+  onStyle,
+  onBranchColor,
+  infoOpen,
+  onToggleInfo,
+}: FormatBarProps) {
+  const keepFocus = (e: ReactMouseEvent) => e.preventDefault();
+  const s = style;
+  const isBold = s?.fontWeight === "bold" || s?.fontWeight === "700";
+  const isItalic = s?.fontStyle === "italic";
+  const isUnderline = hasDecoration(s?.textDecoration, "underline");
+  const isStrike = hasDecoration(s?.textDecoration, "line-through");
+  const curSize = s?.fontSize ? String(parseFontSizePx(s.fontSize)) : "";
+  const curShape = s?.shape
+    ? s.shape
+    : s?.borderRadius === "4px"
+      ? "box"
+      : s?.borderRadius === "14px"
+        ? "rounded"
+        : s?.borderRadius === "999px"
+          ? "pill"
+          : "";
+
+  const applyInlineOrNode = (tag: InlineTag, fallback: () => void) => {
+    const ed = activeInlineEditor();
+    if (ed) {
+      toggleInline(ed, tag);
+      return;
+    }
+    if (hasSelection) fallback();
+  };
+
+  const applyTextColor = (color: string) => {
+    const ed = activeInlineEditor();
+    if (ed) {
+      applyColor(ed, color);
+      return;
+    }
+    if (hasSelection) onStyle({ color });
+  };
+
+  const applyShape = (value: string) => {
+    if (!hasSelection) return;
+    if (!value) onStyle({ shape: undefined, borderRadius: "" });
+    else if (value === "box") onStyle({ shape: undefined, borderRadius: "4px" });
+    else if (value === "rounded") onStyle({ shape: undefined, borderRadius: "14px" });
+    else if (value === "pill") onStyle({ shape: undefined, borderRadius: "999px" });
+    else onStyle({ shape: value as NodeShape });
+  };
+
+  return (
+    <div
+      className="mm-formatbar mm-edit-chrome"
+      role="toolbar"
+      aria-label={t("toolbar.format")}
+      data-disabled={!hasSelection || undefined}
+    >
+      {/* Object format: shape + fill / border / branch colours */}
+      <span className="mm-eyebrow">{t("panel.shape")}</span>
+      <select
+        className="mm-select mm-fmt-select"
+        aria-label={t("panel.shape")}
+        title={t("panel.shape")}
+        value={curShape}
+        disabled={!hasSelection}
+        onChange={(e) => applyShape(e.target.value)}
+      >
+        {SHAPE_OPTIONS.map((opt) => (
+          <option key={opt.value || "default"} value={opt.value}>
+            {t(opt.labelKey)}
+          </option>
+        ))}
+      </select>
+
+      <label className="mm-fmt-color" title={t("panel.fillColour")}>
+        <span aria-hidden="true">■</span>
+        <input
+          type="color"
+          aria-label={t("panel.fillColour")}
+          disabled={!hasSelection}
+          value={hexOr(s?.background, "#ffffff")}
+          onChange={(e) => onStyle({ background: e.target.value })}
+        />
+      </label>
+      {s?.background || s?.fill ? (
+        <button
+          type="button"
+          className="mm-fmt-btn"
+          title={t("panel.noFill")}
+          aria-label={t("panel.noFill")}
+          disabled={!hasSelection}
+          onMouseDown={keepFocus}
+          onClick={() => onStyle({ background: "", fill: undefined })}
+        >
+          ✕
+        </button>
+      ) : null}
+
+      <label className="mm-fmt-color" title={t("panel.borderColour")}>
+        <span aria-hidden="true">▢</span>
+        <input
+          type="color"
+          aria-label={t("panel.borderColour")}
+          disabled={!hasSelection}
+          value={hexOr(borderHex(s?.border), "#3f6fb0")}
+          onChange={(e) => onStyle({ border: `2px solid ${e.target.value}` })}
+        />
+      </label>
+      {s?.border ? (
+        <button
+          type="button"
+          className="mm-fmt-btn"
+          title={t("panel.noBorder")}
+          aria-label={t("panel.noBorder")}
+          disabled={!hasSelection}
+          onMouseDown={keepFocus}
+          onClick={() => onStyle({ border: "" })}
+        >
+          ✕
+        </button>
+      ) : null}
+
+      <label className="mm-fmt-color" title={t("panel.branchConnectorColour")}>
+        <span aria-hidden="true">⟿</span>
+        <input
+          type="color"
+          aria-label={t("common.branchColour")}
+          disabled={!hasSelection}
+          value={hexOr(branchColor, "#3f6fb0")}
+          onChange={(e) => onBranchColor(e.target.value)}
+        />
+      </label>
+
+      <span className="mm-vdiv" />
+
+      {/* Typography: font family + size + A+ / A- */}
+      <select
+        className="mm-select mm-fmt-select"
+        aria-label={t("panel.topicFontFamily")}
+        title={t("panel.topicFontFamily")}
+        value={s?.fontFamily ?? ""}
+        disabled={!hasSelection}
+        onChange={(e) => onStyle({ fontFamily: e.target.value })}
+      >
+        <option value="">{t("panel.font")}</option>
+        <option value="sans-serif">{t("panel.sans")}</option>
+        <option value="serif">{t("panel.serif")}</option>
+        <option value="monospace">{t("panel.mono")}</option>
+        <option value='"Microsoft JhengHei", "Microsoft YaHei", sans-serif'>微軟正黑體</option>
+        <option value='"Noto Sans TC", "PingFang TC", sans-serif'>思源黑體</option>
+      </select>
+
+      <select
+        className="mm-select mm-fmt-size"
+        aria-label={t("panel.fontSize")}
+        title={t("panel.fontSize")}
+        value={curSize}
+        disabled={!hasSelection}
+        onChange={(e) => onStyle({ fontSize: e.target.value ? `${e.target.value}px` : "" })}
+      >
+        <option value="">Aa</option>
+        {FONT_SIZES.map((px) => (
+          <option key={px} value={String(px)}>
+            {px}
+          </option>
+        ))}
+      </select>
+
+      <button
+        type="button"
+        className="mm-fmt-btn"
+        title={t("panel.increaseFontSize")}
+        aria-label={t("panel.increaseFontSize")}
+        disabled={!hasSelection}
+        onMouseDown={keepFocus}
+        onClick={() => onStyle({ fontSize: stepFontSize(s?.fontSize, 1) })}
+      >
+        A+
+      </button>
+      <button
+        type="button"
+        className="mm-fmt-btn"
+        title={t("panel.decreaseFontSize")}
+        aria-label={t("panel.decreaseFontSize")}
+        disabled={!hasSelection}
+        onMouseDown={keepFocus}
+        onClick={() => onStyle({ fontSize: stepFontSize(s?.fontSize, -1) })}
+      >
+        A−
+      </button>
+
+      <span className="mm-vdiv" />
+
+      {/* Text emphasis: B / I / U / S (works both on selected topic AND inline-editing selection) */}
+      <button
+        type="button"
+        className="mm-fmt-btn"
+        title={t("panel.bold")}
+        aria-label={t("panel.bold")}
+        aria-pressed={isBold}
+        data-active={isBold || undefined}
+        disabled={!hasSelection}
+        onMouseDown={keepFocus}
+        onClick={() => applyInlineOrNode("b", () => onStyle({ fontWeight: isBold ? "" : "bold" }))}
+        style={{ fontWeight: 800 }}
+      >
+        B
+      </button>
+      <button
+        type="button"
+        className="mm-fmt-btn"
+        title={t("panel.italic")}
+        aria-label={t("panel.italic")}
+        aria-pressed={isItalic}
+        data-active={isItalic || undefined}
+        disabled={!hasSelection}
+        onMouseDown={keepFocus}
+        onClick={() =>
+          applyInlineOrNode("i", () => onStyle({ fontStyle: isItalic ? "" : "italic" }))
+        }
+        style={{ fontStyle: "italic" }}
+      >
+        I
+      </button>
+      <button
+        type="button"
+        className="mm-fmt-btn"
+        title={t("panel.underline")}
+        aria-label={t("panel.underline")}
+        aria-pressed={isUnderline}
+        data-active={isUnderline || undefined}
+        disabled={!hasSelection}
+        onMouseDown={keepFocus}
+        onClick={() =>
+          applyInlineOrNode("u", () =>
+            onStyle({ textDecoration: toggleDecoration(s?.textDecoration, "underline") }),
+          )
+        }
+        style={{ textDecoration: "underline" }}
+      >
+        U
+      </button>
+      <button
+        type="button"
+        className="mm-fmt-btn"
+        title={t("panel.rt.strikethrough")}
+        aria-label={t("panel.rt.strikethrough")}
+        aria-pressed={isStrike}
+        data-active={isStrike || undefined}
+        disabled={!hasSelection}
+        onMouseDown={keepFocus}
+        onClick={() =>
+          applyInlineOrNode("s", () =>
+            onStyle({ textDecoration: toggleDecoration(s?.textDecoration, "line-through") }),
+          )
+        }
+        style={{ textDecoration: "line-through" }}
+      >
+        S
+      </button>
+
+      <span className="mm-vdiv" />
+
+      {/* Quick text colours + arbitrary colour picker */}
+      <div className="mm-fmt-swatches">
+        {QUICK_TEXT_COLORS.map((c) => (
+          <button
+            key={c}
+            type="button"
+            className="mm-fmt-dot"
+            title={`${t("panel.textColour")} ${c}`}
+            aria-label={`${t("panel.textColour")} ${c}`}
+            disabled={!hasSelection}
+            onMouseDown={keepFocus}
+            onClick={() => applyTextColor(c)}
+            style={{ background: c }}
+          />
+        ))}
+        <label className="mm-fmt-color" title={t("panel.textColour")}>
+          <span aria-hidden="true" style={{ fontWeight: 700 }}>
+            A
+          </span>
+          <input
+            type="color"
+            aria-label={t("panel.textColour")}
+            disabled={!hasSelection}
+            value={hexOr(s?.color, "#23211c")}
+            onChange={(e) => applyTextColor(e.target.value)}
+          />
+        </label>
+      </div>
+
+      <span className="mm-vdiv" />
+
+      <button
+        type="button"
+        className="mm-fmt-btn"
+        title={t("panel.resetStyle")}
+        aria-label={t("panel.resetStyle")}
+        disabled={!hasSelection}
+        onMouseDown={keepFocus}
+        onClick={() => onStyle(RESET_STYLE_PATCH)}
+      >
+        {t("common.reset")}
+      </button>
+
+      <span className="mm-grow" />
+
+      <button
+        type="button"
+        className="mm-fmt-btn"
+        aria-pressed={infoOpen}
+        data-active={infoOpen || undefined}
+        title={t("panel.topicInfo")}
+        onClick={onToggleInfo}
+      >
+        {t("panel.topicInfo")}
+      </button>
+    </div>
+  );
+}

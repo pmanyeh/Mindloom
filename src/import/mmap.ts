@@ -162,7 +162,11 @@ function extractStyle(topic: Xml): NodeStyle | undefined {
     const size = Number(font[`${ATTR}Size`]);
     if (Number.isFinite(size) && size > 0) style.fontSize = `${size}px`;
     if (truthyAttr(font[`${ATTR}Bold`])) style.fontWeight = "bold";
-    if (truthyAttr(font[`${ATTR}Underline`])) style.textDecoration = "underline";
+    if (truthyAttr(font[`${ATTR}Italic`])) style.fontStyle = "italic";
+    const decs: string[] = [];
+    if (truthyAttr(font[`${ATTR}Underline`])) decs.push("underline");
+    if (truthyAttr(font[`${ATTR}Strikethrough`])) decs.push("line-through");
+    if (decs.length > 0) style.textDecoration = decs.join(" ");
   }
   const shape = mapShape(topic);
   if (shape) style.shape = shape;

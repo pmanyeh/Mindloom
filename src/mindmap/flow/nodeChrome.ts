@@ -1,28 +1,9 @@
-// Pure visibility rules for a topic node's on-canvas chrome (the hover action bar + the ＋ add
-// affordances). Kept out of TopicNode.tsx so the gating is unit-testable and has one source of truth.
+// Pure visibility rules for a topic node's on-canvas chrome (the ＋ add affordances and zoom scaling).
+// Kept out of TopicNode.tsx so the gating is unit-testable and has one source of truth.
 
-/** Whether to show a node's on-node ＋ add buttons: while a pointer hovers it, never while editing.
- *  Selection alone no longer shows them — one click used to stack the action bar, both ＋, the relate
- *  grip, the task box and the edit hint on one topic. A selected topic shows just the action bar
- *  (NodePopover), which also carries Add child / Add sibling on touch. Keyboard: Tab / Enter. */
+/** Whether to show a node's on-node ＋ add buttons: while a pointer hovers it, never while editing. */
 export function showNodeAffordances(hovered: boolean, isEditing: boolean): boolean {
   return hovered && !isEditing;
-}
-
-/** Which edge of the selected node the action bar (NodePopover) aligns to, so it stays on-screen.
- *  Centred by default; a node near the pane's left/right edge would push a centred bar off-screen
- *  (on a phone the 7-button touch bar is ~300px — most of the width), so it anchors to that node's
- *  near edge instead and grows inward. All values are pane-relative screen pixels. */
-export function popoverAlign(
-  nodeLeft: number,
-  nodeRight: number,
-  paneWidth: number,
-  barWidth: number,
-): "start" | "center" | "end" {
-  const centre = (nodeLeft + nodeRight) / 2;
-  if (centre - barWidth / 2 < 0) return "start";
-  if (centre + barWidth / 2 > paneWidth) return "end";
-  return "center";
 }
 
 /** Upper zoom bound for every whole-map "fit to screen" (mount, the Fit command, Ctrl/⌘+1, re-layout).

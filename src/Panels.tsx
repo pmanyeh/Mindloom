@@ -93,6 +93,14 @@ import {
   stickerDataUrl,
 } from "./stickers";
 import { MAX_VERSIONS, type VersionMeta } from "./store/mapStore";
+import {
+  FONT_SIZES,
+  RESET_STYLE_PATCH,
+  hasDecoration,
+  parseFontSizePx,
+  stepFontSize,
+  toggleDecoration,
+} from "./styleHelpers";
 import { formatDateShort, parseNaturalDate, todayISO } from "./taskDate";
 import { controlStyle, inputStyle, timeAgo } from "./ui";
 import {
@@ -496,7 +504,11 @@ export function StyleBar({
   const isTint = reflect && s?.fill === "tint";
   const isGradient = reflect && s?.fill === "gradient";
   const noBorder = reflect && !s?.border;
-  const isBold = reflect && s?.fontWeight === "bold";
+  const isBold = reflect && (s?.fontWeight === "bold" || s?.fontWeight === "700");
+  const isItalic = reflect && s?.fontStyle === "italic";
+  const isUnderline = reflect && hasDecoration(s?.textDecoration, "underline");
+  const isStrike = reflect && hasDecoration(s?.textDecoration, "line-through");
+  const curSize = reflect && s?.fontSize ? String(parseFontSizePx(s.fontSize)) : "";
   const isRaised = reflect && s?.shadow === true;
   const isFlat = reflect && !s?.shadow;
   const fillEq = (c: string) => reflect && (s?.background ?? "").toLowerCase() === c.toLowerCase();
@@ -625,6 +637,37 @@ export function StyleBar({
       </button>
       <button
         type="button"
+        style={btn(isItalic)}
+        aria-pressed={isItalic}
+        title={t("panel.italic")}
+        onClick={() => onStyle({ fontStyle: isItalic ? "" : "italic" })}
+      >
+        <i>I</i>
+      </button>
+      <button
+        type="button"
+        style={{ ...btn(isUnderline), textDecoration: "underline" }}
+        aria-pressed={isUnderline}
+        title={t("panel.underline")}
+        onClick={() =>
+          onStyle({ textDecoration: toggleDecoration(s?.textDecoration, "underline") })
+        }
+      >
+        U
+      </button>
+      <button
+        type="button"
+        style={{ ...btn(isStrike), textDecoration: "line-through" }}
+        aria-pressed={isStrike}
+        title={t("panel.rt.strikethrough")}
+        onClick={() =>
+          onStyle({ textDecoration: toggleDecoration(s?.textDecoration, "line-through") })
+        }
+      >
+        S
+      </button>
+      <button
+        type="button"
         style={btn(isRaised)}
         aria-pressed={isRaised}
         title={t("panel.raisedDropShadow")}
@@ -646,7 +689,7 @@ export function StyleBar({
       <select
         value={s?.fontFamily ?? ""}
         onChange={(e) => {
-          if (e.target.value) onStyle({ fontFamily: e.target.value });
+          onStyle({ fontFamily: e.target.value });
         }}
         title={t("panel.topicFontFamily")}
         style={{ ...btn(false), padding: coarse ? "4px 6px" : "2px 4px", fontSize: 12 }}
@@ -656,6 +699,38 @@ export function StyleBar({
         <option value="serif">{t("panel.serif")}</option>
         <option value="monospace">{t("panel.mono")}</option>
       </select>
+      <select
+        value={curSize}
+        onChange={(e) => onStyle({ fontSize: e.target.value ? `${e.target.value}px` : "" })}
+        aria-label={t("panel.fontSize")}
+        title={t("panel.fontSize")}
+        style={{ ...btn(false), padding: coarse ? "4px 6px" : "2px 4px", fontSize: 12 }}
+      >
+        <option value="">{t("panel.fontSize")}</option>
+        {FONT_SIZES.map((px) => (
+          <option key={px} value={String(px)}>
+            {px}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        style={{ ...btn(false), fontSize: 12, padding: "2px 6px" }}
+        title={t("panel.increaseFontSize")}
+        aria-label={t("panel.increaseFontSize")}
+        onClick={() => onStyle({ fontSize: stepFontSize(s?.fontSize, 1) })}
+      >
+        ＋
+      </button>
+      <button
+        type="button"
+        style={{ ...btn(false), fontSize: 12, padding: "2px 6px" }}
+        title={t("panel.decreaseFontSize")}
+        aria-label={t("panel.decreaseFontSize")}
+        onClick={() => onStyle({ fontSize: stepFontSize(s?.fontSize, -1) })}
+      >
+        −
+      </button>
       {divider}
       {label("Wrap")}
       {/* Continuous wrap width (10b layer 1): drag for any width, snapping to the Narrow/Medium/Wide ticks;
@@ -719,22 +794,7 @@ export function StyleBar({
         type="button"
         style={{ ...styleBtn, fontSize: 12 }}
         title={t("panel.resetStyle")}
-        onClick={() =>
-          onStyle({
-            background: "",
-            border: "",
-            borderRadius: "",
-            shape: undefined,
-            fill: undefined,
-            color: "",
-            fontWeight: "",
-            fontFamily: "",
-            textDecoration: "",
-            fillImage: "",
-            maxWidth: "",
-            shadow: undefined,
-          })
-        }
+        onClick={() => onStyle(RESET_STYLE_PATCH)}
       >
         {t("common.reset")}
       </button>

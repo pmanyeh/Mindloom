@@ -216,6 +216,101 @@
   padding-bottom: 7px;
 }
 
+/* Docked MindManager-style Format strip: sits above the canvas (never floating over topics). */
+.mm-formatbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 16px;
+  background: var(--ed-surface);
+  border-bottom: 1px solid var(--ed-divider);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.mm-formatbar[data-disabled] .mm-fmt-btn:disabled,
+.mm-formatbar[data-disabled] .mm-fmt-select:disabled,
+.mm-formatbar[data-disabled] .mm-fmt-size:disabled,
+.mm-formatbar[data-disabled] .mm-fmt-dot:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.mm-fmt-select {
+  height: 26px;
+  font-size: 12px;
+  padding: 0 6px;
+}
+.mm-fmt-size {
+  height: 26px;
+  width: 56px;
+  font-size: 12px;
+  padding: 0 4px;
+}
+.mm-fmt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  min-width: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--ed-border);
+  background: var(--ed-card);
+  color: var(--ed-ink);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.mm-fmt-btn:hover:not(:disabled) {
+  background: var(--ed-page);
+}
+.mm-fmt-btn[data-active] {
+  background: var(--ed-ink);
+  color: var(--ed-page);
+  border-color: var(--ed-ink);
+}
+.mm-fmt-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 5px;
+  border-radius: 6px;
+  border: 1px solid var(--ed-border);
+  background: var(--ed-card);
+  color: var(--ed-ink2);
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.mm-fmt-color input[type="color"] {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+.mm-fmt-color input[type="color"]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.mm-fmt-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.mm-fmt-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 .mm-crumb {
   display: flex;
   align-items: center;
@@ -1745,7 +1840,7 @@
 }
 
 /* Full-screen editing (useFullscreen): the canvas takes the window; one floating button leaves. */
-.mm-editor[data-fullscreen] :is(.mm-rail, .mm-topbar, .mm-doctabs, .mm-breadcrumb) {
+.mm-editor[data-fullscreen] :is(.mm-rail, .mm-topbar, .mm-formatbar, .mm-doctabs, .mm-breadcrumb) {
   display: none;
 }
 .mm-fs-exit {

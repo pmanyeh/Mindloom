@@ -110,6 +110,8 @@ function textBlock(
   fontFamily?: string,
   anchor: "start" | "middle" = "start",
   dimPrefix?: string,
+  fontStyle?: string,
+  textDecoration?: string,
 ): string {
   if (lines.length === 0) return "";
   const lineHeight = fontSize * 1.2;
@@ -117,8 +119,10 @@ function textBlock(
   const firstBaseline = centre - ((lines.length - 1) * lineHeight) / 2;
   const w =
     weight && weight !== "400" && weight !== "normal" ? ` font-weight="${esc(weight)}"` : "";
+  const fs = fontStyle === "italic" ? ` font-style="italic"` : "";
+  const td = textDecoration ? ` text-decoration="${esc(textDecoration)}"` : "";
   const anchorAttr = anchor === "middle" ? ` text-anchor="middle"` : "";
-  const attrs = `x="${r2(x)}"${anchorAttr} font-family="${esc(fontFamily || "sans-serif")}" font-size="${fontSize}" fill="${esc(color)}"${w}`;
+  const attrs = `x="${r2(x)}"${anchorAttr} font-family="${esc(fontFamily || "sans-serif")}" font-size="${fontSize}" fill="${esc(color)}"${w}${fs}${td}`;
   // A leading outline number is de-emphasised (matches the canvas span at opacity 0.55).
   const lead = dimPrefix ? `<tspan opacity="0.55">${esc(dimPrefix)} </tspan>` : "";
   if (lines.length === 1) {
@@ -702,6 +706,8 @@ export function buildFlowSvg(
           st?.fontFamily ?? d.fontFamily,
           "middle",
           numberPrefix,
+          st?.fontStyle,
+          st?.textDecoration,
         ),
       );
     }

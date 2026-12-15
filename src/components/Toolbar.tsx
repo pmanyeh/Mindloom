@@ -339,6 +339,8 @@ export interface ToolbarProps {
   history: { canUndo: boolean; canRedo: boolean; undo: () => void; redo: () => void };
   /** Screen modes: full-screen editing (chrome hidden) and View mode (read-only). */
   modes: ToolbarModes;
+  /** Toggle for the docked MindManager-style Format strip below the toolbar. */
+  formatBar?: { open: boolean; toggle: () => void };
   /** Transient hint toast (used by the group/summary/note/roll-up actions). */
   showHint: (message: string) => void;
   /** Live autosave status → the "Saved locally" badge (so it can't claim "Saved" mid-write or after a
@@ -422,6 +424,7 @@ export function Toolbar({
   views,
   history,
   modes,
+  formatBar,
   showHint,
   saveState,
 }: ToolbarProps) {
@@ -1379,6 +1382,20 @@ export function Toolbar({
               </>
             )}
           </Menu>
+          {formatBar ? (
+            <button
+              type="button"
+              className="mm-btn"
+              aria-pressed={formatBar.open}
+              data-active={formatBar.open || undefined}
+              title={t("toolbar.format")}
+              aria-label={isMobile ? t("toolbar.format") : undefined}
+              onClick={formatBar.toggle}
+            >
+              <EditorIcon name="text" size={14} />
+              {isMobile ? null : <span>{t("toolbar.format")}</span>}
+            </button>
+          ) : null}
         </div>
         {/* Phone overflow: the view toggles + Layout that sit inline on desktop live here so the
             narrow bar keeps Panels / View / Insert / Canvas reachable. Quick-add + Timer are omitted
