@@ -8,6 +8,7 @@ import {
   addHyperlink,
   addLink,
   addSibling,
+  addSiblingBefore,
   addStickyNote,
   addSubtree,
   alignNodes,
@@ -41,6 +42,7 @@ import {
   moveSibling,
   newMapFromBranch,
   nextSelectionId,
+  nextTabSelectionId,
   nodePath,
   outdent,
   pasteBranch,
@@ -149,6 +151,37 @@ describe("flow ops — structural", () => {
   it("addSibling on the root adds a child instead", () => {
     const { doc, selectId } = addSibling(base(), "r");
     expect(kids(doc, "r")).toContain(selectId);
+  });
+
+  it("addSiblingBefore inserts above the target under the same parent and supports default labels", () => {
+    const { doc, selectId } = addSiblingBefore(base(), "a2", "Subtopic");
+    expect(kids(doc, "a")).toEqual(["a1", selectId, "a2"]);
+    expect(findNode(doc, selectId as string)?.topic).toBe("Subtopic");
+
+    const first = addSiblingBefore(base(), "a", "Main Topic");
+    expect(kids(first.doc, "r")[0]).toBe(first.selectId);
+    expect(findNode(first.doc, first.selectId as string)?.topic).toBe("Main Topic");
+
+    const onRoot = addSiblingBefore(base(), "r", "Main Topic");
+    expect(kids(onRoot.doc, "r")).toContain(onRoot.selectId);
+  });
+
+  it("nextTabSelectionId walks visible pre-order forward and backward, skipping collapsed subtrees", () => {
+    const doc = base(); // r → [a → [a1, a2], b]
+    expect(nextTabSelectionId(doc, "r", false)).toBe("a");
+    expect(nextTabSelectionId(doc, "a", false)).toBe("a1");
+    expect(nextTabSelectionId(doc, "a1", false)).toBe("a2");
+    expect(nextTabSelectionId(doc, "a2", false)).toBe("b");
+    expect(nextTabSelectionId(doc, "b", false)).toBeNull();
+    expect(nextTabSelectionId(doc, "a", true)).toBe("r");
+    expect(nextTabSelectionId(doc, "b", true)).toBe("a2");
+    expect(nextTabSelectionId(doc, "r", true)).toBeNull();
+
+    const collapsed = structuredClone(doc);
+    collapsed.root.children[0].collapsed = true;
+    expect(nextTabSelectionId(collapsed, "a", false)).toBe("b");
+    expect(nextTabSelectionId(collapsed, "b", true)).toBe("a");
+    expect(nextTabSelectionId(collapsed, "missing", false)).toBeNull();
   });
 
   it("findParent returns the parent node (null for root / floating-top / missing)", () => {

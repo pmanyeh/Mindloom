@@ -99,6 +99,7 @@ import {
   addLink,
   addShape,
   addSibling,
+  addSiblingBefore,
   addStickyNote,
   addSubtree,
   alignNodes,
@@ -132,6 +133,7 @@ import {
   moveSelectionInTree,
   moveSibling,
   nextSelectionId,
+  nextTabSelectionId,
   outdent,
   pasteBranch,
   removeAttachment,
@@ -1035,22 +1037,18 @@ function FlowInner({
       // These never commit the node's own text (no inline-edit in flight), unlike commitAndAdd.
       addChild: (id: string) => apply(addChild(docRef.current, id), true),
       addSibling: (id: string) => apply(addSibling(docRef.current, id), true),
-      // Escape passes the live editor buffer (`html`) so we can tell a typed-but-uncommitted new topic
-      // from an empty one: an existing node just reverts (no commit), a brand-new node keeps what you
-      // typed (commit) or — if still empty — is discarded rather than left as a blank box.
+      // Escape leaves edit mode: existing / selected-created topics revert to their committed/default
+      // text (never discarding the topic), while suppressing any unmount blur so cancelled text cannot
+      // race-commit. A brand-new inline-edited node (e.g. double-click empty floating topic) still
+      // discards if left empty.
       cancelEdit: (html?: string) => {
         const id = editingRef.current;
+        if (id) suppressCommitRef.current = id;
         setEditingId(null);
         setEditSeed(null);
-        // A slash command already handled this node (and its "/query" buffer); don't discard/revert it.
-        if (id && suppressCommitRef.current === id) {
-          suppressCommitRef.current = null;
-          justAddedRef.current = null;
-          return;
-        }
         const wasJustAdded = !!id && id === justAddedRef.current;
         justAddedRef.current = null;
-        if (!id || !wasJustAdded) return; // existing node → plain cancel (its committed text stands)
+        if (!id || !wasJustAdded) return; // existing or selected-created node → revert, keep selected
         const { rich, plain } = parse(html ?? "");
         if (!plain.trim()) {
           discardJustAdded(id);
@@ -1060,29 +1058,35 @@ function FlowInner({
         if (changed(n, rich, plain)) apply(setTopicRich(docRef.current, id, rich, plain));
       },
       commitEdit: (id: string, html: string) => {
-        setEditingId(null);
-        setEditSeed(null);
-        // The editor unmounting after a slash command fires this blur with the stale "/query" buffer —
-        // ignore it so the command's effect (and the node's real topic) stands.
+        // Ignore a stray unmount blur after Escape, Enter, Insert, or a slash command already handled
+        // this edit session.
         if (suppressCommitRef.current === id) {
           suppressCommitRef.current = null;
           justAddedRef.current = null;
           return;
         }
+        suppressCommitRef.current = id;
+        setEditingId(null);
+        setEditSeed(null);
         const { rich, plain } = parse(html);
-        // Click-away (blur) that leaves a just-created node empty discards it (same as Escape).
+        // Click-away (blur) that leaves a just-created inline node empty discards it.
         const wasJustAdded = id === justAddedRef.current;
         justAddedRef.current = null;
         if (wasJustAdded && !plain.trim() && discardJustAdded(id)) return;
         const n = id ? findNode(docRef.current, id) : null;
         if (changed(n, rich, plain)) apply(setTopicRich(docRef.current, id, rich, plain));
       },
-      commitAndAdd: (id: string, html: string, what: "sibling" | "child") => {
+      commitAndAddChild: (id: string, html: string) => {
+        suppressCommitRef.current = id;
+        setEditingId(null);
+        setEditSeed(null);
+        justAddedRef.current = null;
         let d = docRef.current;
         const n = findNode(d, id);
         const { rich, plain } = parse(html);
         if (changed(n, rich, plain)) d = setTopicRich(d, id, rich, plain).doc;
-        apply(what === "child" ? addChild(d, id) : addSibling(d, id), true);
+        const label = id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub");
+        apply(addChild(d, id, label), false);
       },
       toggleCollapse: (id: string) => apply(toggleCollapse(docRef.current, id), false, true),
       // On-canvas wrap-width grip (10b Layer 2): merge a maxWidth onto the node's style. Coalesced by
@@ -1549,6 +1553,7 @@ function FlowInner({
           metaKey: e.metaKey,
           shiftKey: e.shiftKey,
           altKey: e.altKey,
+          isComposing: e.isComposing,
           target: e.target as HTMLElement | null,
         },
         {
@@ -1636,12 +1641,35 @@ function FlowInner({
         case "redo":
           redoAction();
           break;
-        case "addChild":
-          apply(addChild(docRef.current, intent.id), true);
+        case "addChild": {
+          const d = docRef.current;
+          const label = intent.id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub");
+          apply(addChild(d, intent.id, label), false);
           break;
-        case "addSibling":
-          apply(addSibling(docRef.current, intent.id), true);
+        }
+        case "addSibling": {
+          const d = docRef.current;
+          const isMain = intent.id === d.root.id || findParent(d, intent.id)?.id === d.root.id;
+          apply(
+            addSibling(d, intent.id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")),
+            false,
+          );
           break;
+        }
+        case "addSiblingBefore": {
+          const d = docRef.current;
+          const isMain = intent.id === d.root.id || findParent(d, intent.id)?.id === d.root.id;
+          apply(
+            addSiblingBefore(d, intent.id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")),
+            false,
+          );
+          break;
+        }
+        case "tabNav": {
+          const next = nextTabSelectionId(docRef.current, intent.id, intent.backward);
+          if (next) focusNodeById(next);
+          break;
+        }
         // Indent / outdent apply to the WHOLE selection (one undo step) when several are selected —
         // not just the anchor — so multi-select restructuring matches multi-select Delete.
         case "outdent": {

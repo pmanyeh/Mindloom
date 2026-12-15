@@ -45,6 +45,7 @@ describe("isViewIntent", () => {
   it("keeps navigation, zoom, copy and reading a note", () => {
     for (const k of [
       "selectDir",
+      "tabNav",
       "zoomIn",
       "zoomOut",
       "zoomReset",
@@ -58,6 +59,7 @@ describe("isViewIntent", () => {
     for (const k of [
       "addChild",
       "addSibling",
+      "addSiblingBefore",
       "delete",
       "rename",
       "typeEdit",

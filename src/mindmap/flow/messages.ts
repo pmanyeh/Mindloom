@@ -198,6 +198,8 @@ export const CANVAS_EN = {
   "canvas.label": "label…",
   "canvas.addChildTopic": "Add child topic",
   "canvas.addSiblingTopic": "Add sibling topic",
+  "canvas.topic.main": "Main Topic",
+  "canvas.topic.sub": "Subtopic",
   "canvas.markAsToDo": "Mark as to-do",
   "canvas.markAsDone": "Mark as done",
   "canvas.dueToday": "Due today",

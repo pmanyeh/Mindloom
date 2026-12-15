@@ -33,7 +33,7 @@ export function FirstRunCard({ onDismiss }: { onDismiss: () => void }) {
                 doubleClick: <strong>{t("app.doubleClick")}</strong>,
               })}
             </li>
-            <li>{tNodes("app.firstRun.tabChild", { tab: <kbd>Tab</kbd> })}</li>
+            <li>{tNodes("app.firstRun.tabChild", { tab: <kbd>Insert</kbd> })}</li>
             <li>
               {tNodes("app.firstRun.paletteAnything", {
                 palette: <kbd>{t("app.ctrlK")}</kbd>,

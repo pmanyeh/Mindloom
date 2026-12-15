@@ -42,9 +42,12 @@ describe("richText sanitiser", () => {
     expect(sanitizeRich("Tom & Jerry")).toBe("Tom &amp; Jerry");
   });
 
-  it("richToPlain strips tags and normalises nbsp", () => {
+  it("richToPlain strips tags, preserves <br> as newlines, drops pad sentinels, and normalises nbsp", () => {
     expect(richToPlain("<b>Hello</b>&nbsp;world")).toBe("Hello world");
     expect(richToPlain("plain")).toBe("plain");
+    expect(richToPlain("Line 1<br>Line 2")).toBe("Line 1\nLine 2");
+    expect(richToPlain('Line 1<br>Line 2<br data-mm-pad="">')).toBe("Line 1\nLine 2");
+    expect(sanitizeRich('Line 1<br>Line 2<br data-mm-pad="">')).toBe("Line 1<br>Line 2");
   });
 
   it("hasFormatting distinguishes formatted from plain", () => {

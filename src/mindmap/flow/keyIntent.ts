@@ -8,6 +8,8 @@ export type KeyIntent =
   | { kind: "redo" }
   | { kind: "addChild"; id: string }
   | { kind: "addSibling"; id: string }
+  | { kind: "addSiblingBefore"; id: string }
+  | { kind: "tabNav"; id: string; backward: boolean }
   | { kind: "outdent"; id: string }
   | { kind: "indent"; id: string }
   | { kind: "moveUp"; id: string }
@@ -51,6 +53,7 @@ export interface KeyEventLike {
   metaKey: boolean;
   shiftKey: boolean;
   altKey: boolean;
+  isComposing?: boolean;
   target: { tagName?: string; isContentEditable?: boolean } | null;
 }
 
@@ -60,6 +63,7 @@ const FIELD = /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/;
  *  `clear*` ones are dispatched with preventDefault by the caller. Order matters: Escape is handled
  *  before the inline-editing guard (it must still clear a stray drag indicator while editing). */
 export function keyIntent(e: KeyEventLike, state: KeyState): KeyIntent {
+  if (e.isComposing) return null;
   if (e.key === "Escape" && state.linking) return { kind: "clearLinking" };
   if (e.key === "Escape") return { kind: "clearDropTarget" };
   if (state.editing) return null;
@@ -81,7 +85,7 @@ export function keyIntent(e: KeyEventLike, state: KeyState): KeyIntent {
   if (!id) return null;
   // While drawing a relationship, Enter links the source to the currently-selected target (Esc cancels,
   // handled above). Keyboard parity for the mouse "click a target to finish" step.
-  if (state.linking && e.key === "Enter" && !e.ctrlKey && !e.metaKey)
+  if (state.linking && e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.shiftKey)
     return { kind: "completeLink", id };
   // Reorder among siblings (Ctrl/⌘+Shift+↑/↓) and promote/demote (Alt+Shift+←/→) — MindManager-style
   // restructuring without the mouse. Checked before the single-char type-edit guard (arrows are multi-char).
@@ -120,10 +124,14 @@ export function keyIntent(e: KeyEventLike, state: KeyState): KeyIntent {
     if (e.key === "ArrowLeft") return { kind: "selectDir", id, dir: "left" };
     if (e.key === "ArrowRight") return { kind: "selectDir", id, dir: "right" };
   }
-  if (e.key === "Enter")
-    return e.ctrlKey || e.metaKey ? { kind: "addChild", id } : { kind: "addSibling", id };
-  if (e.key === "Tab" && !e.shiftKey) return { kind: "addChild", id };
-  if (e.key === "Tab" && e.shiftKey) return { kind: "outdent", id };
+  if (e.key === "Enter" && !e.altKey) {
+    if (e.ctrlKey || e.metaKey) return { kind: "addChild", id };
+    return e.shiftKey ? { kind: "addSiblingBefore", id } : { kind: "addSibling", id };
+  }
+  if (e.key === "Insert" && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey)
+    return { kind: "addChild", id };
+  if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey)
+    return { kind: "tabNav", id, backward: e.shiftKey };
   // Backspace = Delete (Mac keyboards lack forward-Delete; overlays already accept both). Safe from
   // the type-to-edit branch below — its guard only catches single-character keys.
   if (e.key === "Delete" || e.key === "Backspace") return { kind: "delete", id };

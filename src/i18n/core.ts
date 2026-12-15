@@ -269,8 +269,9 @@ export const CORE_EN = {
   "shortcuts.group.file": "File",
   "shortcuts.group.navigation": "Navigation",
   "shortcuts.action.addASiblingTopic": "Add a sibling topic",
+  "shortcuts.action.addASiblingTopicAbove":
+    "Add a sibling topic above (or line break while editing)",
   "shortcuts.action.addAChildTopic": "Add a child topic",
-  "shortcuts.action.outdentPromoteOneLevel": "Outdent (promote one level)",
   "shortcuts.action.renameTheSelectedTopic": "Rename the selected topic",
   "shortcuts.action.startEditingTheSelectedTopic": "Start editing the selected topic",
   "shortcuts.action.openTheSelectedTopicSNote":
@@ -286,6 +287,7 @@ export const CORE_EN = {
   "shortcuts.action.setTheSelectedTopicSPriority":
     "Set the selected topic's priority (1 = highest, 9 = lowest)",
   "shortcuts.action.moveTheSelectionThroughTheTree": "Move the selection through the tree",
+  "shortcuts.action.moveToNextPreviousTopic": "Move selection to the next / previous topic",
   "shortcuts.action.reorderTheTopicAmongItsSiblings": "Reorder the topic among its siblings",
   "shortcuts.action.outdentIndentTheSelectedTopic": "Outdent / indent the selected topic",
   "shortcuts.action.nudgeTheTopicSPositionFree": "Nudge the topic's position (free layout only)",

@@ -173,6 +173,34 @@ function replaceTokenRange(el: HTMLElement, start: number, end: number, label: s
   sel?.addRange(after);
 }
 
+// Insert a line break at the caret inside a contentEditable topic (Shift+Enter while editing).
+// When the <br> sits at the very end, a tagged sentinel <br data-mm-pad> keeps the new blank line
+// visible in browsers; sanitizeRich / richToPlain drop the sentinel on commit.
+function insertLineBreak(el: HTMLElement): void {
+  const sel = window.getSelection();
+  let range: Range;
+  if (sel && sel.rangeCount > 0 && el.contains(sel.getRangeAt(0).startContainer)) {
+    range = sel.getRangeAt(0);
+  } else {
+    range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+  }
+  range.deleteContents();
+  const br = document.createElement("br");
+  range.insertNode(br);
+  if (!br.nextSibling) {
+    const pad = document.createElement("br");
+    pad.setAttribute("data-mm-pad", "");
+    br.after(pad);
+  }
+  const after = document.createRange();
+  after.setStartAfter(br);
+  after.collapse(true);
+  sel?.removeAllRanges();
+  sel?.addRange(after);
+}
+
 const HANDLE: CSSProperties = {
   opacity: 0,
   width: 1,
@@ -1031,13 +1059,28 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
                     }
                   }
                   const html = editRef.current?.innerHTML ?? "";
-                  handleEditorKeyDown(e, {
-                    format: (tag) => {
-                      if (editRef.current) toggleInline(editRef.current, tag);
+                  handleEditorKeyDown(
+                    {
+                      key: e.key,
+                      ctrlKey: e.ctrlKey,
+                      metaKey: e.metaKey,
+                      shiftKey: e.shiftKey,
+                      altKey: e.altKey,
+                      isComposing: e.nativeEvent.isComposing,
+                      preventDefault: () => e.preventDefault(),
                     },
-                    commitAndAdd: (what) => editing?.commitAndAdd(id, html, what),
-                    cancel: () => editing?.cancelEdit(html),
-                  });
+                    {
+                      format: (tag) => {
+                        if (editRef.current) toggleInline(editRef.current, tag);
+                      },
+                      commit: () => editing?.commitEdit(id, html),
+                      insertNewline: () => {
+                        if (editRef.current) insertLineBreak(editRef.current);
+                      },
+                      commitAndAddChild: () => editing?.commitAndAddChild(id, html),
+                      cancel: () => editing?.cancelEdit(html),
+                    },
+                  );
                 }}
                 onBlur={() => editing?.commitEdit(id, editRef.current?.innerHTML ?? "")}
               />

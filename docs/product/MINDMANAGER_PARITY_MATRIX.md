@@ -1,8 +1,8 @@
 # MindManager Product Parity Matrix
 
-日期：2026-10-28；v2.0 Phase 2 規劃版。MindMap Studio 稽核基準：`c9f802d`。MindManager 執行版本／平台：**UNKNOWN／未觀測**；REAL-001 的 producer metadata 不替代 UI session。本次沒有使用 MindManager 截圖或公開文件推定操作，所有參考行為先保持 UNKNOWN。
+日期：2026-12-08；v2.0 Phase 2 規劃基線＋P4-B1 觀測更新（`MM-BEH-001`）。MindMap Studio 稽核基準：`ce8b8ac`。已觀測參考環境：**MindManager 20.1.231 (64-bit, 2020-01-24) / Windows 11 / zh-CN UI / 英文半形（`MM-BEH-001`, 單次 trial T1，repeatability 尚待 T2 複測，依 protocol 不標 `VERIFIED`）**；其餘未涵蓋項目仍維持 `UNKNOWN`。
 
-Evidence 中 E00–E14 指向 [能力基線的 source／test 索引](MINDMAP_STUDIO_CAPABILITY_BASELINE.md)。目前證據只有 source／tests 與歷史工程稽核；不是跨產品比較。下列目標均是**待觀測後細化的方向**，不是已確認規格或本次實作清單。
+Evidence 中 E00–E14 指向 [能力基線的 source／test 索引](MINDMAP_STUDIO_CAPABILITY_BASELINE.md)，`MM-BEH-001` 指向 [MM-BEH-001 觀測紀錄](../../research/mindmanager/MM-BEH-001-topic-create/observations.md)。未經實機觀測的項目不作跨產品推定。
 
 ## 狀態與優先順序
 
@@ -39,13 +39,13 @@ P0＝資料安全／授權前置；P1＝高頻編輯、選取、焦點、檔案�
 
 | Area | Feature | MindManager Reference | MindMap Studio Current | Mindloom Target | Evidence | Gap | Priority | Status |
 |---|---|---|---|---|---|---|---|---|
-| B | Central topic | UNKNOWN | 單 root；新增 sibling 轉 child | 對齊 root 特例且保護資料 | E00、E03 | 參考 root 操作未知 | P1 | BASELINE_EXISTS |
-| B | Main topic | UNKNOWN | root 的 child | 以最小 ops 達成插入位置／focus 規格 | E03 | 參考預設位置／label 未知 | P1 | BASELINE_EXISTS |
-| B | Subtopic | UNKNOWN | addChild 尾端新增並展開 | 建立後立即可編輯 | E03、E04 | 參考位置／選取／展開規則未知 | P1 | BASELINE_EXISTS |
-| B | Sibling | UNKNOWN | 選取後插入 sibling | 依觀測保持順序／選取 | E03、E04 | 前後插入及 root 特例待查 | P1 | BASELINE_EXISTS |
+| B | Central topic | 20.1.231 (T1): 選取按 Enter 建子節點並選取（不直接出游標）；Tab 移至第一個 child | 單 root；新增 sibling 轉 child，建立後為選取狀態並帶預設字 | 對齊 root 特例且保護資料 | E00、E03、MM-BEH-001 | 已依 T1 對齊；Root Shift+Enter 仍待查 | P1 | IMPLEMENTED |
+| B | Main topic | 20.1.231 (T1): Root 下新建帶預設字且為選取狀態，直接打字即覆蓋 | root 的 child，預設字 Main Topic，選取待打字 | 以最小 ops 達成插入位置／focus 規格 | E03、MM-BEH-001 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
+| B | Subtopic | 20.1.231 (T1): Insert／Ctrl+Enter 於下一層新增並選取（帶預設字） | addChild 尾端新增並展開，預設字 Subtopic，選取待打字 | 建立後立即可直接打字覆蓋 | E03、E04、MM-BEH-001 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
+| B | Sibling | 20.1.231 (T1): Enter 於下方建同層、Shift+Enter 於上方建同層並選取 | addSibling / addSiblingBefore，建立後選取帶預設字 | 依觀測保持順序／選取 | E03、E04、MM-BEH-001 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
 | B | Floating topic | UNKNOWN | floating tree、新增／detach、canvas 入口 | 不與 callout 混淆 | E03、E07 | 巡覽／落點／parent 規則未知 | P2 | BASELINE_EXISTS |
-| B | Text editing | UNKNOWN | contentEditable、rich/plain、blur commit | 編輯／輸入法／提交契約可測試 | E03、E04 | 參考 Enter／Tab／IME 未觀測 | P1 | BASELINE_EXISTS |
-| B | Rename | UNKNOWN | F2、雙擊、type-to-edit | 對齊 seed／selection／focus | E03、E04 | 參考初始游標／文字選取未知 | P1 | BASELINE_EXISTS |
+| B | Text editing | 20.1.231 (T1): 編輯中 Enter 只提交留選取；Shift+Enter 換行；blur 提交並清空選取 | contentEditable、rich/plain、IME guard、Shift+Enter 換行、Enter 提交留選取 | 編輯／輸入法／提交契約可測試 | E03、E04、MM-BEH-001 | 已依 T1 對齊；中文 IME 實機仍待查 | P1 | IMPLEMENTED |
+| B | Rename | 20.1.231 (T1): F2 與雙擊進入編輯皆全選文字；直接打字覆蓋 | F2、雙擊全選、type-to-edit 覆蓋 | 對齊 seed／selection／focus | E03、E04、MM-BEH-001 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
 | B | Delete | UNKNOWN | 刪除分支／多選，更新相關物件 | 可復原、不遺失非目標資料 | E03、E13 | 刪除後 anchor／DOM focus 未比對 | P1 | BASELINE_EXISTS |
 | B | Duplicate | UNKNOWN | branch clipboard／duplicate branch | 複製範圍、ID／選取規則可測試 | E03、E13 | 參考涵蓋物件與位置未知 | P2 | BASELINE_EXISTS |
 | B | Reparent | UNKNOWN | pure move／indent／outdent | 保留 tree invariant 與內容 | E03、E06 | 參考 cycle／root／multi 規則未知 | P1 | BASELINE_EXISTS |
@@ -55,20 +55,20 @@ P0＝資料安全／授權前置；P1＝高頻編輯、選取、焦點、檔案�
 
 | Area | Feature | MindManager Reference | MindMap Studio Current | Mindloom Target | Evidence | Gap | Priority | Status |
 |---|---|---|---|---|---|---|---|---|
-| C | Enter | UNKNOWN | Canvas sibling；editor commit+add sibling；root 走 child | 建立／提交／focus 契約 | E03、E04 | 要分 root／child／new／editing 觀測 | P1 | BASELINE_EXISTS |
-| C | Shift+Enter | UNKNOWN | Canvas 與 editor Enter 路徑未分 Shift | 依觀測決定修飾鍵語義 | E04 | 不能假定是換行或前置 sibling | P1 | UNKNOWN |
-| C | Tab | UNKNOWN | Canvas child；editor commit+add child | 跨狀態結果一致可解釋 | E03、E04 | 選取／focus／Undo 邊界待查 | P1 | BASELINE_EXISTS |
-| C | Shift+Tab | UNKNOWN | Canvas outdent；editor 按 Tab 走 child | 先釐清兩種狀態 | E04 | 內部路由不同，不先宣稱哪個錯 | P1 | PARTIAL |
-| C | Insert | UNKNOWN | 兩個 key router 未見 binding | 參考確認後才決定是否補綁定 | E04 | 未觀測，不照其他軟體推測 | P1 | UNKNOWN |
+| C | Enter | 20.1.231 (T1): 畫布於下方建同層（Root 建 child）並選取；編輯中只提交留選取；Ctrl+Enter 建 child | 畫布 sibling／Root child（選取不進編輯）；編輯中只提交；Ctrl/⌘+Enter 建 child | 建立／提交／focus 契約 | E03、E04、MM-BEH-001 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
+| C | Shift+Enter | 20.1.231 (T1): 畫布於上方建同層；編輯中主題內換行 | 畫布 addSiblingBefore；編輯中插入 `<br>`／`\n` 換行 | 區分畫布與編輯修飾鍵語義 | E04、MM-BEH-001 | 已依 T1 對齊；Root Shift+Enter 待查 | P1 | IMPLEMENTED |
+| C | Tab | 20.1.231 (T1): 畫布巡覽至子／下一節點（Root→A、A→A1）；編輯中無反應 | 畫布可見樹前序前進巡覽；編輯中消費按鍵不離焦 | 跨狀態結果一致可解釋 | E03、E04、MM-BEH-001 | 已依 T1 對齊；葉節點邊界待查 | P1 | IMPLEMENTED |
+| C | Shift+Tab | 20.1.231 (T1): 畫布往上方節點或上層巡覽；編輯中無反應 | 畫布可見樹前序往回巡覽；編輯中消費按鍵不離焦（outdent 保留 Alt+Shift+←） | 依觀測對齊巡覽且不誤觸 outdent | E04、MM-BEH-001 | 已依 T1 對齊；展開分支前兄弟邊界待查 | P1 | IMPLEMENTED |
+| C | Insert | 20.1.231 (T1): 畫布建子節點；編輯中提交並建子節點 | 畫布 addChild；編輯中 commitAndAddChild（皆選取新節點） | 依觀測補齊子節點建立快捷鍵 | E04、MM-BEH-001 | 已依 T1 對齊；編輯中 Insert Undo 深度待查 | P1 | IMPLEMENTED |
 | C | Delete | UNKNOWN | Canvas delete／Backspace；editor 文字操作 | 刪除與文字輸入隔離 | E03、E04 | 焦點、範圍及 root 規則待查 | P1 | BASELINE_EXISTS |
-| C | F2 | UNKNOWN | rename | 進入編輯後的文字選取／focus | E03、E04 | 參考 selection range 未知 | P1 | BASELINE_EXISTS |
-| C | Escape | UNKNOWN | 取消模式；existing edit revert；新主題空白移除／已輸入保留 | 取消不得誤丟文字 | E03、E04、E13 | 參考新／既有狀態尚未比較 | P1 | BASELINE_EXISTS |
+| C | F2 | 20.1.231 (T1): 進入編輯並全選文字 | rename 進入編輯並全選 | 進入編輯後的文字選取／focus | E03、E04、MM-BEH-001 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
+| C | Escape | 20.1.231 (T1): 編輯既有還原原字、編輯新建還原預設字並保留節點、未編輯新建保留節點，皆留選取 | cancelEdit 還原既有／預設字並阻擋 unmount blur；未編輯新建維持保留 | 取消不刪新建節點、不誤存取消文字 | E03、E04、E13、MM-BEH-001 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
 | C | Arrow keys | UNKNOWN | Logical parent／first child／siblings；central tree | 逐分支／collapsed／floating 觀測 | E03、E04 | 不能當作視覺方向 parity | P1 | BASELINE_EXISTS |
 | C | Ctrl+C | UNKNOWN | Canvas 複製 branch；editor 原生文字 | clipboard 範圍與feedback 明確 | E04、E13 | OS 與內部 clipboard 行為參考未知 | P1 | BASELINE_EXISTS |
 | C | Ctrl+X | UNKNOWN | Router 未見 branch cut；文字框可走原生剪下 | 先確認結構／文字兩種意圖 | E04、E13 | 未確認 branch cut，不宣稱全域不存在 | P1 | UNKNOWN |
 | C | Ctrl+V | UNKNOWN | Window paste 可處理圖片／文字；內部 branch 為 Ctrl+Shift+V | 依內容型別與狀態決定路徑 | E08、E13 | 瀏覽器權限／參考預期未知 | P1 | PARTIAL |
-| C | Ctrl+Z | UNKNOWN | Undo snapshots；editing 時 editor 擁有輸入 | 文字／結構歷史邊界明確 | E04、E13 | commit+create／blur 的一次 Undo 待查 | P1 | BASELINE_EXISTS |
-| C | Ctrl+Y | UNKNOWN | Canvas redo；另有 Ctrl+Shift+Z | 恢復內容與必要選取 | E04、E13 | editor 焦點與參考redo 未比對 | P1 | BASELINE_EXISTS |
+| C | Ctrl+Z | 20.1.231 (T1): 新建+輸入+Enter 後第1次退回預設字留選取、第2次刪節點回原選取；既有改字1次還原 | 兩段式 snapshot history（建立與改字分離），還原 doc 與 anchor | 文字／結構歷史邊界明確 | E04、E13、MM-BEH-001 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
+| C | Ctrl+Y | 20.1.231 (T1): Ctrl+Y 恢復輸入文字與選取；Windows 上 Ctrl+Shift+Z 無效 | Canvas redo 支援 Ctrl/⌘+Y（並保留跨平台 Ctrl/⌘+Shift+Z 不衝突別名） | 恢復內容與必要選取 | E04、E13、MM-BEH-001 | 已依 T1 對齊（保留跨平台別名） | P1 | IMPLEMENTED |
 
 ## D. Selection
 
@@ -80,8 +80,8 @@ P0＝資料安全／授權前置；P1＝高頻編輯、選取、焦點、檔案�
 | D | Rubber-band | UNKNOWN | Shift-drag 框選 | 命中與平移不衝突 | E05、E06 | 包含／相交模式待實機觀測 | P2 | BASELINE_EXISTS |
 | D | Multi-selection | UNKNOWN | selectedIds 與 anchor；bulk inspector | 批次操作不誤改未選物件 | E03、E05 | mixed fields／樹範圍待比對 | P1 | BASELINE_EXISTS |
 | D | Parent／child navigation | UNKNOWN | `nextSelectionId` central tree | 展開／折疊／分支方向有規格 | E03、E04 | floating 與視覺左右仍待查 | P1 | PARTIAL |
-| D | Selection after create／delete | UNKNOWN | ops selectId、anchor restore | 記錄每次操作後的選取 | E03、E13 | 資料選取不等於 DOM focus | P1 | BASELINE_EXISTS |
-| D | Focus after edit | UNKNOWN | Inline／canvas／panel 事件協調 | 輸入不落入錯誤表面 | E03、E04 | 需明確記 active element／caret | P1 | PARTIAL |
+| D | Selection after create／delete | 20.1.231 (T1, create): 建立後選取新節點；第2次 Undo 回原節點（delete 仍 UNKNOWN） | create 選取新節點（非編輯）；ops selectId、anchor restore | 記錄每次操作後的選取 | E03、E13、MM-BEH-001 | create 已依 T1 對齊；delete 焦點（Q4）仍待查 | P1 | PARTIAL |
+| D | Focus after edit | 20.1.231 (T1): Enter／Escape 退出編輯留原節點選取；點空白 blur 提交並無選取 | Inline／canvas／panel 事件協調，阻擋 unmount blur 競態 | 輸入不落入錯誤表面 | E03、E04、MM-BEH-001 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
 
 ## E. Drag/drop
 

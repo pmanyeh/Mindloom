@@ -64,7 +64,7 @@ function cleanNode(node: Node): string {
   const tag = el.tagName.toUpperCase();
   if (DROP_TAGS.has(tag)) return ""; // drop script/style/etc. with their content
   const inner = Array.from(el.childNodes).map(cleanNode).join("");
-  if (tag === "BR") return "<br>";
+  if (tag === "BR") return el.hasAttribute("data-mm-pad") ? "" : "<br>";
   if (!ALLOWED_TAGS.has(tag)) return inner; // unwrap a disallowed element, keep its text
   const styleAttr = el.getAttribute("style");
   const style = styleAttr ? cleanStyle(styleAttr) : "";
@@ -83,6 +83,10 @@ export function sanitizeRich(html: string): string {
 /** The plain-text equivalent of a rich-text fragment (for the `topic` fallback). */
 export function richToPlain(html: string): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
+  for (const br of doc.body.querySelectorAll("br")) {
+    if (br.hasAttribute("data-mm-pad")) br.remove();
+    else br.replaceWith("\n");
+  }
   // Contenteditable inserts non-breaking spaces; normalise them to plain spaces.
   return (doc.body.textContent ?? "").split(NBSP).join(" ");
 }

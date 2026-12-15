@@ -26,9 +26,9 @@ export function shortcutGroups(): ShortcutGroup[] {
       title: t("shortcuts.group.editing"),
       items: [
         { keys: "Enter", action: t("shortcuts.action.addASiblingTopic") },
-        { keys: "Tab", action: t("shortcuts.action.addAChildTopic") },
+        { keys: "Shift + Enter", action: t("shortcuts.action.addASiblingTopicAbove") },
+        { keys: "Insert", action: t("shortcuts.action.addAChildTopic") },
         { keys: "Ctrl/⌘ + Enter", action: t("shortcuts.action.addAChildTopic") },
-        { keys: "Shift + Tab", action: t("shortcuts.action.outdentPromoteOneLevel") },
         { keys: "F2", action: t("shortcuts.action.renameTheSelectedTopic") },
         { keys: "Type a letter", action: t("shortcuts.action.startEditingTheSelectedTopic") },
         { keys: "Ctrl/⌘ + T", action: t("shortcuts.action.openTheSelectedTopicSNote") },
@@ -58,6 +58,7 @@ export function shortcutGroups(): ShortcutGroup[] {
       title: t("shortcuts.group.selectionMoving"),
       items: [
         { keys: "Arrow keys", action: t("shortcuts.action.moveTheSelectionThroughTheTree") },
+        { keys: "Tab / Shift + Tab", action: t("shortcuts.action.moveToNextPreviousTopic") },
         {
           keys: "Ctrl/⌘ + Shift + ↑ / ↓",
           action: t("shortcuts.action.reorderTheTopicAmongItsSiblings"),

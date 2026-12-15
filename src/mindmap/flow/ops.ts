@@ -185,6 +185,25 @@ export function nextSelectionId(doc: MindMapDoc, id: string, dir: SelectDir): st
   }
 }
 
+/** Visible pre-order tree navigation for Tab (forward) and Shift+Tab (backward), matching observed
+ *  MindManager 20.1.231 (MM-BEH-001): Root → first child, parent → first child, backward → previous
+ *  visible topic or parent. Collapsed subtrees are skipped so selection never lands on a hidden node. */
+export function nextTabSelectionId(doc: MindMapDoc, id: string, backward = false): string | null {
+  const order: string[] = [];
+  const walkVisible = (n: MapNode) => {
+    order.push(n.id);
+    if (!n.collapsed) {
+      for (const c of n.children) walkVisible(c);
+    }
+  };
+  walkVisible(doc.root);
+  for (const f of doc.floatingTopics ?? []) walkVisible(f);
+  const idx = order.indexOf(id);
+  if (idx < 0) return null;
+  const nextIdx = backward ? idx - 1 : idx + 1;
+  return nextIdx >= 0 && nextIdx < order.length ? order[nextIdx] : null;
+}
+
 /** Summarise the task fields across a multi-node selection: a field is "mixed" when the selected
  *  nodes hold more than one distinct value for it. Lets the inspector blank-out + label a field as
  *  "Mixed" in bulk mode instead of showing (and silently overwriting from) the anchor's value. Pure;
@@ -336,25 +355,37 @@ function locateSib(doc: MindMapDoc, id: string): SibLoc | null {
   return null;
 }
 
-/** Add an empty sibling after `id` (the root gets a child, having no sibling). Floating-aware: the
+/** Add a sibling after `id` (the root gets a child, having no sibling). Floating-aware: the
  *  sibling of a top-level floating topic is a new floating topic. */
-export function addSibling(doc: MindMapDoc, id: string): OpResult {
+export function addSibling(doc: MindMapDoc, id: string, topic = ""): OpResult {
   const next = structuredClone(doc);
   const loc = locateSib(next, id);
   if (!loc) return { doc };
-  if (!loc.container) return addChild(doc, id); // the root has no siblings
-  const sib: MapNode = { id: makeId(), topic: "", children: [] };
+  if (!loc.container) return addChild(doc, id, topic); // the root has no siblings
+  const sib: MapNode = { id: makeId(), topic, children: [] };
   birth(sib, opsClock());
   loc.container.splice(loc.index + 1, 0, sib);
   return { doc: next, selectId: sib.id };
 }
 
-/** Append an empty child to `id` and expand it (works on a floating topic too). */
-export function addChild(doc: MindMapDoc, id: string): OpResult {
+/** Add a sibling before (above) `id` (the root gets a child, having no sibling). Floating-aware. */
+export function addSiblingBefore(doc: MindMapDoc, id: string, topic = ""): OpResult {
+  const next = structuredClone(doc);
+  const loc = locateSib(next, id);
+  if (!loc) return { doc };
+  if (!loc.container) return addChild(doc, id, topic); // the root has no siblings
+  const sib: MapNode = { id: makeId(), topic, children: [] };
+  birth(sib, opsClock());
+  loc.container.splice(loc.index, 0, sib);
+  return { doc: next, selectId: sib.id };
+}
+
+/** Append a child to `id` and expand it (works on a floating topic too). */
+export function addChild(doc: MindMapDoc, id: string, topic = ""): OpResult {
   const next = structuredClone(doc);
   const node = findAnyNode(next, id);
   if (!node) return { doc };
-  const child: MapNode = { id: makeId(), topic: "", children: [] };
+  const child: MapNode = { id: makeId(), topic, children: [] };
   birth(child, opsClock());
   node.children.push(child);
   node.collapsed = false;

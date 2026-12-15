@@ -40,7 +40,7 @@ export function CoachMark({
           <>
             <span>
               {tNodes("canvas.coach.editKeys", {
-                child: <kbd>Tab</kbd>,
+                child: <kbd>Insert</kbd>,
                 sibling: <kbd>Enter</kbd>,
               })}
             </span>
