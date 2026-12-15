@@ -15,8 +15,8 @@ export interface EditingApi {
   beginEdit: (id: string) => void;
   /** Commit the edited topic (raw contenteditable HTML) and leave edit mode. */
   commitEdit: (id: string, html: string) => void;
-  /** Commit, then add + edit a sibling (Enter) or child (Tab). `html` is the raw editor HTML. */
-  commitAndAdd: (id: string, html: string, what: "sibling" | "child") => void;
+  /** Commit the current edit, then add a child topic (Insert while editing). `html` is raw editor HTML. */
+  commitAndAddChild: (id: string, html: string) => void;
   /** Add a child to a node and drop straight into editing it (the on-node hover ＋ child affordance,
    *  shown on hover/selection). Unlike commitAndAdd this does NOT touch the node's own text, so it's
    *  safe to call on a node that isn't currently being edited. */

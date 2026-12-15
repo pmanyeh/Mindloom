@@ -12,15 +12,26 @@ const ev = (over: Partial<EditorKeyEvent>): EditorKeyEvent => ({
   key: "",
   ctrlKey: false,
   metaKey: false,
+  shiftKey: false,
+  altKey: false,
+  isComposing: false,
   preventDefault: vi.fn(),
   ...over,
 });
 
 const actions = (): EditorKeyActions & {
   format: ReturnType<typeof vi.fn>;
-  commitAndAdd: ReturnType<typeof vi.fn>;
+  commit: ReturnType<typeof vi.fn>;
+  insertNewline: ReturnType<typeof vi.fn>;
+  commitAndAddChild: ReturnType<typeof vi.fn>;
   cancel: ReturnType<typeof vi.fn>;
-} => ({ format: vi.fn(), commitAndAdd: vi.fn(), cancel: vi.fn() });
+} => ({
+  format: vi.fn(),
+  commit: vi.fn(),
+  insertNewline: vi.fn(),
+  commitAndAddChild: vi.fn(),
+  cancel: vi.fn(),
+});
 
 describe("handleEditorKeyDown", () => {
   // The router now dispatches the SEMANTIC tag richTextCommands applies (b/i/u), not the old
@@ -43,14 +54,39 @@ describe("handleEditorKeyDown", () => {
     }
   });
 
-  it("commits + adds a sibling on Enter and a child on Tab", () => {
+  it("commits on Enter, inserts a newline on Shift+Enter, and commits + adds child on Insert (MM-BEH-001)", () => {
     const a = actions();
-    expect(handleEditorKeyDown(ev({ key: "Enter" }), a)).toBe(true);
-    expect(a.commitAndAdd).toHaveBeenCalledWith("sibling");
+    const enterEv = ev({ key: "Enter" });
+    expect(handleEditorKeyDown(enterEv, a)).toBe(true);
+    expect(enterEv.preventDefault).toHaveBeenCalled();
+    expect(a.commit).toHaveBeenCalledTimes(1);
+    expect(a.insertNewline).not.toHaveBeenCalled();
+    expect(a.commitAndAddChild).not.toHaveBeenCalled();
 
     const b = actions();
-    expect(handleEditorKeyDown(ev({ key: "Tab" }), b)).toBe(true);
-    expect(b.commitAndAdd).toHaveBeenCalledWith("child");
+    const shiftEnterEv = ev({ key: "Enter", shiftKey: true });
+    expect(handleEditorKeyDown(shiftEnterEv, b)).toBe(true);
+    expect(shiftEnterEv.preventDefault).toHaveBeenCalled();
+    expect(b.insertNewline).toHaveBeenCalledTimes(1);
+    expect(b.commit).not.toHaveBeenCalled();
+
+    const c = actions();
+    const insertEv = ev({ key: "Insert" });
+    expect(handleEditorKeyDown(insertEv, c)).toBe(true);
+    expect(insertEv.preventDefault).toHaveBeenCalled();
+    expect(c.commitAndAddChild).toHaveBeenCalledTimes(1);
+  });
+
+  it("consumes Tab and Shift+Tab while editing without leaving edit mode (MM-BEH-001)", () => {
+    for (const shiftKey of [false, true]) {
+      const a = actions();
+      const e = ev({ key: "Tab", shiftKey });
+      expect(handleEditorKeyDown(e, a)).toBe(true);
+      expect(e.preventDefault).toHaveBeenCalled();
+      expect(a.commit).not.toHaveBeenCalled();
+      expect(a.commitAndAddChild).not.toHaveBeenCalled();
+      expect(a.cancel).not.toHaveBeenCalled();
+    }
   });
 
   it("cancels on Escape", () => {
@@ -61,13 +97,26 @@ describe("handleEditorKeyDown", () => {
     expect(a.cancel).toHaveBeenCalled();
   });
 
+  it("ignores keys while IME composition is active", () => {
+    for (const key of ["Enter", "Escape", "Insert", "Tab"]) {
+      const a = actions();
+      const e = ev({ key, isComposing: true });
+      expect(handleEditorKeyDown(e, a)).toBe(false);
+      expect(e.preventDefault).not.toHaveBeenCalled();
+      expect(a.commit).not.toHaveBeenCalled();
+      expect(a.cancel).not.toHaveBeenCalled();
+      expect(a.commitAndAddChild).not.toHaveBeenCalled();
+    }
+  });
+
   it("falls through (returns false, no preventDefault) for ordinary typing", () => {
     const a = actions();
     const e = ev({ key: "a" });
     expect(handleEditorKeyDown(e, a)).toBe(false);
     expect(e.preventDefault).not.toHaveBeenCalled();
     expect(a.format).not.toHaveBeenCalled();
-    expect(a.commitAndAdd).not.toHaveBeenCalled();
+    expect(a.commit).not.toHaveBeenCalled();
+    expect(a.commitAndAddChild).not.toHaveBeenCalled();
     expect(a.cancel).not.toHaveBeenCalled();
   });
 

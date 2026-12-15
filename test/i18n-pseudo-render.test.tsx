@@ -94,9 +94,9 @@ describe("pseudo-locale harness", () => {
   it("reports nothing for the coachmark, which interleaves prose with <kbd>", () => {
     applyMarkerLocale();
     const el = coachmark(false);
-    expect(el.textContent).toContain("Tab"); // non-vacuity: the copy is really on screen
-    // Key names are literal by policy — a locale does not rename the Tab key.
-    expect(unmarkedStrings(el, [...DATA, "Tab", "Enter", "Shift"])).toEqual([]);
+    expect(el.textContent).toContain("Insert"); // non-vacuity: the copy is really on screen
+    // Key names are literal by policy — a locale does not rename the Insert key.
+    expect(unmarkedStrings(el, [...DATA, "Insert", "Enter", "Shift"])).toEqual([]);
   });
 
   it("reports nothing for the touch coachmark either", () => {
@@ -109,8 +109,8 @@ describe("pseudo-locale harness", () => {
   it("reports nothing for the first-run card, whose list items interleave <strong>", () => {
     applyMarkerLocale();
     const { container } = render(<FirstRunCard onDismiss={() => {}} />);
-    expect(container.textContent).toContain("Tab"); // non-vacuity
-    expect(unmarkedStrings(container, [...DATA, "Tab"])).toEqual([]);
+    expect(container.textContent).toContain("Insert"); // non-vacuity
+    expect(unmarkedStrings(container, [...DATA, "Insert"])).toEqual([]);
   });
 
   it("echo mode names the KEY a call site read, not just that it read one", () => {

@@ -197,6 +197,10 @@ describe("keyIntent", () => {
     const cases: [Partial<KeyEventLike>, KeyIntent][] = [
       [{ key: "Enter" }, { kind: "addSibling", id: "n1" }],
       [
+        { key: "Enter", shiftKey: true },
+        { kind: "addSiblingBefore", id: "n1" },
+      ],
+      [
         { key: "Enter", ctrlKey: true },
         { kind: "addChild", id: "n1" },
       ],
@@ -204,10 +208,11 @@ describe("keyIntent", () => {
         { key: "Enter", metaKey: true },
         { kind: "addChild", id: "n1" },
       ],
-      [{ key: "Tab" }, { kind: "addChild", id: "n1" }],
+      [{ key: "Insert" }, { kind: "addChild", id: "n1" }],
+      [{ key: "Tab" }, { kind: "tabNav", id: "n1", backward: false }],
       [
         { key: "Tab", shiftKey: true },
-        { kind: "outdent", id: "n1" },
+        { kind: "tabNav", id: "n1", backward: true },
       ],
       [{ key: "Delete" }, { kind: "delete", id: "n1" }],
       [{ key: "F2" }, { kind: "rename", id: "n1" }],
@@ -222,6 +227,12 @@ describe("keyIntent", () => {
       [{ key: "a" }, { kind: "typeEdit", id: "n1", seed: "a" }],
     ];
     for (const [e, want] of cases) expect(keyIntent(ev(e), st())).toEqual(want);
+  });
+
+  it("ignores keys while IME composition is active", () => {
+    expect(keyIntent(ev({ key: "Enter", isComposing: true }), st())).toBeNull();
+    expect(keyIntent(ev({ key: "Escape", isComposing: true }), st())).toBeNull();
+    expect(keyIntent(ev({ key: "a", isComposing: true }), st())).toBeNull();
   });
 
   it("Ctrl/⌘+T opens the note ONLY in the installed PWA (a browser tab reserves it)", () => {

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type RefObject, createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseDoc, serializeDoc } from "../src/io/json";
 import { MindMap } from "../src/mindmap";
 import { FlowMindMap } from "../src/mindmap/FlowMindMap";
 import type { MindMapHandle } from "../src/mindmap/contract";
@@ -576,56 +577,172 @@ describe("FlowMindMap canvas", () => {
     onSelect.mockClear();
     run(() => fireEvent.keyDown(document, { key: "z", ctrlKey: true })); // undo → b back + reselected
     expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: "b" }));
-    // The React selection state — not just onSelect — must point at b: a Tab now adds a child to b.
-    run(() => fireEvent.keyDown(document, { key: "Tab" }));
+    // The React selection state — not just onSelect — must point at b: Insert now adds a child to b.
+    run(() => fireEvent.keyDown(document, { key: "Insert" }));
     const b = (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children.find(
       (n) => n.id === "b",
     );
     expect(b?.children).toHaveLength(1); // landed under the restored node, not a stale anchor
   });
 
-  it("Escape on a brand-new empty topic discards it instead of leaving a blank node", () => {
-    const { container, h, onChange } = mount();
-    run(() => h.focusNode("a")); // "a" has one child (a1)
-    run(() => fireEvent.keyDown(document, { key: "Tab" })); // add an empty child + enter edit
-    const editable = container.querySelector('[contenteditable="true"]');
-    expect(editable).toBeTruthy();
-    const aKids = () =>
-      (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children.find((n) => n.id === "a")
-        ?.children.length;
-    expect(aKids()).toBe(2); // a1 + the new empty node
-    run(() => fireEvent.keyDown(editable as Element, { key: "Escape" })); // leave it empty
-    expect(aKids()).toBe(1); // the blank node is discarded
-  });
+  it("MM-BEH-001 Q1/Q2: Enter, Shift+Enter, Insert, Ctrl+Enter create selected topics; Tab/Shift+Tab navigate", () => {
+    const { container, h, onChange, onSelect } = mount(); // root > [a (> a1), b]
+    // Q1-1b / Q1-2b / Q2-1: Tab navigates forward, Shift+Tab navigates backward (no mutation).
+    run(() => h.focusNode("root"));
+    onChange.mockClear();
+    run(() => fireEvent.keyDown(document, { key: "Tab" }));
+    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: "a" }));
+    run(() => fireEvent.keyDown(document, { key: "Tab" }));
+    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: "a1" }));
+    run(() => fireEvent.keyDown(document, { key: "Tab", shiftKey: true }));
+    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: "a" }));
+    run(() => fireEvent.keyDown(document, { key: "Tab", shiftKey: true }));
+    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: "root" }));
+    expect(onChange).not.toHaveBeenCalled();
 
-  it("Escape on a new topic you typed into keeps it (only an empty one is discarded)", () => {
-    const { container, h, onChange } = mount();
+    // Q1-1a: Enter on Root creates a Main Topic child in selected state (NOT inline editing).
+    run(() => fireEvent.keyDown(document, { key: "Enter" }));
+    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+    let doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    const fromRoot = doc.root.children.at(-1);
+    expect(fromRoot?.topic).toBe("Main Topic");
+    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: fromRoot?.id }));
+
+    // Q1-4a: Pressing Enter on an untyped new topic creates another sibling.
+    run(() => fireEvent.keyDown(document, { key: "Enter" }));
+    doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(doc.root.children).toHaveLength(4);
+    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+
+    // Q2-1: Shift+Enter on "a" inserts a sibling ABOVE "a" (index 0).
     run(() => h.focusNode("a"));
-    run(() => fireEvent.keyDown(document, { key: "Tab" })); // empty child + edit
-    const editable = container.querySelector('[contenteditable="true"]') as HTMLElement;
-    editable.innerHTML = "Typed"; // the live editor buffer (not yet committed to the doc)
-    run(() => fireEvent.keyDown(editable, { key: "Escape" })); // Escape keeps what you typed
-    const a = (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children.find(
-      (n) => n.id === "a",
-    );
-    expect(a?.children).toHaveLength(2); // a1 + the kept node
-    expect(a?.children.some((c) => c.topic === "Typed")).toBe(true);
+    run(() => fireEvent.keyDown(document, { key: "Enter", shiftKey: true }));
+    doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(doc.root.children[0].topic).toBe("Main Topic");
+    expect(doc.root.children[1].id).toBe("a");
+
+    // Q2-1: Insert on "a" appends a Subtopic child in selected state.
+    run(() => h.focusNode("a"));
+    run(() => fireEvent.keyDown(document, { key: "Insert" }));
+    doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    const sub = doc.root.children.find((n) => n.id === "a")?.children.at(-1);
+    expect(sub?.topic).toBe("Subtopic");
+    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
   });
 
-  it("Enter then Escape keeps the committed text and drops only the empty new sibling (no data loss)", () => {
-    const { container, h, onChange } = mount();
-    run(() => h.focusNode("a")); // a has [a1]
-    run(() => fireEvent.keyDown(document, { key: "Tab" })); // empty child C1 + edit
-    let editable = container.querySelector('[contenteditable="true"]') as HTMLElement;
-    editable.innerHTML = "First"; // type into C1
-    run(() => fireEvent.keyDown(editable, { key: "Enter" })); // commit C1="First", add empty sibling C2
-    editable = container.querySelector('[contenteditable="true"]') as HTMLElement; // now C2's editor
-    run(() => fireEvent.keyDown(editable, { key: "Escape" })); // discard the empty C2
-    const a = (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children.find(
-      (n) => n.id === "a",
+  it("MM-BEH-001 Q1/Q2/Q3: inline Enter commits only, Shift+Enter breaks lines, Tab stays editing, Insert adds child, Escape reverts", () => {
+    const { container, h, onChange, onSelect } = mount(); // root > [a (> a1), b]
+    // Create sibling below "a" → type "X" → Tab stays editing → Enter commits ONLY (stays on X).
+    run(() => h.focusNode("a"));
+    run(() => fireEvent.keyDown(document, { key: "Enter" }));
+    const createdId = (onSelect.mock.calls.at(-1)?.[0] as { id: string }).id;
+    run(() => fireEvent.keyDown(document, { key: "X" }));
+    const editable = () =>
+      container.querySelector('[contenteditable="true"]') as HTMLElement | null;
+    expect(editable()?.textContent).toBe("X");
+    run(() => fireEvent.keyDown(editable() as HTMLElement, { key: "Tab" }));
+    expect(editable()).toBeTruthy(); // Q1-4c: Tab keeps edit open
+    run(() => fireEvent.keyDown(editable() as HTMLElement, { key: "Enter" }));
+    expect(editable()).toBeNull(); // Q1-4b: committed & exited edit mode
+    let doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(doc.root.children).toHaveLength(3); // no extra sibling spawned
+    expect(findAnyNode(doc, createdId)?.topic).toBe("X");
+    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: createdId }));
+
+    // Q3-3b: Newly created topic typed "NewText" + Escape keeps node and reverts to default label
+    // (even if unmount blur fires afterward).
+    run(() => h.focusNode("a"));
+    run(() => fireEvent.keyDown(document, { key: "Insert" }));
+    const subId = (onSelect.mock.calls.at(-1)?.[0] as { id: string }).id;
+    run(() => fireEvent.keyDown(document, { key: "Escape" })); // Q3-3a untyped Escape keeps node
+    expect(findAnyNode(onChange.mock.calls.at(-1)?.[0] as MindMapDoc, subId)?.topic).toBe(
+      "Subtopic",
     );
-    expect(a?.children.some((c) => c.topic === "First")).toBe(true); // C1's text survived the discard
-    expect(a?.children).toHaveLength(2); // a1 + C1 only (C2 dropped, not stranded empty)
+    run(() => fireEvent.keyDown(document, { key: "N" }));
+    const edSub = editable() as HTMLElement;
+    edSub.innerHTML = "NewText";
+    run(() => {
+      fireEvent.keyDown(edSub, { key: "Escape" });
+      fireEvent.blur(edSub); // stray unmount blur must NOT commit "NewText"
+    });
+    expect(editable()).toBeNull();
+    doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(findAnyNode(doc, subId)?.topic).toBe("Subtopic");
+    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: subId }));
+
+    // Q2-2: Inline Shift+Enter inserts a line break, then Insert commits and adds a child.
+    run(() => h.focusNode("a"));
+    run(() => fireEvent.keyDown(document, { key: "F2" }));
+    const edA = editable() as HTMLElement;
+    edA.textContent = "Line 1";
+    const range = document.createRange();
+    range.selectNodeContents(edA);
+    range.collapse(false);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    run(() => fireEvent.keyDown(edA, { key: "Enter", shiftKey: true }));
+    edA.appendChild(document.createTextNode("Line 2"));
+    run(() => fireEvent.keyDown(edA, { key: "Insert" }));
+    expect(editable()).toBeNull();
+    doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    const nodeA = findAnyNode(doc, "a");
+    expect(nodeA?.topic).toBe("Line 1\nLine 2");
+    expect(nodeA?.topicRich).toBe("Line 1<br>Line 2");
+    expect(nodeA?.children.at(-1)?.topic).toBe("Subtopic");
+
+    // Native JSON data-safety regression: round-trip preserves multiline topic and unaffected IDs.
+    const roundTripped = parseDoc(serializeDoc(doc));
+    expect(findAnyNode(roundTripped, "a")?.topic).toBe("Line 1\nLine 2");
+    expect(findAnyNode(roundTripped, "a")?.topicRich).toBe("Line 1<br>Line 2");
+    expect(findAnyNode(roundTripped, "b")?.topic).toBe("Beta");
+  });
+
+  it("MM-BEH-001 Q3/Q6: blur commits + pane click clears selection; two-step Undo/Redo for create + text edit", () => {
+    const { container, h, onChange, onSelect } = mount(); // root > [a (> a1), b]
+    // Q6-1a & Q6-1b: select "a" → Enter (create) → type "X" → Enter (commit) →
+    // 1st Ctrl+Z reverts text to "Main Topic" keeping new node selected →
+    // Ctrl+Y restores "X" keeping new node selected →
+    // 2x Ctrl+Z removes new node and restores selection to "a".
+    run(() => h.focusNode("a"));
+    run(() => fireEvent.keyDown(document, { key: "Enter" }));
+    const newId = (onSelect.mock.calls.at(-1)?.[0] as { id: string }).id;
+    run(() => fireEvent.keyDown(document, { key: "X" }));
+    const ed = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    run(() => fireEvent.keyDown(ed, { key: "Enter" }));
+    expect(findAnyNode(onChange.mock.calls.at(-1)?.[0] as MindMapDoc, newId)?.topic).toBe("X");
+
+    // 1st Ctrl+Z: text reverts to default "Main Topic", node stays selected.
+    run(() => fireEvent.keyDown(document, { key: "z", ctrlKey: true }));
+    let doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(findAnyNode(doc, newId)?.topic).toBe("Main Topic");
+    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: newId }));
+
+    // Ctrl+Y: restores "X" with node selected.
+    run(() => fireEvent.keyDown(document, { key: "y", ctrlKey: true }));
+    doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(findAnyNode(doc, newId)?.topic).toBe("X");
+    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: newId }));
+
+    // Undo twice: 1st reverts text, 2nd removes node and selects "a".
+    run(() => fireEvent.keyDown(document, { key: "z", ctrlKey: true }));
+    run(() => fireEvent.keyDown(document, { key: "z", ctrlKey: true }));
+    doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(findAnyNode(doc, newId)).toBeNull();
+    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: "a" }));
+
+    // Q3-2b: Editing existing "a" then clicking blank canvas commits text and clears selection.
+    run(() => fireEvent.keyDown(document, { key: "F2" }));
+    const edA = container.querySelector('[contenteditable="true"]') as HTMLElement;
+    edA.innerHTML = "A-temp";
+    const pane = container.querySelector(".react-flow__pane") as HTMLElement;
+    run(() => {
+      fireEvent.blur(edA);
+      fireEvent.click(pane);
+    });
+    doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(findAnyNode(doc, "a")?.topic).toBe("A-temp");
+    expect(onSelect).toHaveBeenLastCalledWith(null);
   });
 
   it("drops a URL onto the canvas as a floating topic", () => {
@@ -992,21 +1109,22 @@ describe("FlowMindMap canvas", () => {
     expect(canvas.querySelector('[aria-live="polite"]')).toBeTruthy();
   });
 
-  it("first-run: on an empty map the keymap falls back to root, so Tab acts with nothing selected", () => {
+  it("first-run: on an empty map the keymap falls back to root, so Insert acts with nothing selected", () => {
     const empty: MindMapDoc = { ...baseDoc(), root: { id: "root", topic: "Root", children: [] } };
     const { onSelect, onChange } = mount(empty);
     // Nothing is auto-selected — the fresh-map Map-panel view is unchanged…
     expect(onSelect).not.toHaveBeenCalled();
-    // …but the canvas keymap falls back to the root, so Tab immediately adds a child to it
+    // …but the canvas keymap falls back to the root, so Insert immediately adds a child to it
     // (previously a no-op against the null selection — the coachmark's instruction was a lie).
-    run(() => fireEvent.keyDown(document, { key: "Tab" }));
+    run(() => fireEvent.keyDown(document, { key: "Insert" }));
     const doc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
     expect(doc.root.children).toHaveLength(1);
+    expect(doc.root.children[0].topic).toBe("Main Topic");
   });
 
-  it("the empty-map fallback is empty-map-only: Tab does nothing on a populated map with no selection", () => {
+  it("the empty-map fallback is empty-map-only: Insert does nothing on a populated map with no selection", () => {
     const { onChange } = mount(); // baseDoc is populated, nothing selected
-    run(() => fireEvent.keyDown(document, { key: "Tab" }));
+    run(() => fireEvent.keyDown(document, { key: "Insert" }));
     expect(onChange).not.toHaveBeenCalled(); // no invented target → no-op
   });
 
@@ -1099,20 +1217,20 @@ describe("FlowMindMap canvas", () => {
     };
 
     // Inline edit: double-click the topic text → contenteditable (covers editingApi.beginEdit) →
-    // Enter commits + adds a sibling. The onDoubleClick lives on TopicNode's inner div, so fire on
+    // Enter commits only. The onDoubleClick lives on TopicNode's inner div, so fire on
     // the text element and let it bubble.
     run(() =>
       fireEvent.doubleClick(within(nodeEl(container, "a") as HTMLElement).getByText("Alpha")),
     );
-    run(() => fireEvent.keyDown(editable(), { key: "Enter" })); // commitAndAdd sibling
+    run(() => fireEvent.keyDown(editable(), { key: "Enter" })); // commitEdit
 
-    // Re-enter edit via F2 for the Tab / Escape / blur commit paths.
+    // Re-enter edit via F2 for the Insert / Escape / blur commit paths.
     const editA = () => {
       run(() => h.focusNode("a"));
       run(() => fireEvent.keyDown(document, { key: "F2" }));
     };
     editA();
-    run(() => fireEvent.keyDown(editable(), { key: "Tab" })); // commitAndAdd child
+    run(() => fireEvent.keyDown(editable(), { key: "Insert" })); // commitAndAddChild
     editA();
     run(() => fireEvent.keyDown(editable(), { key: "Escape" })); // cancelEdit
     editA();
