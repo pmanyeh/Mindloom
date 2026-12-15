@@ -35,6 +35,7 @@ import { MARKER_DND_TYPE } from "../contract";
 import "./messages"; // registers the canvas catalogue into this (lazy) chunk
 import { useEditing } from "./editing";
 import { handleEditorKeyDown } from "./editorKeys";
+import { nodeBox } from "./floating";
 import { matchBorderColor } from "./geometry";
 import {
   type LinkCandidate,
@@ -386,6 +387,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
     depth,
     branchColor,
     tipLeft,
+    tipSide,
     collapsed,
     hasChildren,
     hiddenCount,
@@ -435,6 +437,56 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
       }
     }
     return false;
+  });
+  const toggleSide: "left" | "right" | "top" | "bottom" =
+    tipSide === "bottom"
+      ? "bottom"
+      : tipSide === "top"
+        ? "top"
+        : tipLeft || tipSide === "left"
+          ? "left"
+          : "right";
+  // Distance (px) from this node's outgoing border to the branch fork junction so the collapse
+  // toggle sits detached directly on the branch (MindManager-style) rather than attached to the
+  // node box. For elbow connectors the fork is the exact midpoint (gap / 2) where the stem splits
+  // to children; for organic/curved/straight connectors it sits cleanly detached on the emerging
+  // trunk before sibling curves diverge. Returns a rounded integer so pan/zoom causes zero
+  // re-renders.
+  const forkDist = useStore((s) => {
+    if (!hasChildren || collapsed) return 0;
+    const self = s.nodeLookup.get(id);
+    if (!self) return 14;
+    const sb = nodeBox(self);
+    if (sb.w <= 0 || sb.h <= 0) return 14;
+    let minGap = Number.POSITIVE_INFINITY;
+    let isElbow = false;
+    for (const edge of s.edges) {
+      if (edge.source !== id) continue;
+      const ed = edge.data as
+        | { crosslink?: boolean; elbow?: boolean; connectorStyle?: string }
+        | undefined;
+      if (ed?.crosslink) continue;
+      const child = s.nodeLookup.get(edge.target);
+      if (!child) continue;
+      const cb = nodeBox(child);
+      if (cb.w <= 0 || cb.h <= 0) continue;
+      const gap =
+        toggleSide === "right"
+          ? cb.cx - cb.w / 2 - (sb.cx + sb.w / 2)
+          : toggleSide === "left"
+            ? sb.cx - sb.w / 2 - (cb.cx + cb.w / 2)
+            : toggleSide === "bottom"
+              ? cb.cy - cb.h / 2 - (sb.cy + sb.h / 2)
+              : sb.cy - sb.h / 2 - (cb.cy + cb.h / 2);
+      if (gap > 0 && gap < minGap) {
+        minGap = gap;
+        const cs = ed?.connectorStyle ?? "organic";
+        isElbow = cs === "elbow" || (cs === "organic" && Boolean(ed?.elbow));
+      }
+    }
+    if (!Number.isFinite(minGap)) return 14;
+    if (isElbow) return Math.max(14, Math.min(48, Math.round(minGap / 2)));
+    return Math.max(12, Math.min(16, Math.round(minGap / 3)));
   });
   // On-canvas wrap-width grip (10b Layer 2). It lives on the node box's right edge, so measure the box
   // to decide whether there's clearance for it (wrapHandleGeometry) — only when this node is the sole
@@ -1329,6 +1381,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
         {peekNote && note?.trim() ? (
           // Hover-peek: read the note without opening the inspector. Clamped + scrollable for long notes.
           <output
+            data-mm-peek="true"
             className="nodrag nopan"
             style={{
               position: "absolute",
@@ -1429,50 +1482,199 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
         ) : null}
       </div>
       {hasChildren ? (
-        <button
-          type="button"
-          className="mm-collapse-toggle nodrag nopan"
-          title={collapsed ? t("canvas.expand") : t("canvas.collapse")}
-          aria-expanded={!collapsed}
-          aria-label={
-            collapsed ? `Expand${hiddenCount ? ` (${hiddenCount} hidden)` : ""}` : "Collapse"
-          }
-          onClick={(e) => {
-            e.stopPropagation();
-            editing?.toggleCollapse(id);
-          }}
-          onMouseEnter={() => setPeekCollapsed(true)}
-          onMouseLeave={() => setPeekCollapsed(false)}
-          style={{
-            position: "absolute",
-            // Leaf-facing edge: left for a left-growing branch (two-sided left half / all-left), else
-            // right — so the toggle sits at the branch tip like MindManager, not toward the root.
-            ...(tipLeft ? { left: -12 } : { right: -12 }),
-            bottom: -12,
-            // Size/shape/font live in CSS (.mm-collapse-toggle) so the touch (coarse-pointer) escalation
-            // actually applies — inline width would otherwise outrank the @media rule. Only the dynamic
-            // branch-coloured border/text stays inline.
-            border: `1px solid ${branchColor}`,
-            background: "var(--mm-node-bg, #fff)",
-            color: branchColor,
-            cursor: "pointer",
-            zIndex: 1,
-          }}
-        >
-          {collapsed ? (hiddenCount ?? "+") : "−"}
-        </button>
+        <>
+          {/* When collapsed, child branch edges are omitted — draw a short stem from the outgoing
+              border to the detached count pill so the pill never sticks onto the node box. */}
+          {collapsed ? (
+            <span
+              aria-hidden="true"
+              className="mm-collapse-stem nodrag nopan"
+              style={{
+                position: "absolute",
+                pointerEvents: "none",
+                background: branchColor,
+                zIndex: 1,
+                ...(toggleSide === "bottom"
+                  ? {
+                      left: "50%",
+                      top: "100%",
+                      width: 1.5,
+                      height: 12,
+                      transform: "translateX(-50%)",
+                    }
+                  : toggleSide === "top"
+                    ? {
+                        left: "50%",
+                        bottom: "100%",
+                        width: 1.5,
+                        height: 12,
+                        transform: "translateX(-50%)",
+                      }
+                    : toggleSide === "left"
+                      ? {
+                          right: "100%",
+                          ...(underlineLeaf
+                            ? { bottom: 1, transform: "translateY(50%)" }
+                            : { top: "50%", transform: "translateY(-50%)" }),
+                          width: 12,
+                          height: 1.5,
+                        }
+                      : {
+                          left: "100%",
+                          ...(underlineLeaf
+                            ? { bottom: 1, transform: "translateY(50%)" }
+                            : { top: "50%", transform: "translateY(-50%)" }),
+                          width: 12,
+                          height: 1.5,
+                        }),
+              }}
+            />
+          ) : null}
+          <button
+            type="button"
+            className="mm-collapse-toggle nodrag nopan"
+            title={collapsed ? t("canvas.expand") : t("canvas.collapse")}
+            aria-expanded={!collapsed}
+            aria-label={
+              collapsed ? `Expand${hiddenCount ? ` (${hiddenCount} hidden)` : ""}` : "Collapse"
+            }
+            onClick={(e) => {
+              e.stopPropagation();
+              editing?.toggleCollapse(id);
+            }}
+            onMouseEnter={() => setPeekCollapsed(true)}
+            onMouseLeave={() => setPeekCollapsed(false)}
+            style={{
+              position: "absolute",
+              // Detached from the node box and always visible (MindManager-style): expanded `−`
+              // sits dead-centre on the branch fork (`forkDist` px beyond the outgoing border);
+              // collapsed count pill sits at the outer tip of the 12px stem so wide counts grow
+              // outward without ever touching the node box. On boxless underline leaves (depth ≥ 3),
+              // horizontal placement aligns vertically with the bottom underline (`bottom: 1`).
+              ...(collapsed
+                ? toggleSide === "bottom"
+                  ? {
+                      left: "50%",
+                      top: "calc(100% + 12px)",
+                      transform: "translateX(-50%) scale(var(--mm-aff-scale, 1))",
+                      transformOrigin: "center top",
+                    }
+                  : toggleSide === "top"
+                    ? {
+                        left: "50%",
+                        bottom: "calc(100% + 12px)",
+                        transform: "translateX(-50%) scale(var(--mm-aff-scale, 1))",
+                        transformOrigin: "center bottom",
+                      }
+                    : toggleSide === "left"
+                      ? {
+                          right: "calc(100% + 12px)",
+                          ...(underlineLeaf
+                            ? {
+                                bottom: 1,
+                                transform: "translateY(50%) scale(var(--mm-aff-scale, 1))",
+                              }
+                            : {
+                                top: "50%",
+                                transform: "translateY(-50%) scale(var(--mm-aff-scale, 1))",
+                              }),
+                          transformOrigin: "right center",
+                        }
+                      : {
+                          left: "calc(100% + 12px)",
+                          ...(underlineLeaf
+                            ? {
+                                bottom: 1,
+                                transform: "translateY(50%) scale(var(--mm-aff-scale, 1))",
+                              }
+                            : {
+                                top: "50%",
+                                transform: "translateY(-50%) scale(var(--mm-aff-scale, 1))",
+                              }),
+                          transformOrigin: "left center",
+                        }
+                : toggleSide === "bottom"
+                  ? {
+                      left: "50%",
+                      top: `calc(100% + ${forkDist || 14}px)`,
+                      transform: "translate(-50%, -50%) scale(var(--mm-aff-scale, 1))",
+                    }
+                  : toggleSide === "top"
+                    ? {
+                        left: "50%",
+                        bottom: `calc(100% + ${forkDist || 14}px)`,
+                        transform: "translate(-50%, 50%) scale(var(--mm-aff-scale, 1))",
+                      }
+                    : toggleSide === "left"
+                      ? {
+                          right: `calc(100% + ${forkDist || 14}px)`,
+                          ...(underlineLeaf
+                            ? {
+                                bottom: 1,
+                                transform: "translate(50%, 50%) scale(var(--mm-aff-scale, 1))",
+                              }
+                            : {
+                                top: "50%",
+                                transform: "translate(50%, -50%) scale(var(--mm-aff-scale, 1))",
+                              }),
+                        }
+                      : {
+                          left: `calc(100% + ${forkDist || 14}px)`,
+                          ...(underlineLeaf
+                            ? {
+                                bottom: 1,
+                                transform: "translate(-50%, 50%) scale(var(--mm-aff-scale, 1))",
+                              }
+                            : {
+                                top: "50%",
+                                transform: "translate(-50%, -50%) scale(var(--mm-aff-scale, 1))",
+                              }),
+                        }),
+              // Size/shape/font live in CSS (.mm-collapse-toggle) so the touch (coarse-pointer)
+              // escalation actually applies — inline width would otherwise outrank the @media rule.
+              // Only the dynamic branch-coloured border/text stays inline.
+              border: `1.5px solid ${branchColor}`,
+              background: "var(--mm-node-bg, #fff)",
+              color: branchColor,
+              cursor: "pointer",
+              zIndex: 2,
+            }}
+          >
+            {collapsed ? (hiddenCount ?? "+") : "−"}
+          </button>
+        </>
       ) : null}
       {/* Hover-peek the hidden children of a collapsed branch — decide whether to expand without a
           re-layout. Mirrors the note hover-peek; canvas-only (not authored into exports). */}
       {peekCollapsed && collapsed && childTitles?.length ? (
         <output
+          data-mm-peek="true"
           className="nodrag nopan"
           style={{
             position: "absolute",
-            top: "100%",
-            ...(tipLeft ? { left: 0 } : { right: 0 }),
-            marginTop: 6,
+            // Anchor on the outward side of the collapsed count pill (with the node lifted to
+            // z-index 1002 via :has([data-mm-peek])) so sibling nodes below never occlude it.
+            ...(toggleSide === "bottom"
+              ? { left: "50%", top: "calc(100% + 36px)", transform: "translateX(-50%)" }
+              : toggleSide === "top"
+                ? { left: "50%", bottom: "calc(100% + 36px)", transform: "translateX(-50%)" }
+                : toggleSide === "left"
+                  ? {
+                      right: "calc(100% + 46px)",
+                      ...(underlineLeaf
+                        ? { bottom: 1, transform: "translateY(50%)" }
+                        : { top: "50%", transform: "translateY(-50%)" }),
+                    }
+                  : {
+                      left: "calc(100% + 46px)",
+                      ...(underlineLeaf
+                        ? { bottom: 1, transform: "translateY(50%)" }
+                        : { top: "50%", transform: "translateY(-50%)" }),
+                    }),
+            minWidth: 110,
+            width: "max-content",
             maxWidth: 240,
+            textAlign: "left",
             padding: "6px 10px",
             borderRadius: 8,
             background: "#fffef7",
@@ -1481,6 +1683,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
             fontSize: 12,
             lineHeight: 1.5,
             color: "#3a3320",
+            pointerEvents: "none",
             zIndex: 7,
           }}
         >
@@ -1508,7 +1711,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
           contextual action bar (NodePopover, UI-3) so the node stays uncluttered at rest. Add child/
           sibling stay as the on-node ＋ affordances below — pointer-precise only: on touch their 44px
           targets would bury a short topic's label, so CSS hides them and the action bar carries them. */}
-      {showNodeAffordances(hovered, isEditing) ? (
+      {showNodeAffordances(hovered && !peekCollapsed, isEditing) ? (
         <>
           <button
             type="button"
@@ -1521,7 +1724,15 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
             }}
             style={
               {
-                right: -13,
+                // The collapse toggle sits detached on the outgoing branch (≥12px outside the box
+                // when collapsed, forkDist px on the branch fork when expanded), so hover ＋ stays
+                // tucked on the node border with clear separation from the toggle.
+                left: tipLeft
+                  ? hasChildren && (collapsed || forkDist < 24)
+                    ? -8
+                    : -13
+                  : undefined,
+                right: tipLeft ? undefined : hasChildren && (collapsed || forkDist < 24) ? -8 : -13,
                 top: "50%",
                 transform: "translateY(-50%) scale(var(--mm-aff-scale, 1))",
                 "--mm-add-color": ringColor,
@@ -1554,7 +1765,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
           ) : null}
         </>
       ) : null}
-      {hovered && !isEditing && !editHintSeen ? (
+      {hovered && !peekCollapsed && !isEditing && !editHintSeen ? (
         <span className="mm-node-hint nodrag nopan">
           <span className="mm-hint-mouse">{t("canvas.coach.editMouse")}</span>
           <span className="mm-hint-touch">{t("canvas.coach.editTouch")}</span>
@@ -1562,7 +1773,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
       ) : null}
       {/* Drag-to-relate coach (C7) — shown after the edit hint is retired, until the grip is grabbed.
           Non-root only (the root has no grip); hidden on touch via CSS (the grip is hidden there too). */}
-      {hovered && !isRoot && !isEditing && editHintSeen && !relateHintSeen ? (
+      {hovered && !peekCollapsed && !isRoot && !isEditing && editHintSeen && !relateHintSeen ? (
         <span className="mm-relate-hint nodrag nopan">{t("canvas.coach.relate")}</span>
       ) : null}
     </div>

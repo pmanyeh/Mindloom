@@ -1131,12 +1131,6 @@
   .react-flow__node .mm-relate-handle {
     display: none;
   }
-  .mm-collapse-toggle {
-    width: 28px;
-    height: 28px;
-    font-size: 15px;
-    line-height: 26px;
-  }
 }
 
 /* On-canvas wrap-width resize grip (10b Layer 2) — a slim vertical bar on a node's TOP-right edge.
@@ -1222,24 +1216,57 @@
   outline-offset: 1px;
   border-radius: 4px;
 }
-/* Branch-tip collapse toggle — size/shape/font here (the branch-coloured border/text are inline) so
-   the coarse-pointer escalation below isn't outranked by an inline width. 24px desktop hit target
-   (WCAG 2.5.8); 28px on touch. */
+/* Branch-junction collapse toggle — size/shape/font here (the branch-coloured border/text are
+   inline) so the coarse-pointer escalation below isn't outranked by an inline width. Crisp 16px
+   visual circle (MindManager-style) with a 26px invisible hit halo via ::after (WCAG 2.5.8); 28px
+   on touch. Always rendered on every parent node (never hover- or selection-gated). */
 .mm-collapse-toggle {
-  /* No inline transform on the toggle, so the individual `scale` property is safe here. */
-  scale: var(--mm-aff-scale, 1);
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
+  /* Zoom-compensation scale lives inside the inline `transform` (after translate centring) so the
+     circle stays dead-centre on the branch fork even when zoomed out. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  border-radius: 999px;
   padding: 0;
-  font-size: 13px;
-  line-height: 22px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  box-sizing: border-box;
+}
+.mm-collapse-toggle::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 999px;
+}
+.mm-collapse-toggle[aria-expanded="false"] {
+  min-width: 22px;
+  padding: 0 5px;
+  font-size: 10px;
 }
 .mm-collapse-toggle:focus-visible {
   outline: 2px solid var(--ed-accent, #1b8a5e);
   outline-offset: 2px;
 }
+/* Lift any node showing a hover-peek card (collapsed children preview or note peek) above every
+   sibling and selected node so the card is never clipped behind a lower sibling in DOM order. */
+.react-flow__node:has([data-mm-peek]) {
+  z-index: 1002 !important;
+}
 @media (pointer: coarse) {
+  .mm-collapse-toggle {
+    min-width: 28px;
+    height: 28px;
+    font-size: 14px;
+    line-height: 1;
+  }
+  .mm-collapse-toggle[aria-expanded="false"] {
+    min-width: 32px;
+    padding: 0 7px;
+    font-size: 12px;
+  }
   .mm-task-check {
     width: 44px;
     height: 44px;

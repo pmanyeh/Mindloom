@@ -68,6 +68,24 @@ describe("two-sided map balancing", () => {
     expect(findNode(setNodeSide(pinned, "a", undefined).doc, "a")?.side).toBeUndefined();
   });
 
+  it("setNodeSide moves ONLY the target branch and freezes siblings so the map never mirror-flips", () => {
+    // Reproduces the butterfly-effect flip: one heavy right branch (`heavy`, size 12) + many light
+    // left branches (`aaa`, `b`, `c`, `d`). Moving ONLY `aaa` to the right must keep `heavy` on the
+    // right and `b`/`c`/`d` on the left instead of flipping the entire map.
+    const doc = rootWith([branch("heavy", 11), leaf("aaa"), leaf("b"), leaf("c"), leaf("d")]);
+    const before = sideById(doc);
+    expect(before.get("heavy")).toBe("right");
+    expect(before.get("aaa")).toBe("left");
+    expect(before.get("b")).toBe("left");
+
+    const after = sideById(setNodeSide(doc, "aaa", "right").doc);
+    expect(after.get("aaa")).toBe("right");
+    expect(after.get("heavy")).toBe("right");
+    expect(after.get("b")).toBe("left");
+    expect(after.get("c")).toBe("left");
+    expect(after.get("d")).toBe("left");
+  });
+
   it("balanceMap clears every main branch's pin; no-op when nothing is pinned", () => {
     const doc = rootWith([leaf("a", "left"), leaf("b", "right")]);
     const balanced = balanceMap(doc).doc;

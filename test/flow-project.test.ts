@@ -360,7 +360,76 @@ describe("flow project — collapse-toggle side (tipLeft)", () => {
     const tree = all.filter((n) => !n.data.isRoot && !n.data.floating);
     expect(tree.length).toBeGreaterThan(0);
     expect(tree.every((n) => n.data.tipLeft)).toBe(true);
+    expect(tree.every((n) => n.data.tipSide === "left")).toBe(true);
     expect(all.find((n) => n.id === "f")?.data.tipLeft).toBeFalsy(); // floating → right tip
+  });
+
+  it("sets tipSide bottom / top for org-down and org-up layouts so toggles sit on the vertical branch junction", () => {
+    const down = project(doc, undefined, false, "org-down").nodes.find((n) => n.id === "a");
+    expect(down?.data.tipSide).toBe("bottom");
+    const up = project(doc, undefined, false, "org-up").nodes.find((n) => n.id === "a");
+    expect(up?.data.tipSide).toBe("top");
+  });
+
+  it("places root tipSide left in two-sided layout when every root child is pinned left", () => {
+    const leftOnly: MindMapDoc = {
+      schemaVersion: 1,
+      id: "lo",
+      title: "LO",
+      root: {
+        id: "r",
+        topic: "R",
+        children: [{ id: "l1", topic: "L1", side: "left", children: [] }],
+      },
+    };
+    const r = project(leftOnly, undefined, false, "side").nodes.find((n) => n.id === "r");
+    expect(r?.data.tipLeft).toBe(true);
+    expect(r?.data.tipSide).toBe("left");
+  });
+
+  it("flags sourceUnderline / targetUnderline on branch edges for depth ≥ 3 boxless underline leaves", () => {
+    const deep: MindMapDoc = {
+      schemaVersion: 1,
+      id: "ul",
+      title: "UL",
+      root: {
+        id: "r",
+        topic: "R",
+        children: [
+          {
+            id: "d1",
+            topic: "Main",
+            children: [
+              {
+                id: "d2",
+                topic: "Sub",
+                children: [
+                  {
+                    id: "d3",
+                    topic: "Leaf",
+                    children: [{ id: "d4", topic: "Deep", children: [] }],
+                  },
+                  {
+                    id: "d3box",
+                    topic: "Boxed",
+                    style: { background: "#fff0cc" },
+                    children: [],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const { edges } = project(deep, undefined, false, "right");
+    expect(edges.find((e) => e.id === "e:d1:d2")?.data?.targetUnderline).toBeUndefined();
+    expect(edges.find((e) => e.id === "e:d2:d3")?.data?.sourceUnderline).toBeUndefined();
+    expect(edges.find((e) => e.id === "e:d2:d3")?.data?.targetUnderline).toBe(true);
+    expect(edges.find((e) => e.id === "e:d3:d4")?.data?.sourceUnderline).toBe(true);
+    expect(edges.find((e) => e.id === "e:d3:d4")?.data?.targetUnderline).toBe(true);
+    // Explicit card background reverts a depth-3 node to a normal box.
+    expect(edges.find((e) => e.id === "e:d2:d3box")?.data?.targetUnderline).toBeUndefined();
   });
 });
 

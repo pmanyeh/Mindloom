@@ -42,6 +42,9 @@ export type TopicData = {
    *  collapse toggle sits on the LEFT (leaf-facing) edge — MindManager-style. Absent = grows right (the
    *  default; toggle on the right). Canvas-only — the export doesn't draw the interactive toggle. */
   tipLeft?: boolean;
+  /** Which edge the outgoing branch trunk exits from (`right` / `left` / `bottom` / `top`), used to
+   *  place the collapse/expand toggle directly on the branch junction. Absent defaults to `right`. */
+  tipSide?: AttachSide;
   collapsed: boolean;
   hasChildren: boolean;
   /** When collapsed, the number of direct subtopics folded away — shown in the +N expand affordance. */
@@ -128,6 +131,11 @@ export type EdgeData = {
   /** How many children share this edge's parent origin (the fan size), so the trunk can thin for dense
    *  fans and not blob. Branch edges only. */
   fanCount?: number;
+  /** Whether the parent or child renders as a boxless underline leaf (depth ≥ 3 without explicit
+   *  box fill/border/shape): horizontal branches attach flush to the bottom underline instead of the
+   *  vertical centre (MindManager-style). Branch edges only. */
+  sourceUnderline?: boolean;
+  targetUnderline?: boolean;
 };
 
 export type TopicNode = Node<TopicData, "topic">;

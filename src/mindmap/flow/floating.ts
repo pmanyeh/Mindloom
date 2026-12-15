@@ -159,6 +159,8 @@ export function branchEndpoints(
   side: AttachSide,
   overlap = 7,
   endInset = 9,
+  sourceUnderline = false,
+  targetUnderline = false,
 ): FloatingPoints {
   const ov = Math.min(overlap, parent.w / 2, parent.h / 2, child.w / 2, child.h / 2);
   const pl = parent.cx - parent.w / 2;
@@ -175,9 +177,19 @@ export function branchEndpoints(
     return Math.max(lo + pad, Math.min(hi - pad, v));
   };
   if (side === "right")
-    return { sx: pr - ov, sy: parent.cy, tx: cl + ov, ty: slide(ct, cb, parent.cy) };
+    return {
+      sx: sourceUnderline ? pr : pr - ov,
+      sy: sourceUnderline ? pb - 1 : parent.cy,
+      tx: targetUnderline ? cl : cl + ov,
+      ty: targetUnderline ? cb - 1 : slide(ct, cb, parent.cy),
+    };
   if (side === "left")
-    return { sx: pl + ov, sy: parent.cy, tx: cr - ov, ty: slide(ct, cb, parent.cy) };
+    return {
+      sx: sourceUnderline ? pl : pl + ov,
+      sy: sourceUnderline ? pb - 1 : parent.cy,
+      tx: targetUnderline ? cr : cr - ov,
+      ty: targetUnderline ? cb - 1 : slide(ct, cb, parent.cy),
+    };
   if (side === "bottom")
     return { sx: parent.cx, sy: pb - ov, tx: slide(cl, cr, parent.cx), ty: ct + ov };
   return { sx: parent.cx, sy: pt + ov, tx: slide(cl, cr, parent.cx), ty: cb - ov };
@@ -311,7 +323,13 @@ export function curveFromHandle(
  *  left/right) with small rounded corners. Org-down/org-up layouts use this instead of the organic
  *  taper, which reads wrong for a formal hierarchy. Siblings share the parent-edge point and the bus
  *  level, so they form the classic org "T". Pure → canvas (BranchEdge) and exporter share it. */
-export function elbowPath(parent: Box, child: Box, side: AttachSide): string {
+export function elbowPath(
+  parent: Box,
+  child: Box,
+  side: AttachSide,
+  sourceUnderline = false,
+  targetUnderline = false,
+): string {
   const pl = parent.cx - parent.w / 2;
   const pr = parent.cx + parent.w / 2;
   const pt = parent.cy - parent.h / 2;
@@ -320,11 +338,27 @@ export function elbowPath(parent: Box, child: Box, side: AttachSide): string {
   const cr = child.cx + child.w / 2;
   const ct = child.cy - child.h / 2;
   const cb = child.cy + child.h / 2;
-  // Endpoints on the facing edge centres (the org-chart "drop from the bottom-centre").
+  const horizontal = side === "left" || side === "right";
+  // Endpoints on the facing edge centres (or bottom underline centreline for boxless underline
+  // leaves on horizontal branches, so the branch extends seamlessly into the underline).
   const sx = side === "left" ? pl : side === "right" ? pr : parent.cx;
-  const sy = side === "top" ? pt : side === "bottom" ? pb : parent.cy;
+  const sy =
+    side === "top"
+      ? pt
+      : side === "bottom"
+        ? pb
+        : horizontal && sourceUnderline
+          ? pb - 1
+          : parent.cy;
   const tx = side === "left" ? cr : side === "right" ? cl : child.cx;
-  const ty = side === "top" ? cb : side === "bottom" ? ct : child.cy;
+  const ty =
+    side === "top"
+      ? cb
+      : side === "bottom"
+        ? ct
+        : horizontal && targetUnderline
+          ? cb - 1
+          : child.cy;
   if (side === "top" || side === "bottom") {
     const my = (sy + ty) / 2;
     const hx = Math.sign(tx - sx) || 1;
@@ -364,8 +398,17 @@ export function elbowPath(parent: Box, child: Box, side: AttachSide): string {
 export type ConnectorStyle = "organic" | "curved" | "elbow" | "straight";
 
 /** Parent's near-edge centre + child's near-edge centre, on the parent's attach `side` — the endpoints
- *  for the uniform-stroke connector styles (straight / curved / elbow). */
-export function sideEndpoints(parent: Box, child: Box, side: AttachSide): FloatingPoints {
+ *  for the uniform-stroke connector styles (straight / curved / elbow). Horizontal endpoints on a
+ *  boxless underline leaf drop to its bottom underline centreline (`bottom - 1`) so the branch flows
+ *  seamlessly into the underline (MindManager-style). */
+export function sideEndpoints(
+  parent: Box,
+  child: Box,
+  side: AttachSide,
+  sourceUnderline = false,
+  targetUnderline = false,
+): FloatingPoints {
+  const horizontal = side === "left" || side === "right";
   const sx =
     side === "left"
       ? parent.cx - parent.w / 2
@@ -377,24 +420,44 @@ export function sideEndpoints(parent: Box, child: Box, side: AttachSide): Floati
       ? parent.cy - parent.h / 2
       : side === "bottom"
         ? parent.cy + parent.h / 2
-        : parent.cy;
+        : horizontal && sourceUnderline
+          ? parent.cy + parent.h / 2 - 1
+          : parent.cy;
   const tx =
     side === "left" ? child.cx + child.w / 2 : side === "right" ? child.cx - child.w / 2 : child.cx;
   const ty =
-    side === "top" ? child.cy + child.h / 2 : side === "bottom" ? child.cy - child.h / 2 : child.cy;
+    side === "top"
+      ? child.cy + child.h / 2
+      : side === "bottom"
+        ? child.cy - child.h / 2
+        : horizontal && targetUnderline
+          ? child.cy + child.h / 2 - 1
+          : child.cy;
   return { sx, sy, tx, ty };
 }
 
 /** A straight (direct) connector: one uniform line from the parent's edge to the child's near edge. */
-export function straightPath(parent: Box, child: Box, side: AttachSide): string {
-  const { sx, sy, tx, ty } = sideEndpoints(parent, child, side);
+export function straightPath(
+  parent: Box,
+  child: Box,
+  side: AttachSide,
+  sourceUnderline = false,
+  targetUnderline = false,
+): string {
+  const { sx, sy, tx, ty } = sideEndpoints(parent, child, side, sourceUnderline, targetUnderline);
   return `M ${r2(sx)} ${r2(sy)} L ${r2(tx)} ${r2(ty)}`;
 }
 
 /** A smooth uniform curved connector: leaves the parent perpendicular to its `side` and eases into the
  *  child's near edge. */
-export function curvedPath(parent: Box, child: Box, side: AttachSide): string {
-  const { sx, sy, tx, ty } = sideEndpoints(parent, child, side);
+export function curvedPath(
+  parent: Box,
+  child: Box,
+  side: AttachSide,
+  sourceUnderline = false,
+  targetUnderline = false,
+): string {
+  const { sx, sy, tx, ty } = sideEndpoints(parent, child, side, sourceUnderline, targetUnderline);
   const horizontal = side === "left" || side === "right";
   const c1x = horizontal ? (sx + tx) / 2 : sx;
   const c1y = horizontal ? sy : (sy + ty) / 2;
@@ -431,9 +494,19 @@ export function bowToClear(
   srcId: string,
   tgtId: string,
   margin = 8,
+  sourceUnderline = false,
+  targetUnderline = false,
 ): number {
   if (others.length === 0) return 0;
-  const { sx, sy, tx, ty } = branchEndpoints(parent, child, side);
+  const { sx, sy, tx, ty } = branchEndpoints(
+    parent,
+    child,
+    side,
+    7,
+    9,
+    sourceUnderline,
+    targetUnderline,
+  );
   const horizontal = side === "left" || side === "right";
   const dx = tx - sx;
   const dy = ty - sy;
@@ -542,6 +615,8 @@ export function branchRender(
     dash?: "solid" | "dashed" | "dotted";
     branchGrowth?: BranchGrowth;
     fanCount?: number;
+    sourceUnderline?: boolean;
+    targetUnderline?: boolean;
   },
   bow = 0,
 ): BranchRender {
@@ -549,8 +624,10 @@ export function branchRender(
   const dashArr = data.dash === "dashed" ? "6 4" : data.dash === "dotted" ? "2 4" : "";
   const cs = data.connectorStyle ?? "organic";
   const effective = cs === "organic" ? (data.elbow ? "elbow" : "taper") : cs;
+  const su = Boolean(data.sourceUnderline);
+  const tu = Boolean(data.targetUnderline);
   if (effective === "taper" && !dashArr) {
-    const ep = branchEndpoints(parent, child, attachSide);
+    const ep = branchEndpoints(parent, child, attachSide, 7, 9, su, tu);
     const { trunk, tip } = branchWidths(data.depth ?? 1, data.branchGrowth, data.fanCount);
     return {
       d: taperedRibbonPath(ep.sx, ep.sy, ep.tx, ep.ty, attachSide, trunk, tip, bow),
@@ -567,10 +644,10 @@ export function branchRender(
     : attachSide;
   const d =
     effective === "elbow"
-      ? elbowPath(parent, child, elbowSide)
+      ? elbowPath(parent, child, elbowSide, su, tu)
       : effective === "straight"
-        ? straightPath(parent, child, attachSide)
-        : curvedPath(parent, child, attachSide); // "curved", or a dashed taper
+        ? straightPath(parent, child, attachSide, su, tu)
+        : curvedPath(parent, child, attachSide, su, tu); // "curved", or a dashed taper
   const width =
     Math.max(1.6, 3.4 - (data.depth ?? 1) * 0.5) * branchGrowthFactor(data.branchGrowth);
   return { d, fill: null, stroke: color, width, dash: dashArr };

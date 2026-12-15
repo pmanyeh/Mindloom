@@ -1928,14 +1928,65 @@ export function setNodeLayout(doc: MindMapDoc, id: string, kind: string | undefi
   });
 }
 
+/** Count nodes in a subtree (used to balance the two sides of a two-sided map). */
+function subtreeSize(node: MapNode): number {
+  return 1 + node.children.reduce((sum, c) => sum + subtreeSize(c), 0);
+}
+
+/** Assign each root-child to a side of the two-sided map. A pinned `side` is honoured (and counted);
+ *  the unpinned branches are balanced by subtree size with Longest-Processing-Time — heaviest first,
+ *  each placed on the currently-lighter side — which gives a tighter split than the old in-order
+ *  greedy (the "Balance map" command clears all pins so this pure auto-balance reasserts). Result
+ *  preserves the children's original order. */
+export function assignSides(children: readonly MapNode[]): ("left" | "right")[] {
+  const sizes = children.map(subtreeSize);
+  const result: ("left" | "right")[] = new Array(children.length);
+  let left = 0;
+  let right = 0;
+  const auto: number[] = [];
+  children.forEach((child, i) => {
+    if (child.side) {
+      result[i] = child.side;
+      if (child.side === "right") right += sizes[i];
+      else left += sizes[i];
+    } else {
+      auto.push(i);
+    }
+  });
+  // Heaviest unpinned branch first → the lighter side; deterministic tie-break by original index.
+  auto.sort((a, b) => sizes[b] - sizes[a] || a - b);
+  for (const i of auto) {
+    const side: "left" | "right" = right <= left ? "right" : "left";
+    result[i] = side;
+    if (side === "right") right += sizes[i];
+    else left += sizes[i];
+  }
+  return result;
+}
+
 /** Pin a main branch to the left/right half of the two-sided ("side") map — or `undefined` to let it
- *  auto-balance again. Only the root's direct children honour `side` (project's assignSides); on any
- *  other node it's stored but inert. */
+ *  auto-balance again. When pinning a root child to `"left"` / `"right"`, every other unpinned root
+ *  child is frozen onto its current computed side so moving ONE branch never flips the rest of the
+ *  map to the opposite half. Only the root's direct children honour `side`; on any other node it's
+ *  stored but inert. */
 export function setNodeSide(
   doc: MindMapDoc,
   id: string,
   side: "left" | "right" | undefined,
 ): OpResult {
+  if (side !== undefined && doc.root.children.some((c) => c.id === id)) {
+    const currentSides = assignSides(doc.root.children);
+    const next = structuredClone(doc);
+    let changed = false;
+    next.root.children.forEach((child, i) => {
+      const desired = child.id === id ? side : (child.side ?? currentSides[i]);
+      if (child.side !== desired) {
+        child.side = desired;
+        changed = true;
+      }
+    });
+    return { doc: changed ? next : doc };
+  }
   return mutateAnyNode(doc, id, (n) => {
     n.side = side;
   });

@@ -817,7 +817,7 @@ describe("flow exportSvg — level styling, task-info, org elbows (canvas == exp
   it("renders a depth-3+ leaf as a branch-colour underline, not a bordered box", () => {
     const out = buildFlowSvg(ldoc, lrects, palette, cssVar);
     expect(out).toContain(
-      '<line x1="602" y1="35" x2="718" y2="35" stroke="#E8593C" stroke-width="2"/>',
+      '<line x1="600" y1="35" x2="720" y2="35" stroke="#E8593C" stroke-width="2"/>',
     );
     expect(out).not.toContain('<rect x="600"'); // the leaf draws no card rect
   });

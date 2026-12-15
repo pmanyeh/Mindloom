@@ -3,7 +3,9 @@ import { outlineNumbers } from "../../outline";
 import { type ProgressInfo, progressMap } from "../../progress";
 import { conditionalActions, conditionalStyle, relationshipTypeIndex } from "../../rules";
 import type { LayoutKind } from "../contract";
-import { CROSSLINK_COLOR, fontScaleFactor } from "./style";
+import { assignSides } from "./ops";
+import { isGeometric } from "./shapes";
+import { CROSSLINK_COLOR, fontScaleFactor, resolveLevelBox } from "./style";
 import type { FlowEdge, TopicNode } from "./types";
 
 // Pure projection: canonical MindMapDoc → React Flow nodes + edges (positions are 0,0
@@ -27,42 +29,6 @@ const ROOT_COLOR = "#26215c";
 export interface ProjectResult {
   nodes: TopicNode[];
   edges: FlowEdge[];
-}
-
-/** Count nodes in a subtree (used to balance the two sides). */
-function subtreeSize(node: MapNode): number {
-  return 1 + node.children.reduce((sum, c) => sum + subtreeSize(c), 0);
-}
-
-/** Assign each root-child to a side of the two-sided map. A pinned `side` is honoured (and counted);
- *  the unpinned branches are balanced by subtree size with Longest-Processing-Time — heaviest first,
- *  each placed on the currently-lighter side — which gives a tighter split than the old in-order greedy
- *  (the "Balance map" command clears all pins so this pure auto-balance reasserts). Result preserves the
- *  children's original order. */
-function assignSides(children: MapNode[]): ("left" | "right")[] {
-  const sizes = children.map(subtreeSize);
-  const result: ("left" | "right")[] = new Array(children.length);
-  let left = 0;
-  let right = 0;
-  const auto: number[] = [];
-  children.forEach((child, i) => {
-    if (child.side) {
-      result[i] = child.side;
-      if (child.side === "right") right += sizes[i];
-      else left += sizes[i];
-    } else {
-      auto.push(i);
-    }
-  });
-  // Heaviest unpinned branch first → the lighter side; deterministic tie-break by original index.
-  auto.sort((a, b) => sizes[b] - sizes[a] || a - b);
-  for (const i of auto) {
-    const side: "left" | "right" = right <= left ? "right" : "left";
-    result[i] = side;
-    if (side === "right") right += sizes[i];
-    else left += sizes[i];
-  }
-  return result;
 }
 
 /** Org-chart layouts (vertical hierarchy) draw right-angle elbow connectors, not the organic taper. */
@@ -116,6 +82,9 @@ export function project(
     // How many children the parent has (the fan size of the edge INTO this node) — thins the trunk for
     // dense fans so the shared origin doesn't blob.
     parentFan = 0,
+    // Whether the parent renders as a boxless underline leaf (so horizontal branches leave from its
+    // bottom underline seamlessly, MindManager-style).
+    parentUnderline = false,
   ): void => {
     // Conditional-formatting *actions* (view-only, like condStyle): rule-applied markers + branch
     // colour. Merged into the projected `icons` / `branchColor` here, so TopicNode AND the SVG export
@@ -142,6 +111,30 @@ export function project(
     // collapse toggle on the left (leaf-facing) edge — MindManager-style.
     const childLayout = (node.layout as LayoutKind | undefined) ?? edgeLayout;
     const tipLeft = childLayout === "left" || (childLayout === "side" && side === "left");
+    const tipSide =
+      childLayout === "org-down"
+        ? "bottom"
+        : childLayout === "org-up"
+          ? "top"
+          : tipLeft
+            ? "left"
+            : undefined;
+    // Conditional formatting is a separate view-only overlay (merged under `style` at render),
+    // so the model + fromFlow stay lossless — nothing bakes into node.style.
+    const condStyle = conditionalStyle(
+      node,
+      rules,
+      progress.get(node.id)?.progress,
+      undefined,
+      relTypes?.get(node.id),
+    );
+    const effectiveStyle = condStyle ? { ...condStyle, ...node.style } : node.style;
+    const { underlineLeaf } = resolveLevelBox({
+      isRoot,
+      geom: isGeometric(isRoot ? undefined : effectiveStyle?.shape),
+      depth,
+      style: effectiveStyle,
+    });
     nodes.push({
       id: node.id,
       type: "topic",
@@ -160,15 +153,7 @@ export function project(
         // (I11); undefined when the source map isn't in the local library.
         rollupTitle: node.rollup ? rollupTitles?.get(node.rollup) : undefined,
         style: node.style,
-        // Conditional formatting is a separate view-only overlay (merged under `style` at render),
-        // so the model + fromFlow stay lossless — nothing bakes into node.style.
-        condStyle: conditionalStyle(
-          node,
-          rules,
-          progress.get(node.id)?.progress,
-          undefined,
-          relTypes?.get(node.id),
-        ),
+        condStyle,
         pos: node.pos,
         layout: node.layout,
         isRoot,
@@ -176,6 +161,7 @@ export function project(
         branchColor: nodeColor,
         side,
         tipLeft: tipLeft || undefined,
+        tipSide,
         collapsed: Boolean(node.collapsed),
         hasChildren: node.children.length > 0,
         hiddenCount: node.collapsed ? node.children.length : undefined,
@@ -212,6 +198,8 @@ export function project(
           branchGrowth,
           fanCount: parentFan,
           dash: node.lineDash,
+          sourceUnderline: parentUnderline || undefined,
+          targetUnderline: underlineLeaf || undefined,
         },
       });
     }
@@ -222,14 +210,30 @@ export function project(
     // The fan size carried on each child's edge = how many children share this node's origin.
     const fan = node.children.length;
     for (const child of node.children) {
-      emit(child, node.id, depth + 1, side, nodeColor, floating, false, true, childLayout, fan);
+      emit(
+        child,
+        node.id,
+        depth + 1,
+        side,
+        nodeColor,
+        floating,
+        false,
+        true,
+        childLayout,
+        fan,
+        underlineLeaf,
+      );
     }
   };
 
   const root = doc.root;
   const rootFan = root.children.length;
-  emit(root, undefined, 0, "right", ROOT_COLOR, false, true, false);
   const sides = assignSides(root.children);
+  // In a two-sided map where every root child is pinned left, place the root's toggle on the left
+  // outgoing branch instead of an empty right edge.
+  const rootSide: "left" | "right" =
+    sides.length > 0 && sides.every((s) => s === "left") ? "left" : "right";
+  emit(root, undefined, 0, rootSide, ROOT_COLOR, false, true, false);
   if (!root.collapsed) {
     root.children.forEach((child, i) => {
       emit(child, root.id, 1, sides[i], pal[i % pal.length], false, false, true, kind, rootFan);

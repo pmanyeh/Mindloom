@@ -246,4 +246,29 @@ describe("branch geometry", () => {
     expect(sideEndpoints(parent, below, "bottom")).toMatchObject({ sy: 20, ty: 180 });
     expect(sideEndpoints(parent, below, "top")).toMatchObject({ sy: -20, ty: 220 });
   });
+
+  it("underline-leaf attachment: horizontal branches attach flush to the bottom underline (bottom - 1)", () => {
+    const parent = box(0, 0, 100, 40); // bottom y = 20 → underline centreline y = 19
+    const child = box(260, 120, 100, 40); // bottom y = 140 → underline centreline y = 139
+    expect(sideEndpoints(parent, child, "right", false, true)).toMatchObject({
+      sx: 50,
+      sy: 0,
+      tx: 210,
+      ty: 139,
+    });
+    expect(sideEndpoints(parent, child, "right", true, true)).toMatchObject({
+      sx: 50,
+      sy: 19,
+      tx: 210,
+      ty: 139,
+    });
+    const ep = branchEndpoints(parent, child, "right", 7, 9, true, true);
+    expect(ep).toEqual({ sx: 50, sy: 19, tx: 210, ty: 139 });
+    const d = elbowPath(parent, child, "right", true, true);
+    expect(d.startsWith("M 50 19")).toBe(true);
+    expect(d.trimEnd().endsWith("210 139")).toBe(true);
+    // Vertical org-chart branches stay anchored on bottom/top centre regardless of underline flags.
+    const below = box(0, 200, 100, 40);
+    expect(sideEndpoints(parent, below, "bottom", true, true)).toMatchObject({ sy: 20, ty: 180 });
+  });
 });

@@ -326,8 +326,21 @@ describe("FlowMindMap canvas", () => {
       },
     };
     const { container } = mount(collapsedDoc);
-    const toggle = within(nodeEl(container, "a") as HTMLElement).getByTitle("Expand");
+    const nodeA = nodeEl(container, "a") as HTMLElement;
+    // Always visible without selecting or hovering the node; detached past the outgoing border
+    // with a connecting stem for the collapsed count pill.
+    expect(nodeA.querySelector(".mm-collapse-stem")).toBeTruthy();
+    const toggle = within(nodeA).getByTitle("Expand");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.style.left).toBe("calc(100% + 12px)");
+    // Expanded parent (root) also shows its toggle detached past 100% without selecting it.
+    const rootToggle = within(nodeEl(container, "root") as HTMLElement).getByTitle("Collapse");
+    expect(rootToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(rootToggle.style.left).toMatch(/^calc\(100% \+ \d+px\)$/);
     run(() => fireEvent.mouseEnter(toggle));
+    const peek = nodeA.querySelector<HTMLElement>('[data-mm-peek="true"]');
+    expect(peek).toBeTruthy();
+    expect(peek?.style.left).toBe("calc(100% + 46px)");
     expect(screen.getByText("First child")).toBeTruthy();
     expect(screen.getByText("Second child")).toBeTruthy();
     run(() => fireEvent.mouseLeave(toggle));

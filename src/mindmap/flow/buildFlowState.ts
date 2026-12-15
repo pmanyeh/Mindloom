@@ -101,7 +101,17 @@ export function buildFlowState(args: BuildFlowStateArgs): {
       // Only the tapered ribbon honours the bow → skip the work for elbow/straight/curved/dashed.
       const attachBow =
         pb && cb && attachSide && isTaperBranch(e.data ?? {})
-          ? bowToClear(pb, cb, attachSide, allBoxes, e.source, e.target)
+          ? bowToClear(
+              pb,
+              cb,
+              attachSide,
+              allBoxes,
+              e.source,
+              e.target,
+              8,
+              e.data?.sourceUnderline,
+              e.data?.targetUnderline,
+            )
           : 0;
       data = { ...(e.data as EdgeData), attachSide, attachBow };
     }

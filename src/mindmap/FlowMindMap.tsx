@@ -106,6 +106,7 @@ import {
   alignNodes,
   applyAcrossIds,
   assignBranchColors,
+  assignSides,
   balanceMap,
   bulkToggleIcon,
   bulkToggleTag,
@@ -967,6 +968,48 @@ function FlowInner({
       }
       // Tree mode: nest as a child (centre) or reorder as a sibling before/after the target (edges).
       const t = findDropTarget(dragId, dropPos);
+      // In two-sided ("side") layout, determine which half of the root the drop landed on so
+      // dragging a main branch across the central topic switches its side directly (MindManager-style)
+      // without flipping any sibling branches.
+      const isTwoSided = directionRef.current === "side";
+      const preSides = isTwoSided
+        ? new Map(
+            docRef.current.root.children.map((c, i) => [
+              c.id,
+              c.side ?? assignSides(docRef.current.root.children)[i],
+            ]),
+          )
+        : null;
+      const dropSideOfRoot = (): "left" | "right" | null => {
+        if (!isTwoSided) return null;
+        const live = getNodes();
+        const rootNode = live.find((n) => n.id === docRef.current.root.id);
+        const dragNode = live.find((n) => n.id === dragId);
+        if (!rootNode) return null;
+        const rootCx = rootNode.position.x + (rootNode.measured?.width ?? 0) / 2;
+        const dragCx = dropPos.x + (dragNode?.measured?.width ?? 0) / 2;
+        return dragCx >= rootCx ? "right" : "left";
+      };
+      const pinRootChildrenSide = (
+        baseDoc: MindMapDoc,
+        movedIds: ReadonlySet<string>,
+        desiredSide: "left" | "right",
+      ): MindMapDoc => {
+        const next = structuredClone(baseDoc);
+        let changed = false;
+        for (const child of next.root.children) {
+          const desired = movedIds.has(child.id)
+            ? desiredSide
+            : (child.side ?? preSides?.get(child.id));
+          if (desired && child.side !== desired) {
+            child.side = desired;
+            changed = true;
+          }
+        }
+        return changed ? next : baseDoc;
+      };
+      const sel = selectedIdsRef.current;
+      const movedIds = new Set(sel.size > 1 && sel.has(dragId) ? [...sel] : [dragId]);
       if (!t) {
         // Shift+drop on empty canvas DETACHES the branch to a floating topic (MindManager's
         // drag-out-to-detach) instead of snapping back; a plain empty drop still snaps back.
@@ -975,6 +1018,19 @@ function FlowInner({
           if (d.doc !== docRef.current) {
             apply(d);
             return;
+          }
+        }
+        // Two-sided map: dropping a main branch on empty canvas across the central topic moves
+        // ONLY the dragged branch(es) to that side while keeping every other branch put.
+        if (isTwoSided && preSides?.has(dragId)) {
+          const droppedSide = dropSideOfRoot();
+          const curSide = preSides.get(dragId);
+          if (droppedSide && droppedSide !== curSide) {
+            const nextDoc = pinRootChildrenSide(docRef.current, movedIds, droppedSide);
+            if (nextDoc !== docRef.current) {
+              apply({ doc: nextDoc, selectId: dragId });
+              return;
+            }
           }
         }
         sync(docRef.current); // no valid target → snap back to the computed layout
@@ -991,12 +1047,25 @@ function FlowInner({
       }
       // Group drag: when the grabbed node is part of a multi-selection, move every selected branch to
       // the target in one undo step (previously only the grabbed node moved — a silent surprise).
-      const sel = selectedIdsRef.current;
       const r =
         sel.size > 1 && sel.has(dragId)
           ? moveSelectionInTree(docRef.current, [...sel], dragId, t.id, t.where)
           : moveInTree(docRef.current, dragId, t.id, t.where);
-      if (r.doc !== docRef.current) apply(r);
+      // In two-sided layout, dropping onto the root or before/after a main branch also pins the
+      // moved main branch(es) to that target side so they land where dropped instead of snapping back.
+      let finalDoc = r.doc;
+      if (isTwoSided) {
+        const targetSide =
+          t.id === docRef.current.root.id
+            ? dropSideOfRoot()
+            : t.where !== "child"
+              ? (preSides?.get(t.id) ?? null)
+              : null;
+        if (targetSide) {
+          finalDoc = pinRootChildrenSide(finalDoc, movedIds, targetSide);
+        }
+      }
+      if (finalDoc !== docRef.current) apply({ ...r, doc: finalDoc });
       else sync(docRef.current); // snap back to the computed layout
     },
     [apply, sync, findDropTarget, snapFor, getNodes],

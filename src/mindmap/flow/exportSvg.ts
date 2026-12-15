@@ -483,7 +483,17 @@ export function buildFlowSvg(
       // Same shared decision + the SAME obstacle bow the canvas computes in sync() → canvas == export.
       // Only the tapered ribbon honours the bow, so skip it for the other styles (as sync does).
       const bow = isTaperBranch(e.data ?? {})
-        ? bowToClear(parent, child, side, allBranchBoxes, e.source, e.target)
+        ? bowToClear(
+            parent,
+            child,
+            side,
+            allBranchBoxes,
+            e.source,
+            e.target,
+            8,
+            e.data?.sourceUnderline,
+            e.data?.targetUnderline,
+          )
         : 0;
       // A filled ribbon for the organic taper; a uniform stroke for elbow/curved/straight/dashed.
       const br = branchRender(parent, child, side, e.data ?? {}, bow);
@@ -590,9 +600,10 @@ export function buildFlowSvg(
       const ov = shapeOverlayPath(shape, r.x, r.y, r.w, r.h);
       if (ov) parts.push(`<path d="${ov}" fill="none"${strokeAttr}/>`);
     } else if (underlineLeaf) {
-      // No box — a short branch-colour underline under the text (matches the canvas border-bottom).
+      // No box — a full-width branch-colour underline under the text so incoming/outgoing branches
+      // meet it seamlessly with zero gap (matches the canvas border-bottom).
       parts.push(
-        `<line x1="${r2(r.x + 2)}" y1="${r2(r.y + r.h - 1)}" x2="${r2(r.x + r.w - 2)}" y2="${r2(r.y + r.h - 1)}" stroke="${esc(d.branchColor)}" stroke-width="2"/>`,
+        `<line x1="${r2(r.x)}" y1="${r2(r.y + r.h - 1)}" x2="${r2(r.x + r.w)}" y2="${r2(r.y + r.h - 1)}" stroke="${esc(d.branchColor)}" stroke-width="2"/>`,
       );
     } else if (imageFill) {
       // Backing card + a rounded-clipped cover image + a dark scrim (matches the canvas textShadow),
