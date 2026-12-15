@@ -550,8 +550,9 @@ function relArrow(cgs: Xml[]): CrossLink["arrow"] | undefined {
   return "none";
 }
 
-function extractRelationships(map: Xml): CrossLink[] {
+function extractRelationships(map: Xml): { links: CrossLink[]; labelTopicCount: number } {
   const links: CrossLink[] = [];
+  let labelTopicCount = 0;
   asList(map?.Relationships?.Relationship).forEach((rel, i) => {
     const cgs = asList(rel?.ConnectionGroup);
     const oids = cgs
@@ -560,7 +561,9 @@ function extractRelationships(map: Xml): CrossLink[] {
       .map(String);
     if (oids.length < 2) return;
     const link: CrossLink = { id: `r${i + 1}`, from: oids[0], to: oids[1] };
-    const label = extractText(rel);
+    const relFloatTopics = asList(rel?.FloatingTopics?.Topic);
+    labelTopicCount += relFloatTopics.length;
+    const label = extractText(rel) || extractText(relFloatTopics[0]);
     if (label) link.label = label;
     const color = argbToHex(rel?.Color?.[`${ATTR}LineColor`]);
     if (color) link.color = color;
@@ -572,7 +575,7 @@ function extractRelationships(map: Xml): CrossLink[] {
     if (arrow) link.arrow = arrow;
     links.push(link);
   });
-  return links;
+  return { links, labelTopicCount };
 }
 
 export function parseMmap(zipBytes: Uint8Array): MmapImportResult {
@@ -611,15 +614,18 @@ export function parseMmap(zipBytes: Uint8Array): MmapImportResult {
     ...asList(rootTopic?.FloatingTopics?.Topic).filter((t) => !isCalloutTopic(t)),
   ].map((t) => topicToNode(t, ctx));
 
-  const links = extractRelationships(map);
+  const { links, labelTopicCount } = extractRelationships(map);
 
   // Per-map canvas background colour from the theme's BackgroundFill (colour only).
   const background = argbToHex(map?.StyleGroup?.BackgroundFill?.[`${ATTR}FillColor`]);
 
-  // Honesty check: warn about any topics still left behind (callouts count as imported).
+  // Honesty check: warn about any topics still left behind (callouts + relationship labels count as imported).
   const totalTopics = (xml.match(/<ap:Topic[\s>]/g) ?? []).length;
   const importedTopics =
-    countNodes(root) + floatingTopics.reduce((sum, f) => sum + countNodes(f), 0) + ctx.calloutCount;
+    countNodes(root) +
+    floatingTopics.reduce((sum, f) => sum + countNodes(f), 0) +
+    ctx.calloutCount +
+    labelTopicCount;
   if (totalTopics > importedTopics) {
     ctx.warnings.push(
       `${totalTopics - importedTopics} topic(s) outside the central hierarchy (floating/detached) were not imported.`,

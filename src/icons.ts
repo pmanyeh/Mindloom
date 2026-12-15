@@ -188,12 +188,17 @@ const MM_ICON_MAP: Record<string, string> = {
   cross: "❌",
   no: "❌",
   cancel: "❌",
+  noentry: "❌",
+  stop: "❌",
   star: "⭐",
   important: "❗",
   exclamation: "❗",
+  exclamationmark: "❗",
   question: "❓",
+  questionmark: "❓",
   help: "❓",
   idea: "💡",
+  lightbulb: "💡",
   arrowup: "⬆️",
   arrowdown: "⬇️",
   arrowleft: "⬅️",
@@ -204,33 +209,23 @@ export function mindManagerIconToEmoji(name: string): string {
   return MM_ICON_MAP[name.trim().toLowerCase()] ?? name;
 }
 
-// Curated inverse for the `.mmap` writer: emoji -> a single canonical MindManager IconType (PascalCase,
-// as MindManager emits `urn:mindjet:<Name>`). MM_ICON_MAP is many-to-one (🚩 has 6 source names, ✅ has
-// 4), so the inverse must pick one canonical name per emoji — a colour-flag variant collapses to `Flag`,
-// etc. Emoji with no MindManager stock-icon equivalent (📌 🔴 🟡 🟢 ⏳ 🎯) are intentionally absent and
-// skipped by the writer rather than emitted as junk IconTypes. Round-trips via mindManagerIconToEmoji.
+// Curated inverse for the `.mmap` writer: emoji -> a single canonical MindManager `pri:IconType`
+// stock-icon name (valid against MindManagerApplication/Primitive XSD so strict MindManager readers
+// accept the exported file). Priority 1–9 live on `<ap:Task TaskPriority="urn:mindjet:Prio1..9"/>`
+// rather than StockIcon, and emoji with no XSD stock-icon equivalent (📌 🔴 🟡 🟢 ⏳ 🎯 ⭐) are
+// omitted rather than emitted as schema-invalid IconTypes. Round-trips via mindManagerIconToEmoji.
 const EMOJI_TO_MM: Record<string, string> = {
-  "1️⃣": "Priority1",
-  "2️⃣": "Priority2",
-  "3️⃣": "Priority3",
-  "4️⃣": "Priority4",
-  "5️⃣": "Priority5",
-  "6️⃣": "Priority6",
-  "7️⃣": "Priority7",
-  "8️⃣": "Priority8",
-  "9️⃣": "Priority9",
   "👍": "ThumbsUp",
   "👎": "ThumbsDown",
-  "🚩": "Flag",
+  "🚩": "FlagRed",
   "🙂": "SmileyHappy",
   "😐": "SmileyNeutral",
   "🙁": "SmileySad",
   "✅": "Check",
-  "❌": "Cross",
-  "⭐": "Star",
-  "❗": "Important",
-  "❓": "Question",
-  "💡": "Idea",
+  "❌": "NoEntry",
+  "❗": "ExclamationMark",
+  "❓": "QuestionMark",
+  "💡": "Lightbulb",
   "⬆️": "ArrowUp",
   "⬇️": "ArrowDown",
   "⬅️": "ArrowLeft",

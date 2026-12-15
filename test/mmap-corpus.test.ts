@@ -304,7 +304,8 @@ describe("Mindloom Phase 1 Batch 2 synthetic corpus", () => {
     const callout = parseMmap(payload(fixtureById("11-callout"))).doc;
     expect(callout.root.callouts?.map((callout) => callout.text)).toEqual(["Synthetic callout"]);
     const writtenXml = strFromU8(unzipSync(toMmap(callout))["Document.xml"]);
-    expect(writtenXml).not.toContain("CalloutFloatingTopicShape");
+    expect(writtenXml).not.toContain("<ap:CalloutFloatingTopicShape");
+    expect(writtenXml).not.toContain("Synthetic callout");
     expect(fixtureById("11-callout").limitations.join(" ")).toContain("writer omits");
   });
 

@@ -745,18 +745,59 @@ describe("toMmap", () => {
     expect(back.root.hyperlink).toBeUndefined();
   });
 
-  it("maps emoji to canonical IconTypes and omits non-MindManager markers", () => {
+  it("maps emoji to XSD-valid StockIcon IconTypes and omits non-XSD markers", () => {
     const doc: MindMapDoc = {
       schemaVersion: 1,
       id: "d",
       title: "T",
-      root: { id: "r", topic: "R", icons: ["🚩", "✅", "1️⃣", "📌"], children: [] },
+      root: { id: "r", topic: "R", icons: ["🚩", "✅", "💡", "1️⃣", "📌", "⭐"], children: [] },
     };
     const xml = docXml(toMmap(doc));
-    expect(xml).toContain("urn:mindjet:Flag");
-    expect(xml).toContain("urn:mindjet:Check");
-    expect(xml).toContain("urn:mindjet:Priority1");
+    expect(xml).toContain('<ap:Icon xsi:type="ap:StockIcon" IconType="urn:mindjet:FlagRed"/>');
+    expect(xml).toContain('<ap:Icon xsi:type="ap:StockIcon" IconType="urn:mindjet:Check"/>');
+    expect(xml).toContain('<ap:Icon xsi:type="ap:StockIcon" IconType="urn:mindjet:Lightbulb"/>');
+    // Priority1 / Star / Pushpin are not valid MindManager pri:IconType stock icons (priorities live on ap:Task).
+    expect(xml).not.toContain("urn:mindjet:Priority1");
+    expect(xml).not.toContain("urn:mindjet:Star");
     expect(xml).not.toContain("📌");
+  });
+
+  it("emits MindManager XSD-compliant structure (ViewIndex, element sequence, ConnectionGroup@Index, FloatingTopics under root)", () => {
+    const doc = richDoc();
+    doc.boundaries = [{ id: "bd1", nodeIds: ["a", "a1"] }];
+    const xml = docXml(toMmap(doc));
+    // Required ViewIndex on TopicViewGroup and MapViewGroup
+    expect(xml).toContain('<ap:TopicViewGroup ViewIndex="0">');
+    expect(xml).not.toContain("<ap:TopicViewGroup>");
+    expect(xml).toContain(
+      '<ap:MapViewGroup ViewContext="urn:mindjet:Map" ViewIndex="0" RowIndex="0" ColumnIndex="0">',
+    );
+    expect(xml).toContain('<ap:ZoomFactor ZoomFactor="1."');
+    // Required Index on ConnectionGroup and XSD-valid relationship label under FloatingTopics
+    expect(xml).toContain('<ap:ConnectionGroup Index="0">');
+    expect(xml).toContain('<ap:ConnectionGroup Index="1">');
+    expect(xml).not.toContain("<ap:ConnectionGroup>");
+    expect(xml).toMatch(
+      /<ap:Relationship[^>]*><ap:ConnectionGroup Index="0">[\s\S]*<ap:ConnectionGroup Index="1">[\s\S]*<ap:FloatingTopics><ap:Topic[^>]*><ap:Text PlainText="rel"/,
+    );
+    // Map child order: OneTopic → Relationships → StyleGroup → MapViewGroup (FloatingTopics inside root Topic, not direct Map child)
+    const oneTopicEnd = xml.indexOf("</ap:OneTopic>");
+    const relStart = xml.indexOf("<ap:Relationships>");
+    const styleStart = xml.indexOf("<ap:StyleGroup>");
+    const mapViewStart = xml.indexOf("<ap:MapViewGroup");
+    expect(oneTopicEnd).toBeGreaterThan(0);
+    expect(relStart).toBeGreaterThan(oneTopicEnd);
+    expect(styleStart).toBeGreaterThan(relStart);
+    expect(mapViewStart).toBeGreaterThan(styleStart);
+    // FloatingTopics for map-level floaters lives inside OneTopic (on the root Topic)
+    expect(xml.indexOf("<ap:FloatingTopics>")).toBeLessThan(oneTopicEnd);
+    // Topic child order inside root: SubTopics → FloatingTopics → TopicViewGroup → Text → SubTopicsShape
+    const subStart = xml.indexOf("<ap:SubTopics>");
+    const floatStart = xml.indexOf("<ap:FloatingTopics>");
+    const shapeStart = xml.indexOf("<ap:SubTopicsShape");
+    expect(subStart).toBeLessThan(floatStart);
+    expect(floatStart).toBeLessThan(shapeStart);
+    expect(shapeStart).toBeLessThan(oneTopicEnd);
   });
 
   it("emits the side offset on depth-1 mains + LeftAndRight, never deeper", () => {
@@ -855,8 +896,9 @@ describe("toMmap", () => {
       ],
     };
     const xml = docXml(toMmap(doc));
-    expect(xml).not.toContain("<ap:Offset");
-    expect(xml).not.toContain("LeftAndRight");
+    const oneTopic = xml.slice(xml.indexOf("<ap:OneTopic>"), xml.indexOf("</ap:OneTopic>"));
+    expect(oneTopic).not.toContain("<ap:Offset");
+    expect(oneTopic).not.toContain("LeftAndRight");
   });
 
   it("gives the map element an OId distinct from every node, even a colliding id", () => {

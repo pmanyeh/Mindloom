@@ -36,7 +36,7 @@ import { escapeXmlAttr } from "./xml";
 const FIXED_MTIME = Date.parse("1980-01-01T00:00:00Z");
 
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="no"?>';
-const XML_CLIENT = '<?xml-client name="MindManager" version="24.1.150" platform="Windows"?>';
+const XML_CLIENT = '<?xml-client name="MindManager" version="20.0.0" platform="Windows"?>';
 
 // The <ap:Map> namespace + schemaLocation block, copied verbatim from a real MindManager export so
 // MindManager recognises the document. Treated as an opaque constant — do not paraphrase.
@@ -52,14 +52,81 @@ const MAP_NS = [
 // constants so exported files look native.
 const META = 'Dirty="0000000000000001" Gen="0000000000000000"';
 
-// Minimal root-style defaults, mirroring a real export's <ap:StyleGroup> just enough to open.
+// Compatibility flags telling MindManager this map already uses modern schema conventions
+// (prevents legacy 2004 migration passes on open).
+const UPDATE_COMPAT =
+  '<cor:Custom Index="0" Uri="http://schemas.mindjet.com/MindManager/UpdateCompatibility/2004" Dirty="0000000000000000" cst0:UpdatedCategories="true" cst0:UpdatedTextLabelSetIds="true" cst0:UpdatedVisibilityStyle="true" cst0:UpdatedDuration="true" cst0:UpdatedBusinessTasks="true" cst0:UpdatedGanttViewProperties="true" cst0:UpdatedNamedView="true" cst0:UpdatedMainTopicsOrder="true" cst0:UpdatedTopicLineWeights="true" cst0:UpdatedSmartFillToConditionalFormatting="true" cst0:UpdatedTaskHighlightingToConditionalFormatting="true" xmlns:cst0="http://schemas.mindjet.com/MindManager/UpdateCompatibility/2004"/>';
+
+// Complete neutral defaults for `<ap:StyleGroup>` so MindManager's layout/rendering engine has
+// valid shape, layout, font, spacing, and structure defaults for every topic level and overlay.
+const DEFAULT_SUBTOPICS_SHAPE =
+  '<ap:DefaultSubTopicsShape SubTopicsAlignment="urn:mindjet:Center" SubTopicsConnectionPoint="urn:mindjet:Outside" SubTopicsConnectionStyle="urn:mindjet:RoundedElbow" SubTopicsGrowth="urn:mindjet:Horizontal" SubTopicsGrowthDirection="urn:mindjet:AutomaticHorizontal" SubTopicsShape="urn:mindjet:Vertical" SubTopicsVerticalAlignment="urn:mindjet:Middle" SubTopicsVerticalGrowthDirection="urn:mindjet:AutomaticVertical" Dirty="0000000000000000" DistanceFromParent="2." VerticalDistanceFromParent="2." DistanceBetweenSiblings="2." VerticalDistanceBetweenSiblings="2." SubTopicsAlignmentDualVertical="urn:mindjet:Bottom" SubTopicsTreeConnectionPoint="urn:mindjet:Inside" VerticalSubTopicsConnectionStyle="urn:mindjet:RoundedElbow" VerticalSubTopicsConnectionPoint="urn:mindjet:Outside" VerticalSubTopicsTreeConnectionPoint="urn:mindjet:Inside"/>';
+
 const STYLE_GROUP = [
-  "<ap:StyleGroup><ap:RootTopicDefaultsGroup>",
+  "<ap:StyleGroup>",
+  "<ap:RootTopicDefaultsGroup>",
   '<ap:DefaultColor Dirty="0000000000000000" FillColor="ffecf4fa" LineColor="ff3283c0"/>',
-  '<ap:DefaultText TextAlignment="urn:mindjet:Center" VerticalTextAlignment="urn:mindjet:Top" Dirty="0000000000000000">',
-  '<ap:Font Size="14." Color="ff000000" Name="Segoe UI"/></ap:DefaultText>',
-  "</ap:RootTopicDefaultsGroup></ap:StyleGroup>",
+  '<ap:DefaultText TextAlignment="urn:mindjet:Center" TextCapitalization="urn:mindjet:SentenceStyle" VerticalTextAlignment="urn:mindjet:Top" Dirty="0000000000000000" ReadOnly="false">',
+  '<ap:Font Size="14." Color="ff000000" Name="Segoe UI" Bold="false" Italic="false" Underline="false" Strikethrough="false"/></ap:DefaultText>',
+  '<ap:DefaultSubTopicShape SubTopicShape="urn:mindjet:RoundedRectangle" Dirty="0000000000000000" LeftMargin="4." RightMargin="4." TopMargin="4." BottomMargin="4." VerticalLeftMargin="4." VerticalRightMargin="4." VerticalTopMargin="4." VerticalBottomMargin="4." VerticalSubTopicShape="urn:mindjet:RoundedRectangle"/>',
+  '<ap:DefaultLabelFloatingTopicShape LabelFloatingTopicShape="urn:mindjet:None" Dirty="0000000000000000" LeftMargin="0." RightMargin="0." TopMargin="0." BottomMargin="0." VerticalLeftMargin="2.5" VerticalRightMargin="2.5" VerticalTopMargin="2.5" VerticalBottomMargin="2.5" VerticalLabelFloatingTopicShape="urn:mindjet:None"/>',
+  '<ap:DefaultCalloutFloatingTopicShape CalloutFloatingTopicShape="urn:mindjet:None" Dirty="0000000000000000" LeftMargin="0." RightMargin="0." TopMargin="0." BottomMargin="0." VerticalLeftMargin="2.5" VerticalRightMargin="2.5" VerticalTopMargin="2.5" VerticalBottomMargin="2.5" VerticalCalloutFloatingTopicShape="urn:mindjet:None"/>',
+  '<ap:DefaultTopicLayout TopicLayoutHorizontalAlignment="urn:mindjet:Center" TopicLayoutVerticalAlignment="urn:mindjet:Center" TopicTextAndImagePosition="urn:mindjet:TextRightImageLeft" TopicWidthControl="urn:mindjet:AutoWidth" Dirty="0000000000000000" Width="80." MinimumHeight="5." Padding="2." IsUsingFixedSize="false" FixedWidth="75." FixedHeight="25." IsTidy="false"/>',
+  '<ap:DefaultSubTopicsShape SubTopicsAlignment="urn:mindjet:Center" SubTopicsConnectionPoint="urn:mindjet:Outside" SubTopicsConnectionStyle="urn:mindjet:RoundedElbow" SubTopicsGrowth="urn:mindjet:Horizontal" SubTopicsGrowthDirection="urn:mindjet:LeftAndRight" SubTopicsShape="urn:mindjet:Vertical" SubTopicsShapeWidthFactor="1." SubTopicsVerticalAlignment="urn:mindjet:Middle" SubTopicsVerticalGrowthDirection="urn:mindjet:UpAndDown" Dirty="0000000000000000" DistanceFromParent="2." VerticalDistanceFromParent="2." DistanceBetweenSiblings="2." VerticalDistanceBetweenSiblings="2." SubTopicsDepth="1" SubTopicsAlignmentDualVertical="urn:mindjet:Bottom" SubTopicsTreeConnectionPoint="urn:mindjet:Inside" VerticalSubTopicsConnectionStyle="urn:mindjet:RoundedElbow" VerticalSubTopicsConnectionPoint="urn:mindjet:Outside" VerticalSubTopicsTreeConnectionPoint="urn:mindjet:Inside"/>',
+  '<ap:DefaultSubTopicsVisibility Dirty="0000000000000000" Hidden="false"/>',
+  '<ap:DefaultImageThumbnailSize ThumbnailSize="20." Dirty="0000000000000000" MaxFullSize="300."/>',
+  "</ap:RootTopicDefaultsGroup>",
+  '<ap:RootSubTopicDefaultsGroup Level="0">',
+  '<ap:DefaultColor Dirty="0000000000000000" FillColor="ffecf4fa" LineColor="ff3283c0"/>',
+  '<ap:DefaultText TextAlignment="urn:mindjet:Left" TextCapitalization="urn:mindjet:None" Dirty="0000000000000000" ReadOnly="false"><ap:Font Size="12." Color="ff000000" Name="Segoe UI" Bold="false" Italic="false" Underline="false" Strikethrough="false"/></ap:DefaultText>',
+  '<ap:DefaultSubTopicShape SubTopicShape="urn:mindjet:Capsule" Dirty="0000000000000000" LeftMargin="0.5" RightMargin="0.5" TopMargin="2." BottomMargin="2." VerticalLeftMargin="0.5" VerticalRightMargin="0.5" VerticalTopMargin="2." VerticalBottomMargin="2." VerticalSubTopicShape="urn:mindjet:Capsule"/>',
+  '<ap:DefaultTopicLayout TopicLayoutHorizontalAlignment="urn:mindjet:Center" TopicLayoutVerticalAlignment="urn:mindjet:Center" TopicTextAndImagePosition="urn:mindjet:TextRightImageLeft" Dirty="0000000000000000" Width="120." Padding="2." IsUsingFixedSize="false" IsTidy="false"/>',
+  DEFAULT_SUBTOPICS_SHAPE,
+  '<ap:DefaultSubTopicsVisibility Dirty="0000000000000000" Hidden="false"/>',
+  "</ap:RootSubTopicDefaultsGroup>",
+  '<ap:RootSubTopicDefaultsGroup Level="1">',
+  '<ap:DefaultColor Dirty="0000000000000000" FillColor="00000000"/>',
+  '<ap:DefaultText TextAlignment="urn:mindjet:Left" TextCapitalization="urn:mindjet:None" Dirty="0000000000000000" ReadOnly="false"><ap:Font Size="10." Color="ff000000" Name="Segoe UI" Bold="false" Italic="false" Underline="false" Strikethrough="false"/></ap:DefaultText>',
+  '<ap:DefaultSubTopicShape SubTopicShape="urn:mindjet:Line" Dirty="0000000000000000" LeftMargin="0.8" RightMargin="0.8" TopMargin="0.8" BottomMargin="0.8" VerticalLeftMargin="0.8" VerticalRightMargin="0.8" VerticalTopMargin="0.8" VerticalBottomMargin="0.8" VerticalSubTopicShape="urn:mindjet:Line"/>',
+  '<ap:DefaultTopicLayout TopicLayoutHorizontalAlignment="urn:mindjet:Center" TopicLayoutVerticalAlignment="urn:mindjet:Center" TopicTextAndImagePosition="urn:mindjet:TextRightImageLeft" Dirty="0000000000000000" Width="60." Padding="1." IsUsingFixedSize="false" IsTidy="false"/>',
+  DEFAULT_SUBTOPICS_SHAPE,
+  '<ap:DefaultSubTopicsVisibility Dirty="0000000000000000" Hidden="false"/>',
+  "</ap:RootSubTopicDefaultsGroup>",
+  "<ap:CalloutTopicDefaultsGroup>",
+  '<ap:DefaultColor Dirty="0000000000000000" FillColor="fffbd1bc" LineColor="ffcf4d0c"/>',
+  '<ap:DefaultText TextAlignment="urn:mindjet:Left" TextCapitalization="urn:mindjet:None" Dirty="0000000000000000" ReadOnly="false"><ap:Font Size="10." Color="ff000000" Name="Segoe UI" Bold="false" Italic="false" Underline="false" Strikethrough="false"/></ap:DefaultText>',
+  '<ap:DefaultCalloutFloatingTopicShape CalloutFloatingTopicShape="urn:mindjet:Capsule" Dirty="0000000000000000" LeftMargin="0.5" RightMargin="0.5" TopMargin="2." BottomMargin="2." VerticalLeftMargin="0.5" VerticalRightMargin="0.5" VerticalTopMargin="2." VerticalBottomMargin="2." VerticalCalloutFloatingTopicShape="urn:mindjet:Capsule"/>',
+  '<ap:DefaultTopicLayout TopicLayoutHorizontalAlignment="urn:mindjet:Center" TopicLayoutVerticalAlignment="urn:mindjet:Center" TopicTextAndImagePosition="urn:mindjet:TextRightImageLeft" Dirty="0000000000000000" Width="61." Padding="2." IsUsingFixedSize="false" IsTidy="false"/>',
+  DEFAULT_SUBTOPICS_SHAPE,
+  '<ap:DefaultSubTopicsVisibility Dirty="0000000000000000" Hidden="false"/>',
+  "</ap:CalloutTopicDefaultsGroup>",
+  "<ap:LabelTopicDefaultsGroup>",
+  '<ap:DefaultColor Dirty="0000000000000000" FillColor="ffecf4fa" LineColor="ff3283c0"/>',
+  '<ap:DefaultText TextAlignment="urn:mindjet:Left" TextCapitalization="urn:mindjet:None" Dirty="0000000000000000" ReadOnly="false"><ap:Font Size="12." Color="ff000000" Name="Segoe UI" Bold="false" Italic="false" Underline="false" Strikethrough="false"/></ap:DefaultText>',
+  '<ap:DefaultLabelFloatingTopicShape LabelFloatingTopicShape="urn:mindjet:Capsule" Dirty="0000000000000000" LeftMargin="0.5" RightMargin="0.5" TopMargin="2." BottomMargin="2." VerticalLeftMargin="0.5" VerticalRightMargin="0.5" VerticalTopMargin="2." VerticalBottomMargin="2." VerticalLabelFloatingTopicShape="urn:mindjet:Capsule"/>',
+  '<ap:DefaultTopicLayout TopicLayoutHorizontalAlignment="urn:mindjet:Center" TopicLayoutVerticalAlignment="urn:mindjet:Center" TopicTextAndImagePosition="urn:mindjet:TextRightImageLeft" Dirty="0000000000000000" Width="90." Padding="2." IsUsingFixedSize="false" IsTidy="false"/>',
+  DEFAULT_SUBTOPICS_SHAPE,
+  '<ap:DefaultSubTopicsVisibility Dirty="0000000000000000" Hidden="false"/>',
+  "</ap:LabelTopicDefaultsGroup>",
+  "<ap:RelationshipDefaultsGroup>",
+  '<ap:DefaultColor Dirty="0000000000000000" FillColor="00000000" LineColor="ffcf4d0c"/>',
+  '<ap:DefaultLineStyle LineDashStyle="urn:mindjet:Solid" Dirty="0000000000000000" LineWidth="1.5"/>',
+  '<ap:DefaultConnectionStyle ConnectionShape="urn:mindjet:NoArrow" Index="0" Dirty="0000000000000000"/>',
+  '<ap:DefaultConnectionStyle ConnectionShape="urn:mindjet:Arrow" Index="1" Dirty="0000000000000000"/>',
+  '<ap:DefaultRelationshipLineShape LineShape="urn:mindjet:Bezier" Dirty="0000000000000000"/>',
+  "</ap:RelationshipDefaultsGroup>",
+  "<ap:BoundaryDefaultsGroup>",
+  '<ap:DefaultLineStyle LineDashStyle="urn:mindjet:Solid" Dirty="0000000000000000" LineWidth="1.5"/>',
+  '<ap:DefaultBoundaryShape BoundaryShape="urn:mindjet:CurvedLine" Dirty="0000000000000000" Margin="0."/>',
+  '<ap:DefaultColor Dirty="0000000000000000" FillColor="fffbd1bc" LineColor="ffcf4d0c"/>',
+  "</ap:BoundaryDefaultsGroup>",
+  '<ap:Structure StructureGrowthDirection="urn:mindjet:Automatic" Dirty="0000000000000000" UseAutoLayout="true" MinimumMainTopicsHeight="12." FadeNotSelectedObjects="true" UseCurveAntialiasing="true" UseTextAntialiasing="true" MainTopicLineWidth="0.529" VerticalMainTopicLineWidth="0.529" SiblingSpacing="0." ParentChildSpacing="0." UseOrganicLines="false" HideCollapseSign="false" UseLineWidthForAllTopics="true"/>',
+  '<ap:BackgroundFill Dirty="0000000000000000" FillColor="ffffffff"/>',
+  "</ap:StyleGroup>",
 ].join("");
+
+const DOC_GROUP =
+  '<ap:DocumentGroup><ap:Version Dirty="0000000000000000" Major="1"/><ap:LayoutOptions FloatingTopicLayout="urn:mindjet:NewLayout" Dirty="0000000000000000"/></ap:DocumentGroup>';
 
 // Sanitise + escape a user string for an XML attribute. Two things `escapeXmlAttr` alone doesn't do:
 // (1) normalise CRLF/CR to LF — a bare CR is folded to LF by XML end-of-line normalisation, so an
@@ -162,11 +229,10 @@ function parseDataUrl(url: string): { mime: string; bytes: Uint8Array } | null {
   }
 }
 
-/** MindManager's ImageType for a data-URL mime — png/jpeg round-trip through the importer; others are
- *  skipped (the importer only renders these), keeping the export lossless-or-absent. */
+/** MindManager's XSD ImageType for a data-URL mime — only PngImage is both browser-renderable and
+ *  in MindManager's `pri:ImageType` enum (`JpegImage` is not a valid enum member in XSD). */
 function imageTypeFor(mime: string): string | null {
   if (mime === "image/png") return "PngImage";
-  if (mime === "image/jpeg" || mime === "image/jpg") return "JpegImage";
   return null;
 }
 
@@ -228,10 +294,42 @@ function topicXml(
   boundaryHeads: Set<NodeId>,
   central: boolean,
   imageInfo: Map<string, ImageEntry>,
+  floatingXml = "",
 ): string {
+  // Emit child elements strictly in MindManagerApplication.xsd `<ap:Topic>` xsd:sequence order:
+  // SubTopics → FloatingTopics → OneBoundary → OneImage → TopicViewGroup → Text → NotesGroup →
+  // Offset → IconsGroup → SubTopicsShape → Hyperlink → Task → TextLabels.
   const parts = [`<ap:Topic ${META} OId="${oid(node.id)}">`];
+  if (node.children.length > 0) {
+    const kids = node.children
+      .map((c) => topicXml(c, depth + 1, oid, boundaryHeads, central, imageInfo))
+      .join("");
+    parts.push(`<ap:SubTopics>${kids}</ap:SubTopics>`);
+  }
+  if (floatingXml) {
+    parts.push(floatingXml);
+  }
+  // A child element is required: an empty self-closing <ap:OneBoundary/> parses to "" (falsy), which
+  // the importer's `if (topic.OneBoundary)` would skip — the real file nests an <ap:Boundary>.
+  if (boundaryHeads.has(node.id)) {
+    parts.push(
+      `<ap:OneBoundary><ap:Boundary ${META} OId="${oidFor(` boundary:${node.id}`)}"/></ap:OneBoundary>`,
+    );
+  }
+  // Embedded image → OneImage referencing the bin entry (bytes added to the zip by the caller). The
+  // ImageSize (mm) lets MindManager + our importer restore the display size.
+  const img = imageInfo.get(node.id);
+  if (img) {
+    const size =
+      img.widthMm > 0 && img.heightMm > 0
+        ? `<ap:ImageSize Width="${img.widthMm.toFixed(2)}" Height="${img.heightMm.toFixed(2)}"/>`
+        : "";
+    parts.push(
+      `<ap:OneImage><ap:Image ${META} OId="${oidFor(` image:${node.id}`)}"><ap:ImageData ImageType="urn:mindjet:${img.imageType}"><cor:Uri>mmarch://${img.binName}</cor:Uri></ap:ImageData>${size}</ap:Image></ap:OneImage>`,
+    );
+  }
   parts.push(
-    `<ap:TopicViewGroup><ap:Collapsed Collapsed="${node.collapsed ? "true" : "false"}"/></ap:TopicViewGroup>`,
+    `<ap:TopicViewGroup ViewIndex="0"><ap:Collapsed Collapsed="${node.collapsed ? "true" : "false"}"/></ap:TopicViewGroup>`,
   );
   parts.push(`<ap:Text PlainText="${esc(node.topic ?? "")}" ReadOnly="false"><ap:Font/></ap:Text>`);
   if (node.note) {
@@ -239,20 +337,33 @@ function topicXml(
       `<ap:NotesGroup><ap:NotesXhtmlData PreviewPlainText="${esc(node.note)}"/></ap:NotesGroup>`,
     );
   }
-  if (node.hyperlink && !isDangerousUrl(node.hyperlink)) {
-    parts.push(`<ap:Hyperlink Url="${esc(node.hyperlink)}"/>`);
+  // Two-sided side marker — central main branches only (depth 1). MindManager records the half as the
+  // sign of the horizontal offset; the magnitude is just a nudge. `side` is meaningless on a floating
+  // subtree (no central axis), so it's gated to the central tree.
+  if (central && depth === 1 && (node.side === "left" || node.side === "right")) {
+    parts.push(`<ap:Offset CX="${node.side === "left" ? "-2." : "2."}" CY="0."/>`);
   }
   const iconTypes = (node.icons ?? [])
     .map(emojiToMindManagerIcon)
     .filter((t): t is string => t !== null);
   if (iconTypes.length > 0) {
-    const icons = iconTypes.map((t) => `<ap:Icon IconType="urn:mindjet:${t}"/>`).join("");
+    const icons = iconTypes
+      .map((t) => `<ap:Icon xsi:type="ap:StockIcon" IconType="urn:mindjet:${t}"/>`)
+      .join("");
     parts.push(`<ap:IconsGroup><ap:Icons>${icons}</ap:Icons></ap:IconsGroup>`);
   }
-  // Tags → TextLabels (round-trips through the importer's extractTags).
-  if (node.tags?.length) {
-    const labels = node.tags.map((t) => `<ap:TextLabel TextLabelName="${esc(t)}"/>`).join("");
-    parts.push(`<ap:TextLabels>${labels}</ap:TextLabels>`);
+  // The central root carries the two-sided growth direction when any main branch has a side, so
+  // MindManager honours the left/right split instead of auto-balancing. (The importer only needs
+  // Offset@CX.) Not emitted for floating roots, which have no two-sided axis.
+  if (
+    central &&
+    depth === 0 &&
+    node.children.some((c) => c.side === "left" || c.side === "right")
+  ) {
+    parts.push('<ap:SubTopicsShape SubTopicsGrowthDirection="urn:mindjet:LeftAndRight"/>');
+  }
+  if (node.hyperlink && !isDangerousUrl(node.hyperlink)) {
+    parts.push(`<ap:Hyperlink Url="${esc(node.hyperlink)}"/>`);
   }
   // Task info → the Task attrs the importer reads: priority (Prio1..9), % complete, start / deadline
   // (ISO local dateTime), resources (comma-joined). Only present fields are written.
@@ -267,52 +378,22 @@ function topicXml(
     if (t.resources?.length) attrs.push(`Resources="${esc(t.resources.join(","))}"`);
     if (attrs.length) parts.push(`<ap:Task ${attrs.join(" ")}/>`);
   }
-  // Embedded image → OneImage referencing the bin entry (bytes added to the zip by the caller). The
-  // ImageSize (mm) lets MindManager + our importer restore the display size.
-  const img = imageInfo.get(node.id);
-  if (img) {
-    const size =
-      img.widthMm > 0 && img.heightMm > 0
-        ? `<ap:ImageSize Width="${img.widthMm.toFixed(2)}" Height="${img.heightMm.toFixed(2)}"/>`
-        : "";
-    parts.push(
-      `<ap:OneImage><ap:Image><ap:ImageData ImageType="urn:mindjet:${img.imageType}"><cor:Uri>mmarch://${img.binName}</cor:Uri></ap:ImageData>${size}</ap:Image></ap:OneImage>`,
-    );
-  }
-  // Two-sided side marker — central main branches only (depth 1). MindManager records the half as the
-  // sign of the horizontal offset; the magnitude is just a nudge. `side` is meaningless on a floating
-  // subtree (no central axis), so it's gated to the central tree.
-  if (central && depth === 1 && (node.side === "left" || node.side === "right")) {
-    parts.push(`<ap:Offset CX="${node.side === "left" ? "-2." : "2."}" CY="0."/>`);
-  }
-  // A child element is required: an empty self-closing <ap:OneBoundary/> parses to "" (falsy), which
-  // the importer's `if (topic.OneBoundary)` would skip — the real file nests an <ap:Boundary>.
-  if (boundaryHeads.has(node.id)) parts.push("<ap:OneBoundary><ap:Boundary/></ap:OneBoundary>");
-  if (node.children.length > 0) {
-    const kids = node.children
-      .map((c) => topicXml(c, depth + 1, oid, boundaryHeads, central, imageInfo))
-      .join("");
-    parts.push(`<ap:SubTopics>${kids}</ap:SubTopics>`);
-  }
-  // The central root carries the two-sided growth direction when any main branch has a side, so
-  // MindManager honours the left/right split instead of auto-balancing. (The importer only needs
-  // Offset@CX.) Not emitted for floating roots, which have no two-sided axis.
-  if (
-    central &&
-    depth === 0 &&
-    node.children.some((c) => c.side === "left" || c.side === "right")
-  ) {
-    parts.push('<ap:SubTopicsShape SubTopicsGrowthDirection="urn:mindjet:LeftAndRight"/>');
+  // Tags → TextLabels (round-trips through the importer's extractTags).
+  if (node.tags?.length) {
+    const labels = node.tags.map((t) => `<ap:TextLabel TextLabelName="${esc(t)}"/>`).join("");
+    parts.push(`<ap:TextLabels>${labels}</ap:TextLabels>`);
   }
   parts.push("</ap:Topic>");
   return parts.join("");
 }
 
-function relationshipXml(link: CrossLink, oid: (id: string) => string): string {
-  const label = link.label ? `<ap:Text PlainText="${esc(link.label)}"/>` : "";
-  const conn = (id: string) =>
-    `<ap:ConnectionGroup><ap:Connection><ap:ObjectReference OIdRef="${oid(id)}"/></ap:Connection></ap:ConnectionGroup>`;
-  return `<ap:Relationship>${label}${conn(link.from)}${conn(link.to)}</ap:Relationship>`;
+function relationshipXml(link: CrossLink, index: number, oid: (id: string) => string): string {
+  const conn = (id: string, connIdx: number) =>
+    `<ap:ConnectionGroup Index="${connIdx}"><ap:Connection><ap:ObjectReference OIdRef="${oid(id)}"/></ap:Connection></ap:ConnectionGroup>`;
+  const label = link.label
+    ? `<ap:FloatingTopics><ap:Topic ${META} OId="${oidFor(` rel-label:${index}:${link.id}`)}"><ap:Text PlainText="${esc(link.label)}" ReadOnly="false"><ap:Font/></ap:Text></ap:Topic></ap:FloatingTopics>`
+    : "";
+  return `<ap:Relationship ${META} OId="${oidFor(` rel:${index}:${link.id}`)}">${conn(link.from, 0)}${conn(link.to, 1)}${label}</ap:Relationship>`;
 }
 
 /** Canonical model -> a MindManager `.mmap` ZIP (`Document.xml`). Pure + deterministic. */
@@ -362,7 +443,13 @@ export function toMmap(doc: MindMapDoc): Uint8Array {
   };
   for (const r of allRoots) collectImages(r);
 
-  const rootXml = topicXml(doc.root, 0, oid, boundaryHeads, true, imageInfo);
+  const floats = doc.floatingTopics ?? [];
+  const floatXml =
+    floats.length > 0
+      ? `<ap:FloatingTopics>${floats.map((f) => topicXml(f, 0, oid, boundaryHeads, false, imageInfo)).join("")}</ap:FloatingTopics>`
+      : "";
+
+  const rootXml = topicXml(doc.root, 0, oid, boundaryHeads, true, imageInfo, floatXml);
 
   // Relationships — only links whose endpoints both exist (mirror the importer's >=2-ref rule).
   const ids = new Set<string>();
@@ -370,13 +457,7 @@ export function toMmap(doc: MindMapDoc): Uint8Array {
   const links = (doc.links ?? []).filter((l) => ids.has(l.from) && ids.has(l.to));
   const relXml =
     links.length > 0
-      ? `<ap:Relationships>${links.map((l) => relationshipXml(l, oid)).join("")}</ap:Relationships>`
-      : "";
-
-  const floats = doc.floatingTopics ?? [];
-  const floatXml =
-    floats.length > 0
-      ? `<ap:FloatingTopics>${floats.map((f) => topicXml(f, 0, oid, boundaryHeads, false, imageInfo)).join("")}</ap:FloatingTopics>`
+      ? `<ap:Relationships>${links.map((l, i) => relationshipXml(l, i, oid)).join("")}</ap:Relationships>`
       : "";
 
   // The map element's own OId is seeded from a space-prefixed sentinel (no node id realistically
@@ -384,7 +465,9 @@ export function toMmap(doc: MindMapDoc): Uint8Array {
   // keeping every OId in the exported file unique.
   const mapOid = oidFor(" mindmap-studio:map");
   const mapOpen = `<ap:Map ${META} OId="${mapOid}" ${MAP_NS}>`;
-  const xml = `${XML_DECL}${XML_CLIENT}${mapOpen}<ap:OneTopic>${rootXml}</ap:OneTopic>${STYLE_GROUP}${relXml}${floatXml}</ap:Map>`;
+  // `<ap:Map>` xsd:sequence order: Custom → OneTopic → Relationships → StyleGroup → MapViewGroup → DocumentGroup.
+  const mapView = `<ap:MapViewGroup ViewContext="urn:mindjet:Map" ViewIndex="0" RowIndex="0" ColumnIndex="0"><ap:ZoomFactor ZoomFactor="1." Dirty="0000000000000000"/><ap:Selection Dirty="0000000000000001"><ap:ObjectReference OIdRef="${oid(doc.root.id)}"/></ap:Selection></ap:MapViewGroup>`;
+  const xml = `${XML_DECL}${XML_CLIENT}${mapOpen}${UPDATE_COMPAT}<ap:OneTopic>${rootXml}</ap:OneTopic>${relXml}${STYLE_GROUP}${mapView}${DOC_GROUP}</ap:Map>`;
 
   return zipSync({ "Document.xml": [strToU8(xml), { mtime: FIXED_MTIME }], ...bins }, { level: 6 });
 }
