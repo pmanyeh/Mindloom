@@ -63,20 +63,27 @@ export function buildFlowState(args: BuildFlowStateArgs): {
       : est(id);
   };
   const pos = computeLayout(proj.nodes, proj.edges, sizeOf, kind);
-  const nodes: TopicNode[] = proj.nodes.map((n) => ({
-    ...n,
-    position: pos.get(n.id) ?? { x: 0, y: 0 },
-    selected: selectedIds.has(n.id),
-    ...(hideUnmatched && litIds && !litIds.has(n.id) ? { hidden: true } : {}),
-    data:
-      litIds || highlightIds
-        ? {
-            ...n.data,
-            ...(litIds ? { dimmed: !litIds.has(n.id) } : null),
-            ...(highlightIds ? { matched: highlightIds.has(n.id) } : null),
-          }
-        : n.data,
-  }));
+  const nodes: TopicNode[] = proj.nodes.map((n) => {
+    const m = measuredById.get(n.id);
+    const hasMeasured = Boolean(m?.measured?.width && m?.measured?.height);
+    return {
+      ...n,
+      position: pos.get(n.id) ?? { x: 0, y: 0 },
+      ...(hasMeasured
+        ? { initialWidth: m?.measured?.width, initialHeight: m?.measured?.height }
+        : {}),
+      selected: selectedIds.has(n.id),
+      ...(hideUnmatched && litIds && !litIds.has(n.id) ? { hidden: true } : {}),
+      data:
+        litIds || highlightIds
+          ? {
+              ...n.data,
+              ...(litIds ? { dimmed: !litIds.has(n.id) } : null),
+              ...(highlightIds ? { matched: highlightIds.has(n.id) } : null),
+            }
+          : n.data,
+    };
+  });
 
   // Brace map hides the tapered branch ribbons (the "{" forks replace them); cross-links stay.
   const brace = kind === "brace";

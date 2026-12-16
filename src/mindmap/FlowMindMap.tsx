@@ -549,6 +549,9 @@ function FlowInner({
   // Layout-transition tween bookkeeping (#16): the in-flight rAF id + the loop's start timestamp.
   const layoutRaf = useRef<number | null>(null);
   const layoutStart = useRef<number | null>(null);
+  // Last-measured DOM sizes keyed by node id: survives collapse → expand so re-expanded branches
+  // lay out and render edges at their exact measured dimensions on Frame 0 (zero jump/flicker).
+  const measuredCacheRef = useRef<Map<string, { width: number; height: number }>>(new Map());
   // Cancel a running tween if the canvas unmounts mid-animation.
   useEffect(
     () => () => {
@@ -579,6 +582,26 @@ function FlowInner({
       // Free-canvas mode overrides the picked layout: nodes sit at their own `pos`. The kind also
       // drives project()'s org-chart elbow stamping, so compute it before projecting.
       const kind = newDoc.meta?.freeform ? "freeform" : directionRef.current;
+      // Snapshot live nodes and refresh the measured-size cache before projecting so collapsed
+      // subtrees remember their true DOM dimensions when expanded again.
+      const liveNodes = getNodes();
+      const cache = measuredCacheRef.current;
+      const liveIds = new Set<string>();
+      for (const n of liveNodes) {
+        liveIds.add(n.id);
+        if (n.measured?.width && n.measured?.height) {
+          cache.set(n.id, { width: n.measured.width, height: n.measured.height });
+        }
+      }
+      const measured =
+        cache.size > liveIds.size
+          ? [
+              ...liveNodes,
+              ...[...cache.entries()]
+                .filter(([id]) => !liveIds.has(id))
+                .map(([id, size]) => ({ id, measured: size })),
+            ]
+          : liveNodes;
       // The whole model→canvas transform (project → layout → attachSide/attachBow → selection/dimming
       // flags) is the pure, unit-tested buildFlowState(); sync() only owns the React side effects.
       const { nodes, edges } = buildFlowState({
@@ -586,18 +609,19 @@ function FlowInner({
         palette: paletteRef.current,
         numbered: numberedRef.current,
         kind,
-        measured: getNodes(),
+        measured,
         selectedIds: selectedIdsRef.current,
         selectedEdgeId: selectedEdgeIdRef.current,
         litIds: litIdsRef.current,
         hideUnmatched: hideUnmatchedRef.current,
         highlightIds: highlightIdsRef.current,
       });
-      // Edges follow the live node positions, so set them once up front; the nodes either snap or tween.
+      // Commit edges and nodes together so nodes and branch lines never desync by a frame.
       setEdges(edges);
-      const from = animate ? new Map(getNodes().map((n) => [n.id, n.position])) : null;
+      const from = animate ? new Map(liveNodes.map((n) => [n.id, n.position])) : null;
       const moves =
         !!from &&
+        !reducedMotionRef.current &&
         !prefersReducedMotion() &&
         nodes.some((n) => {
           const f = from.get(n.id);
@@ -607,20 +631,34 @@ function FlowInner({
         setNodes(nodes);
         return;
       }
-      // Tween every node that exists in both the old + new layout from its old position to its new one;
-      // nodes that just appeared (expand) start at their target. One rAF loop, eased, ~240ms.
+      // For animated transitions, newly appearing nodes start from their nearest surviving ancestor's
+      // old position (preventing overlap with unmoved siblings) and Frame 0 commits synchronously in
+      // the same React render as setEdges(edges).
+      const parentOf = new Map<string, string>();
+      for (const e of edges) {
+        if (!e.data?.crosslink) parentOf.set(e.target, e.source);
+      }
+      const startPos = (id: string): { x: number; y: number } | undefined => {
+        let cur: string | undefined = id;
+        while (cur) {
+          const p = from?.get(cur);
+          if (p) return p;
+          cur = parentOf.get(cur);
+        }
+        return undefined;
+      };
+      const frameAt = (e: number) =>
+        nodes.map((n) => {
+          const f = startPos(n.id);
+          return f
+            ? { ...n, position: { x: lerp(f.x, n.position.x, e), y: lerp(f.y, n.position.y, e) } }
+            : n;
+        });
+      setNodes(frameAt(0));
       const tick = (now: number) => {
         if (layoutStart.current == null) layoutStart.current = now;
         const t = Math.min(1, (now - layoutStart.current) / LAYOUT_ANIM_MS);
-        const e = easeInOutCubic(t);
-        setNodes(
-          nodes.map((n) => {
-            const f = from?.get(n.id);
-            return f
-              ? { ...n, position: { x: lerp(f.x, n.position.x, e), y: lerp(f.y, n.position.y, e) } }
-              : n;
-          }),
-        );
+        setNodes(frameAt(easeInOutCubic(t)));
         if (t < 1) {
           layoutRaf.current = requestAnimationFrame(tick);
         } else {
@@ -1285,7 +1323,7 @@ function FlowInner({
         const label = id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub");
         apply(addChild(d, id, label), false);
       },
-      toggleCollapse: (id: string) => apply(toggleCollapse(docRef.current, id), false, true),
+      toggleCollapse: (id: string) => apply(toggleCollapse(docRef.current, id)),
       // On-canvas wrap-width grip (10b Layer 2): merge a maxWidth onto the node's style. Coalesced by
       // node id so an entire drag collapses into ONE undo step (like a slider spree, S4).
       setWrapWidth: (id: string, maxWidth: string) =>
@@ -1623,6 +1661,7 @@ function FlowInner({
       firstNumberRun.current = false;
       return;
     }
+    measuredCacheRef.current.clear();
     sync(docRef.current);
   }, [numbered, sync]);
 
@@ -2219,7 +2258,7 @@ function FlowInner({
         if (res.count > 0) apply({ doc: res.doc });
         return res.count;
       },
-      setAllExpanded: (expanded) => apply(setAllExpanded(docRef.current, expanded), false, true),
+      setAllExpanded: (expanded) => apply(setAllExpanded(docRef.current, expanded)),
       setExpandedToLevel: (level) => apply(setExpandedToLevel(docRef.current, level)),
       setNodeSide: (id, side) => apply(setNodeSide(docRef.current, id, side)),
       balanceMap: () => apply(balanceMap(docRef.current)),

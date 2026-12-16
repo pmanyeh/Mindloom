@@ -160,5 +160,11 @@ describe("buildFlowState", () => {
     const pa = withMeasured.nodes.find((n) => n.id === "a1")?.position;
     const pb = without.nodes.find((n) => n.id === "a1")?.position;
     expect(pa).not.toEqual(pb);
+    // Measured sizes also seed initialWidth/initialHeight so re-expanded nodes render visible with
+    // exact branch endpoints on Frame 0 before ResizeObserver fires.
+    const measuredA = withMeasured.nodes.find((n) => n.id === "a");
+    expect(measuredA?.initialWidth).toBe(600);
+    expect(measuredA?.initialHeight).toBe(200);
+    expect(without.nodes.find((n) => n.id === "a")?.initialWidth).toBeUndefined();
   });
 });

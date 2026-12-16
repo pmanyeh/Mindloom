@@ -40,8 +40,8 @@ export function floatingPoints(s: Box, t: Box): FloatingPoints {
 }
 
 export function nodeBox(node: InternalNode): Box {
-  const w = node.measured?.width ?? 0;
-  const h = node.measured?.height ?? 0;
+  const w = node.measured?.width ?? node.initialWidth ?? 0;
+  const h = node.measured?.height ?? node.initialHeight ?? 0;
   const x = node.internals.positionAbsolute.x;
   const y = node.internals.positionAbsolute.y;
   return { cx: x + w / 2, cy: y + h / 2, w, h };

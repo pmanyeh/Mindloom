@@ -8,6 +8,7 @@ import {
   curveFromHandle,
   floatingPoints,
   nodeAtPoint,
+  nodeBox,
 } from "../src/mindmap/flow/floating";
 
 describe("floatingPoints (border-to-border geometry)", () => {
@@ -197,5 +198,19 @@ describe("nodeAtPoint (drag-a-file-onto-a-topic hit-test, #4)", () => {
   it("treats a missing measured size as a zero-area box (no hit)", () => {
     expect(nodeAtPoint([{ id: "x", position: { x: 0, y: 0 } }], 0, 0)).toBe("x"); // edge inclusive
     expect(nodeAtPoint([{ id: "x", position: { x: 0, y: 0 } }], 1, 1)).toBeNull();
+  });
+});
+
+describe("nodeBox", () => {
+  it("falls back to initialWidth/initialHeight before ResizeObserver populates measured", () => {
+    const box = nodeBox({
+      id: "n1",
+      position: { x: 10, y: 20 },
+      initialWidth: 100,
+      initialHeight: 40,
+      data: {},
+      internals: { positionAbsolute: { x: 10, y: 20 }, z: 0, userNode: {} },
+    } as Parameters<typeof nodeBox>[0]);
+    expect(box).toEqual({ cx: 60, cy: 40, w: 100, h: 40 });
   });
 });
