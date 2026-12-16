@@ -3,17 +3,21 @@ import { t } from "../i18n";
 import { fileToMapImage } from "../io/image";
 import { parsePaste } from "../io/pasteTable";
 import type { MindMapHandle } from "../mindmap";
+import {
+  getBranches,
+  markBranchClipboardStale,
+  shouldPasteBranches,
+} from "../store/branchClipboard";
 import { isEditableElement } from "../ui";
 
 // Smart Ctrl/⌘+V on the canvas (not while focused in a text field / note editor, where ordinary paste
 // wins). Routes by what's on the clipboard:
 //   • an image → the selected topic's picture (the node-image pipeline);
-//   • otherwise text → parsed into topics and grafted UNDER the selection with no dialog (a single
-//     http(s) URL becomes one linked topic; an outline / bullet list / table becomes a subtree —
-//     parsePaste already handles both). The Paste-text dialog stays for the no-selection / "as new
-//     map" path; this is the fast in-place path Ctrl+V users expect.
-// Copied branches still paste via Ctrl/⌘+Shift+V (the internal branch clipboard, keyIntent) — that's
-// our own localStorage store, not the OS clipboard a paste event carries, so it stays on its own key.
+//   • copied/cut Mindloom branches (from Ctrl/⌘+C / Ctrl/⌘+X / context menu) → grafted losslessly
+//     under the selection with all children, styles, notes, markers, and tasks intact;
+//   • otherwise external plain text → parsed into topics and grafted UNDER the selection (a single
+//     http(s) URL becomes one linked topic; an outline / bullet list / table becomes a subtree).
+// Ctrl/⌘+Shift+V also remains available to force-paste the internal branch clipboard.
 
 export function useClipboardImagePaste(
   enabled: boolean,
@@ -42,8 +46,24 @@ export function useClipboardImagePaste(
         })();
         return;
       }
-      // Otherwise, plain text → topics under the selection (URL → linked topic; outline → subtree).
       const text = data.getData("text/plain");
+      // Internal Mindloom branch clipboard (Ctrl/⌘+C / Ctrl/⌘+X) takes priority when fresh or when
+      // the OS clipboard still holds the same outline text Mindloom wrote on copy/cut.
+      if (shouldPasteBranches(text)) {
+        const clips = getBranches();
+        if (clips.length > 0) {
+          e.preventDefault();
+          const ok = mapRef.current?.addSubtreeToSelected(clips);
+          if (!ok) {
+            showHint(t("app.selectATopicFirstTo"));
+            return;
+          }
+          const n = clips.reduce((s, node) => s + 1 + countKids(node.children), 0);
+          showHint(t("hint.pastedTopics", { n }));
+          return;
+        }
+      }
+      // Otherwise, external plain text → topics under the selection (URL → linked topic; outline → subtree).
       if (!text.trim()) return;
       const forest = parsePaste(text);
       if (forest.length === 0) return;
@@ -57,7 +77,11 @@ export function useClipboardImagePaste(
       showHint(t("hint.pastedTopics", { n }));
     };
     window.addEventListener("paste", onPaste);
-    return () => window.removeEventListener("paste", onPaste);
+    window.addEventListener("blur", markBranchClipboardStale);
+    return () => {
+      window.removeEventListener("paste", onPaste);
+      window.removeEventListener("blur", markBranchClipboardStale);
+    };
   }, [enabled, mapRef, showHint]);
 }
 

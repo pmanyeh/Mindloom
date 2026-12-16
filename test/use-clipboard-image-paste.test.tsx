@@ -7,6 +7,7 @@ vi.mock("../src/io/image", () => image);
 
 import { useClipboardImagePaste } from "../src/hooks/useClipboardImagePaste";
 import type { MindMapHandle } from "../src/mindmap";
+import { clearBranch, setBranch } from "../src/store/branchClipboard";
 
 // Clipboard image paste onto the selected topic — guarded by focus + the enabled flag, routed through
 // the (mocked) node-image pipeline.
@@ -40,6 +41,7 @@ function setup(enabled: boolean, handle: Partial<MindMapHandle> = {}) {
 }
 
 beforeEach(() => {
+  clearBranch();
   image.fileToMapImage.mockReset().mockResolvedValue({ url: "data:image/png;base64,AA==" });
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   document.body.innerHTML = "";
@@ -116,6 +118,40 @@ describe("useClipboardImagePaste", () => {
     expect(showHint).toHaveBeenCalledWith(
       "Select a topic first to paste text under it (or use Paste text → map).",
     );
+  });
+
+  it("pastes copied/cut Mindloom branches losslessly on plain Ctrl/⌘+V (preserving children & metadata)", async () => {
+    setBranch({
+      id: "b1",
+      topic: "Copied",
+      note: "keep this note",
+      children: [{ id: "b2", topic: "Child", children: [] }],
+    });
+    const addSubtreeToSelected = vi.fn((_nodes: unknown) => true);
+    const { showHint } = setup(true, { addSubtreeToSelected });
+    pasteText("");
+    await flush();
+    expect(addSubtreeToSelected).toHaveBeenCalledOnce();
+    const pasted = addSubtreeToSelected.mock.calls[0][0] as unknown as {
+      topic: string;
+      note?: string;
+      children: { topic: string }[];
+    }[];
+    expect(pasted[0].topic).toBe("Copied");
+    expect(pasted[0].note).toBe("keep this note");
+    expect(pasted[0].children[0]?.topic).toBe("Child");
+    expect(showHint).toHaveBeenCalledWith("Pasted 2 topics under the selection.");
+  });
+
+  it("yields to external plain text after window blur when OS clipboard holds newer text", async () => {
+    setBranch({ id: "b1", topic: "Old internal", children: [] });
+    const addSubtreeToSelected = vi.fn((_nodes: unknown) => true);
+    setup(true, { addSubtreeToSelected });
+    window.dispatchEvent(new Event("blur"));
+    pasteText("Fresh external text");
+    await flush();
+    const pasted = addSubtreeToSelected.mock.calls[0][0] as unknown as { topic: string }[];
+    expect(pasted[0].topic).toBe("Fresh external text");
   });
 
   it("ignores empty/whitespace text (nothing pasted)", async () => {

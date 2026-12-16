@@ -1883,6 +1883,28 @@ function FlowInner({
           if (next) focusNodeById(next);
           break;
         }
+        case "cutBranch": {
+          // Multi-select cuts every maximal selected branch (never the central root); a single
+          // selection cuts just the anchor — copying to the branch clipboard + deleting in one undo step.
+          const sel = selectedIdsRef.current;
+          const rawIds = sel.size > 1 ? maximalBranchIds(docRef.current, [...sel]) : [intent.id];
+          const ids = rawIds.filter((id) => id !== docRef.current.root.id);
+          if (ids.length === 0) {
+            onHintRef.current?.(t("canvas.hint.cannotCutRoot"));
+            break;
+          }
+          const nodes = ids
+            .map((id) => findAnyNode(docRef.current, id))
+            .filter((n): n is MapNode => Boolean(n))
+            .map((n) => structuredClone(n));
+          if (nodes.length === 0) break;
+          setBranches(nodes);
+          const r =
+            ids.length > 1 ? deleteNodes(docRef.current, ids) : deleteNode(docRef.current, ids[0]);
+          if (r.doc !== docRef.current) apply(r);
+          onHintRef.current?.(t("canvas.hint.branchCut", { n: nodes.length }));
+          break;
+        }
         case "copyBranch": {
           // Multi-select copies every selected branch (minus any nested inside another); a single
           // selection copies just the anchor. Both land in the cross-map clipboard for paste.
@@ -2924,12 +2946,45 @@ function FlowInner({
                 // right-click collapsed the selection). Reuses the existing bulk ops.
                 const selSet = selectedIdsRef.current;
                 if (selSet.size > 1 && selSet.has(id)) {
+                  const selIds = [...selSet];
                   return (
                     <BulkNodeMenu
-                      ids={[...selSet]}
+                      ids={selIds}
                       getDoc={() => docRef.current}
                       apply={apply}
                       onDelete={() => deleteSelectionWithUndo()}
+                      onCopy={() => {
+                        const copyIds = maximalBranchIds(docRef.current, selIds);
+                        const copied = copyIds
+                          .map((cid) => findAnyNode(docRef.current, cid))
+                          .filter((n): n is MapNode => Boolean(n))
+                          .map((n) => structuredClone(n));
+                        if (copied.length > 0) {
+                          setBranches(copied);
+                          onHintRef.current?.(t("canvas.hint.branchCopied", { n: copied.length }));
+                        }
+                      }}
+                      onCut={() => {
+                        const cutIds = maximalBranchIds(docRef.current, selIds).filter(
+                          (cid) => cid !== docRef.current.root.id,
+                        );
+                        if (cutIds.length === 0) {
+                          onHintRef.current?.(t("canvas.hint.cannotCutRoot"));
+                          return;
+                        }
+                        const cutNodes = cutIds
+                          .map((cid) => findAnyNode(docRef.current, cid))
+                          .filter((n): n is MapNode => Boolean(n))
+                          .map((n) => structuredClone(n));
+                        if (cutNodes.length === 0) return;
+                        setBranches(cutNodes);
+                        const r =
+                          cutIds.length > 1
+                            ? deleteNodes(docRef.current, cutIds)
+                            : deleteNode(docRef.current, cutIds[0]);
+                        if (r.doc !== docRef.current) apply(r);
+                        onHintRef.current?.(t("canvas.hint.branchCut", { n: cutNodes.length }));
+                      }}
                     />
                   );
                 }
@@ -2986,11 +3041,28 @@ function FlowInner({
                   [t("canvas.menu.addCallout"), () => apply(addCallout(docRef.current, id))],
                   [t("canvas.menu.groupInBoundary"), () => apply(groupBranch(docRef.current, id))],
                   [t("canvas.menu.summarizeBranch"), () => apply(groupSummary(docRef.current, id))],
+                  ...(id !== docRef.current.root.id
+                    ? ([
+                        [
+                          t("canvas.menu.cutBranch"),
+                          () => {
+                            const n = findAnyNode(docRef.current, id);
+                            if (!n) return;
+                            setBranches([structuredClone(n)]);
+                            apply(deleteNode(docRef.current, id));
+                            onHintRef.current?.(t("canvas.hint.branchCut", { n: 1 }));
+                          },
+                        ],
+                      ] as [string, () => void, boolean?][])
+                    : []),
                   [
                     t("canvas.menu.copyBranch"),
                     () => {
                       const n = findAnyNode(docRef.current, id);
-                      if (n) setBranches([structuredClone(n)]);
+                      if (n) {
+                        setBranches([structuredClone(n)]);
+                        onHintRef.current?.(t("canvas.hint.branchCopied", { n: 1 }));
+                      }
                     },
                   ],
                 ];

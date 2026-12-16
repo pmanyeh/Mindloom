@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { MapNode } from "../src/model/types";
-import { getBranch, getBranches, setBranch, setBranches } from "../src/store/branchClipboard";
+import {
+  branchesPlainText,
+  clearBranch,
+  getBranch,
+  getBranches,
+  markBranchClipboardStale,
+  setBranch,
+  setBranches,
+  shouldPasteBranches,
+} from "../src/store/branchClipboard";
 
 // The node test env has no localStorage; install a minimal in-memory Storage so the clipboard's real
 // read/write path (and its JSON shape-guard) is exercised, not just the unavailable-storage fallback.
@@ -68,5 +77,21 @@ describe("branchClipboard", () => {
   it("getBranches is empty (not throwing) on malformed content", () => {
     localStorage.setItem("mindmap-branch-clipboard", "{ not json");
     expect(getBranches()).toEqual([]);
+  });
+
+  it("prefers internal branches on Ctrl+V while fresh or matching OS text, and yields to newer external text after blur", () => {
+    clearBranch();
+    expect(shouldPasteBranches("external")).toBe(false);
+    setBranch(node);
+    expect(branchesPlainText([node])).toBe("A\n\tB");
+    // Fresh in-app copy wins even if OS clipboard carries older text.
+    expect(shouldPasteBranches("older external text")).toBe(true);
+    // After window blur, matching outline text or empty OS text still pastes the lossless branch…
+    markBranchClipboardStale();
+    expect(shouldPasteBranches("A\n\tB")).toBe(true);
+    expect(shouldPasteBranches("")).toBe(true);
+    // …while different external text copied in another app wins instead.
+    expect(shouldPasteBranches("copied from Slack")).toBe(false);
+    clearBranch();
   });
 });

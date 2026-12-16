@@ -40,7 +40,15 @@ describe("keyIntent", () => {
     });
   });
 
-  it("maps the branch-clipboard combos (copy / duplicate / paste) only with a selection", () => {
+  it("maps the branch-clipboard combos (cut / copy / duplicate / paste) only with a selection", () => {
+    expect(keyIntent(ev({ key: "x", ctrlKey: true }), st())).toEqual({
+      kind: "cutBranch",
+      id: "n1",
+    });
+    expect(keyIntent(ev({ key: "X", metaKey: true }), st())).toEqual({
+      kind: "cutBranch",
+      id: "n1",
+    });
     expect(keyIntent(ev({ key: "c", ctrlKey: true }), st())).toEqual({
       kind: "copyBranch",
       id: "n1",
@@ -57,9 +65,10 @@ describe("keyIntent", () => {
       kind: "pasteBranch",
       id: "n1",
     });
-    // Plain Ctrl/⌘+V is left for the window-level image-paste hook (not handled here).
+    // Plain Ctrl/⌘+V is left for the window-level paste hook (handles branches, images, and text).
     expect(keyIntent(ev({ key: "v", ctrlKey: true }), st())).toBeNull();
     // None fire without a selection.
+    expect(keyIntent(ev({ key: "x", ctrlKey: true }), st({ selectedId: null }))).toBeNull();
     expect(keyIntent(ev({ key: "c", ctrlKey: true }), st({ selectedId: null }))).toBeNull();
     expect(keyIntent(ev({ key: "d", ctrlKey: true }), st({ selectedId: null }))).toBeNull();
   });

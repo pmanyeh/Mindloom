@@ -1042,6 +1042,11 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
                 onCompositionStart={() => {
                   if (!isEditing) editing?.beginLiveEdit(id);
                 }}
+                // In standby IME mode, block native contentEditable text insertion on Ctrl/⌘+V
+                // while letting the event bubble to the window paste handler (which pastes branches/images/text).
+                onPaste={(e) => {
+                  if (!isEditing) e.preventDefault();
+                }}
                 // Also re-sync on keyup/click so the link menu tracks caret moves (arrow keys, clicks),
                 // not just text changes — onInput alone misses a caret that moves without editing.
                 onInput={() => {

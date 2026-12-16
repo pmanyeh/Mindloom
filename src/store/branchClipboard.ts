@@ -7,6 +7,24 @@ import type { MapNode } from "../model/types";
 
 const KEY = "mindmap-branch-clipboard";
 
+// Tracks whether the most recent clipboard action happened inside Mindloom (so Ctrl/⌘+V pastes the
+// lossless branch subtree even if the browser blocked navigator.clipboard.writeText, while still
+// letting external text/URLs copied in another app take precedence after a window blur).
+let localCopyFresh = false;
+let lastClipboardText: string | null = null;
+
+/** Minimal tab-indented outline for the OS clipboard so copied Mindloom branches also paste cleanly
+ *  into external apps AND can be recognised when pasting back into Mindloom. */
+export function branchesPlainText(nodes: readonly MapNode[]): string {
+  const lines: string[] = [];
+  const walk = (n: MapNode, depth: number) => {
+    lines.push(`${"\t".repeat(depth)}${n.topic}`);
+    for (const c of n.children) walk(c, depth + 1);
+  };
+  for (const n of nodes) walk(n, 0);
+  return lines.join("\n");
+}
+
 // Minimal shape guard: a node has a string id + topic and a children array.
 function isNode(n: unknown): n is MapNode {
   return (
@@ -17,12 +35,23 @@ function isNode(n: unknown): n is MapNode {
   );
 }
 
-/** Store one or more copied subtrees (overwriting any previous copy). Best-effort. */
+/** Store one or more copied/cut subtrees (overwriting any previous copy). Best-effort also syncs a
+ *  plain-text outline to the OS clipboard so Ctrl/⌘+V works both inside Mindloom and in external apps. */
 export function setBranches(nodes: MapNode[]): void {
+  const text = nodes.length > 0 ? branchesPlainText(nodes) : null;
+  lastClipboardText = text;
+  localCopyFresh = nodes.length > 0;
   try {
     localStorage.setItem(KEY, JSON.stringify(nodes));
   } catch {
     // storage full or unavailable (e.g. private mode) — copy is best-effort
+  }
+  if (text && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      void navigator.clipboard.writeText(text).catch(() => {});
+    } catch {
+      // clipboard API unavailable or permission denied — localStorage copy still works
+    }
   }
 }
 
@@ -31,8 +60,26 @@ export function setBranch(node: MapNode): void {
   setBranches([node]);
 }
 
+/** Called when the window loses focus so a subsequent external copy in another app is never masked
+ *  by a stale in-app branch clipboard on return. */
+export function markBranchClipboardStale(): void {
+  localCopyFresh = false;
+}
+
+/** Whether a plain Ctrl/⌘+V paste event carrying `osText` should paste the rich internal branch
+ *  clipboard instead of parsing `osText` as external plain text. */
+export function shouldPasteBranches(osText: string): boolean {
+  if (getBranches().length === 0) return false;
+  if (localCopyFresh) return true;
+  const trimmed = osText.trim();
+  if (!trimmed) return true;
+  return lastClipboardText !== null && trimmed === lastClipboardText.trim();
+}
+
 /** Empty the branch clipboard (the Settings "clear branch clipboard" action). */
 export function clearBranch(): void {
+  localCopyFresh = false;
+  lastClipboardText = null;
   try {
     localStorage.removeItem(KEY);
   } catch {

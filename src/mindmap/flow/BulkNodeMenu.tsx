@@ -30,14 +30,24 @@ export interface BulkNodeMenuProps {
   apply: (result: OpResult) => void;
   /** Delete the whole selection (kept as a callback — it's the canvas's undo-toast path, not a pure op). */
   onDelete: () => void;
+  /** Copy the selected branches to the branch clipboard. */
+  onCopy?: () => void;
+  /** Cut the selected branches (copy + delete in one undo step). */
+  onCut?: () => void;
 }
 
-export function BulkNodeMenu({ ids, getDoc, apply, onDelete }: BulkNodeMenuProps) {
+export function BulkNodeMenu({ ids, getDoc, apply, onDelete, onCopy, onCut }: BulkNodeMenuProps) {
   const across = (op: (d: MindMapDoc, id: string) => OpResult) =>
     apply(applyAcrossIds(getDoc(), ids, op));
   return (
     <>
       <MenuLabel>{t("canvas.bulk.selectedCount", { n: ids.length })}</MenuLabel>
+      {onCut ? (
+        <MenuItem label={t("canvas.bulk.cutTopics", { n: ids.length })} onSelect={onCut} />
+      ) : null}
+      {onCopy ? (
+        <MenuItem label={t("canvas.bulk.copyTopics", { n: ids.length })} onSelect={onCopy} />
+      ) : null}
       <MenuItem
         label={t("canvas.bulk.deleteTopics", { n: ids.length })}
         danger

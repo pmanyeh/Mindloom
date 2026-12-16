@@ -84,9 +84,14 @@ export const CANVAS_EN = {
   // Plural rather than a `=== 1` ternary at the call site: English needs two forms, Slavic four, and
   // `Intl.PluralRules` picks the arm from `n` without the call site knowing the locale's boundaries.
   "canvas.hint.branchCopied": {
-    one: "Branch copied — paste with Ctrl/⌘+Shift+V.",
-    other: "{n} branches copied — paste with Ctrl/⌘+Shift+V.",
+    one: "Branch copied — paste with Ctrl/⌘+V.",
+    other: "{n} branches copied — paste with Ctrl/⌘+V.",
   },
+  "canvas.hint.branchCut": {
+    one: "Branch cut — paste with Ctrl/⌘+V.",
+    other: "{n} branches cut — paste with Ctrl/⌘+V.",
+  },
+  "canvas.hint.cannotCutRoot": "The central topic can't be cut.",
   "canvas.hint.branchPasted": {
     one: "Branch pasted under the selection.",
     other: "{n} branches pasted under the selection.",
@@ -107,6 +112,7 @@ export const CANVAS_EN = {
   "canvas.menu.addCallout": "Add callout",
   "canvas.menu.groupInBoundary": "Group in boundary",
   "canvas.menu.summarizeBranch": "Summarize branch",
+  "canvas.menu.cutBranch": "Cut branch",
   "canvas.menu.copyBranch": "Copy branch",
   "canvas.menu.exportBranch": "Export this branch…",
   "canvas.menu.pasteBranches": {
@@ -200,6 +206,8 @@ export const CANVAS_EN = {
   // Interpolated canvas labels. Plural where a count drives the wording.
   "canvas.switchToView": "Switch to {view} view",
   "canvas.bulk.deleteTopics": { one: "Delete {n} topic", other: "Delete {n} topics" },
+  "canvas.bulk.cutTopics": { one: "Cut {n} topic", other: "Cut {n} topics" },
+  "canvas.bulk.copyTopics": { one: "Copy {n} topic", other: "Copy {n} topics" },
   "canvas.bulk.toggleMarker": "Toggle marker {marker} on the selection",
   "canvas.bulk.setPriority": "Set priority {level} on the selection",
   "canvas.bulk.branchColour": "Branch colour {colour} on the selection",

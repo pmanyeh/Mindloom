@@ -263,6 +263,16 @@ describe("FlowMindMap canvas", () => {
       (n) => n.id === "a",
     );
     expect(a?.children.length).toBeGreaterThanOrEqual(2);
+    // Ctrl+X cuts "b" to the branch clipboard and removes it; Ctrl+Z restores it in one step.
+    run(() => h.focusNode("b"));
+    onChange.mockClear();
+    run(() => fireEvent.keyDown(document, { key: "x", ctrlKey: true }));
+    expect(localStorage.getItem("mindmap-branch-clipboard")).toContain("Beta");
+    const afterCut = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterCut.root.children.some((n) => n.id === "b")).toBe(false);
+    run(() => fireEvent.keyDown(document, { key: "z", ctrlKey: true }));
+    const afterUndo = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterUndo.root.children.some((n) => n.id === "b")).toBe(true);
   });
 
   it("quickAdd splits a pasted multi-line outline into a subtree (burst capture)", () => {
