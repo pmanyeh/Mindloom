@@ -787,9 +787,10 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
         boxShadow: dropTarget
           ? // Drag-to-reparent target (MindManager-style): crisp sky-blue double ring.
             "0 0 0 2.5px var(--mm-node-bg, #ffffff), 0 0 0 5px #2b8cff, 0 6px 18px rgba(43,140,255,0.22)"
-          : selected
-            ? `0 0 0 2px ${ringColor}, 0 0 0 6px ${ringColor}33, 0 8px 22px rgba(40,30,16,0.16)`
-            : hovered
+          : selected && !singleSelected
+            ? // Multi-selection ring (single-selection uses the crisp outer .mm-sel-frame instead).
+              "0 0 0 2px #2b8cff, 0 0 0 5px rgba(43,140,255,0.2)"
+            : hovered && !singleSelected
               ? isRoot
                 ? "0 10px 26px rgba(27,138,94,0.40)"
                 : underlineLeaf
@@ -1607,67 +1608,155 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
           ) : null}
         </output>
       ) : null}
-      {/* On-node ＋ add affordances (#1): child on the right edge, sibling below. Shown on hover or
-          selection; ≥24px desktop / ≥44px touch (see .mm-node-add). nodrag nopan so dragging from
-          them never moves the node. Canvas-only — not authored into exports. */}
-      {/* Note + priority used to live in an on-hover pill here; they moved into the on-selection
-          contextual action bar (NodePopover, UI-3) so the node stays uncluttered at rest. Add child/
-          sibling stay as the on-node ＋ affordances below — pointer-precise only: on touch their 44px
-          targets would bury a short topic's label, so CSS hides them and the action bar carries them. */}
-      {showNodeAffordances(hovered && !peekCollapsed, isEditing) ? (
-        <>
-          <button
-            type="button"
-            className="mm-node-add nodrag nopan"
-            title={t("canvas.node.addChild")}
-            aria-label={t("canvas.node.addChild")}
-            onClick={(e) => {
-              e.stopPropagation();
-              editing?.addChild(id);
-            }}
-            style={
-              {
-                // The collapse toggle sits detached on the outgoing branch (≥12px outside the box
-                // when collapsed, forkDist px on the branch fork when expanded), so hover ＋ stays
-                // tucked on the node border with clear separation from the toggle.
-                left: tipLeft
-                  ? hasChildren && (collapsed || forkDist < 24)
-                    ? -8
-                    : -13
-                  : undefined,
-                right: tipLeft ? undefined : hasChildren && (collapsed || forkDist < 24) ? -8 : -13,
-                top: "50%",
-                transform: "translateY(-50%) scale(var(--mm-aff-scale, 1))",
-                "--mm-add-color": ringColor,
-              } as CSSProperties
-            }
-          >
-            +
-          </button>
-          {!isRoot ? (
-            <button
-              type="button"
-              className="mm-node-add nodrag nopan"
-              title={t("canvas.node.addSibling")}
-              aria-label={t("canvas.node.addSibling")}
-              onClick={(e) => {
-                e.stopPropagation();
-                editing?.addSibling(id);
-              }}
-              style={
-                {
-                  left: "50%",
-                  bottom: -13,
-                  transform: "translateX(-50%) scale(var(--mm-aff-scale, 1))",
-                  "--mm-add-color": ringColor,
-                } as CSSProperties
+      {/* MindManager-style blue selection frame + 4-way outward ＋ tabs: shown ONLY when this single
+          topic is explicitly selected (focused) and not editing — never on bare hover. Every tab
+          sits strictly outside the selection frame so it never occludes topic text. */}
+      {showNodeAffordances(singleSelected, isEditing)
+        ? (() => {
+            const isVertical = toggleSide === "bottom" || toggleSide === "top";
+            const frameRadius = isRoot ? 20 : underlineLeaf ? 6 : 14;
+            const rootSides = editing?.rootAddSides ?? "both";
+            const tabs: {
+              dir: "top" | "bottom" | "left" | "right";
+              label: string;
+              onClick: () => void;
+            }[] = [];
+            if (isRoot) {
+              if (rootSides === "bottom") {
+                tabs.push({
+                  dir: "bottom",
+                  label: t("canvas.node.addChild"),
+                  onClick: () => editing?.addChild(id),
+                });
+              } else if (rootSides === "top") {
+                tabs.push({
+                  dir: "top",
+                  label: t("canvas.node.addChild"),
+                  onClick: () => editing?.addChild(id),
+                });
+              } else {
+                if (rootSides === "both" || rootSides === "right") {
+                  tabs.push({
+                    dir: "right",
+                    label: t("canvas.node.addChild"),
+                    onClick: () => editing?.addChild(id, "right"),
+                  });
+                }
+                if (rootSides === "both" || rootSides === "left") {
+                  tabs.push({
+                    dir: "left",
+                    label: t("canvas.node.addChild"),
+                    onClick: () => editing?.addChild(id, "left"),
+                  });
+                }
               }
-            >
-              +
-            </button>
-          ) : null}
-        </>
-      ) : null}
+            } else if (isVertical) {
+              const outDir = toggleSide === "bottom" ? "bottom" : "top";
+              const inDir = toggleSide === "bottom" ? "top" : "bottom";
+              tabs.push(
+                {
+                  dir: "left",
+                  label: t("canvas.node.addSiblingBefore"),
+                  onClick: () => editing?.addSiblingBefore(id),
+                },
+                {
+                  dir: "right",
+                  label: t("canvas.node.addSibling"),
+                  onClick: () => editing?.addSibling(id),
+                },
+                {
+                  dir: outDir,
+                  label: t("canvas.node.addChild"),
+                  onClick: () => editing?.addChild(id),
+                },
+                {
+                  dir: inDir,
+                  label: t("canvas.node.addParent"),
+                  onClick: () => editing?.addParent(id),
+                },
+              );
+            } else {
+              const outDir = toggleSide === "left" ? "left" : "right";
+              const inDir = toggleSide === "left" ? "right" : "left";
+              tabs.push(
+                {
+                  dir: "top",
+                  label: t("canvas.node.addSiblingBefore"),
+                  onClick: () => editing?.addSiblingBefore(id),
+                },
+                {
+                  dir: "bottom",
+                  label: t("canvas.node.addSibling"),
+                  onClick: () => editing?.addSibling(id),
+                },
+                {
+                  dir: outDir,
+                  label: t("canvas.node.addChild"),
+                  onClick: () => editing?.addChild(id),
+                },
+                {
+                  dir: inDir,
+                  label: t("canvas.node.addParent"),
+                  onClick: () => editing?.addParent(id),
+                },
+              );
+            }
+            const tabPos = (dir: "top" | "bottom" | "left" | "right"): CSSProperties =>
+              dir === "top"
+                ? {
+                    left: "50%",
+                    bottom: "calc(100% + 4px)",
+                    transform: "translateX(-50%) scale(var(--mm-aff-scale, 1))",
+                    transformOrigin: "center bottom",
+                  }
+                : dir === "bottom"
+                  ? {
+                      left: "50%",
+                      top: "calc(100% + 4px)",
+                      transform: "translateX(-50%) scale(var(--mm-aff-scale, 1))",
+                      transformOrigin: "center top",
+                    }
+                  : dir === "left"
+                    ? {
+                        right: "calc(100% + 4px)",
+                        top: "50%",
+                        transform: "translateY(-50%) scale(var(--mm-aff-scale, 1))",
+                        transformOrigin: "right center",
+                      }
+                    : {
+                        left: "calc(100% + 4px)",
+                        top: "50%",
+                        transform: "translateY(-50%) scale(var(--mm-aff-scale, 1))",
+                        transformOrigin: "left center",
+                      };
+            return (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="mm-sel-frame nodrag nopan"
+                  style={{ borderRadius: frameRadius }}
+                />
+                {tabs.map((tab) => (
+                  <button
+                    key={tab.dir}
+                    type="button"
+                    className="mm-node-add nodrag nopan"
+                    data-dir={tab.dir}
+                    title={tab.label}
+                    aria-label={tab.label}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      tab.onClick();
+                    }}
+                    style={tabPos(tab.dir)}
+                  >
+                    +
+                  </button>
+                ))}
+              </>
+            );
+          })()
+        : null}
       {hovered && !peekCollapsed && !isEditing && !editHintSeen ? (
         <span className="mm-node-hint nodrag nopan">
           <span className="mm-hint-mouse">{t("canvas.coach.editMouse")}</span>

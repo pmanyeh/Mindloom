@@ -2,12 +2,9 @@ import { describe, expect, it } from "vitest";
 import { FIT_MAX_ZOOM, affordanceScale, showNodeAffordances } from "../src/mindmap/flow/nodeChrome";
 
 describe("showNodeAffordances", () => {
-  it("shows on hover, never while editing", () => {
+  it("shows ONLY when explicitly selected, never on bare hover or while editing", () => {
     expect(showNodeAffordances(true, false)).toBe(true);
     expect(showNodeAffordances(true, true)).toBe(false);
-  });
-
-  it("does not show for selection alone", () => {
     expect(showNodeAffordances(false, false)).toBe(false);
   });
 });

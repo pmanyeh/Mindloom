@@ -131,6 +131,7 @@ import {
   groupNodes,
   groupSummary,
   indent,
+  insertParent,
   isolateBranch,
   maximalBranchIds,
   mergeStyle,
@@ -1187,19 +1188,48 @@ function FlowInner({
       seed: editSeed,
       liveEdit,
       readOnly,
+      rootAddSides: (direction === "org-down"
+        ? "bottom"
+        : direction === "org-up"
+          ? "top"
+          : direction === "left"
+            ? "left"
+            : direction === "right"
+              ? "right"
+              : "both") as "both" | "right" | "left" | "bottom" | "top",
       beginEdit: (id: string) => startEdit(id),
       beginLiveEdit: (id: string) => startLiveEdit(id),
-      // On-node hover ＋ affordances (#1): add a child/sibling and drop straight into editing it.
-      // These never commit the node's own text (no inline-edit in flight), unlike commitAndAdd.
-      addChild: (id: string) => {
+      // MindManager-style 4-way selection-frame ＋ tabs: add child / sibling before / sibling
+      // after / parent topic and drop straight into editing the newly created topic.
+      addChild: (id: string, side?: "left" | "right") => {
         const d = docRef.current;
         const label = id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub");
-        apply(addChild(d, id, label), true);
+        const r = addChild(d, id, label);
+        if (side && id === d.root.id && directionRef.current === "side" && r.selectId) {
+          const pinned = setNodeSide(r.doc, r.selectId, side);
+          apply({ ...r, doc: pinned.doc }, true);
+        } else {
+          apply(r, true);
+        }
       },
       addSibling: (id: string) => {
         const d = docRef.current;
         const isMain = id === d.root.id || findParent(d, id)?.id === d.root.id;
         apply(addSibling(d, id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")), true);
+      },
+      addSiblingBefore: (id: string) => {
+        const d = docRef.current;
+        const isMain = id === d.root.id || findParent(d, id)?.id === d.root.id;
+        apply(
+          addSiblingBefore(d, id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")),
+          true,
+        );
+      },
+      addParent: (id: string) => {
+        const d = docRef.current;
+        if (id === d.root.id) return;
+        const isMain = findParent(d, id)?.id === d.root.id;
+        apply(insertParent(d, id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")), true);
       },
       // Escape leaves edit mode: existing / selected-created topics revert to their committed/default
       // text (never discarding the topic), while suppressing any unmount blur so cancelled text cannot
@@ -1410,6 +1440,7 @@ function FlowInner({
     editSeed,
     liveEdit,
     readOnly,
+    direction,
     startEdit,
     startLiveEdit,
     apply,

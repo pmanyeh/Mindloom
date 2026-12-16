@@ -1,9 +1,11 @@
-// Pure visibility rules for a topic node's on-canvas chrome (the ＋ add affordances and zoom scaling).
-// Kept out of TopicNode.tsx so the gating is unit-testable and has one source of truth.
+// Pure visibility rules for a topic node's on-canvas chrome (the selection-frame ＋ add tabs and
+// zoom counter-scaling). Kept out of TopicNode.tsx so the gating is unit-testable and has one source
+// of truth.
 
-/** Whether to show a node's on-node ＋ add buttons: while a pointer hovers it, never while editing. */
-export function showNodeAffordances(hovered: boolean, isEditing: boolean): boolean {
-  return hovered && !isEditing;
+/** Whether to show a node's MindManager-style 4-way ＋ add tabs: ONLY when the node is explicitly
+ *  selected (focused) and not currently being inline-edited — never on bare mouse hover. */
+export function showNodeAffordances(selected: boolean, isEditing: boolean): boolean {
+  return selected && !isEditing;
 }
 
 /** Upper zoom bound for every whole-map "fit to screen" (mount, the Fit command, Ctrl/⌘+1, re-layout).

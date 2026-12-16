@@ -34,6 +34,7 @@ import {
   groupNodes,
   groupSummary,
   indent,
+  insertParent,
   isolateBranch,
   maximalBranchIds,
   mergeStyle,
@@ -164,6 +165,29 @@ describe("flow ops — structural", () => {
 
     const onRoot = addSiblingBefore(base(), "r", "Main Topic");
     expect(kids(onRoot.doc, "r")).toContain(onRoot.selectId);
+  });
+
+  it("insertParent wraps the target in a new parent topic and transfers main-branch side", () => {
+    // Subtopic becomes the sole child of the newly inserted parent.
+    const sub = insertParent(base(), "a2", "Group");
+    expect(sub.selectId).toBeTruthy();
+    expect(kids(sub.doc, "a")).toEqual(["a1", sub.selectId]);
+    expect(kids(sub.doc, sub.selectId as string)).toEqual(["a2"]);
+    expect(findNode(sub.doc, sub.selectId as string)?.topic).toBe("Group");
+
+    // Main branch transfers its pinned `side` onto the new parent so the branch stays on the same side.
+    const docWithSide = base();
+    docWithSide.root.children[1].side = "left";
+    const main = insertParent(docWithSide, "b", "Parent Main");
+    const newMain = main.doc.root.children[1];
+    expect(newMain.id).toBe(main.selectId);
+    expect(newMain.side).toBe("left");
+    expect(newMain.children[0].id).toBe("b");
+    expect(newMain.children[0].side).toBeUndefined();
+
+    // Central root cannot have a parent inserted above it (no-op).
+    const orig = base();
+    expect(insertParent(orig, "r", "Nope").doc).toBe(orig);
   });
 
   it("nextTabSelectionId walks visible pre-order forward and backward, skipping collapsed subtrees", () => {

@@ -1027,41 +1027,103 @@
 /* Node affordances (＋, collapse toggle, relate grip, task box, coach hints) counter-scale by
    --mm-aff-scale (AffordanceScale → nodeChrome.affordanceScale) so zooming in doesn't inflate them. */
 
-/* On-node ＋ add affordances (#1). Sizing lives here so a coarse pointer (touch) gets a ≥44px
-   target; the per-button colour comes in via --mm-add-color (the node's branch / ring colour). */
+/* MindManager-style selection frame + 4-way outward ＋ tabs (only shown when explicitly selected,
+   never on bare hover). Both frame and tabs sit strictly OUTSIDE the topic box so they never cover
+   topic text or borders. */
+.mm-sel-frame {
+  position: absolute;
+  inset: -5px;
+  border: 2px solid #2b8cff;
+  border-radius: 14px;
+  pointer-events: none;
+  z-index: 3;
+}
 .mm-node-add {
   position: absolute;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
   padding: 0;
-  border-radius: 50%;
-  border: 1px solid var(--mm-add-color, #1b8a5e);
-  background: var(--mm-node-bg, #fff);
-  color: var(--mm-add-color, #1b8a5e);
-  font-size: 16px;
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
   line-height: 1;
   cursor: pointer;
-  z-index: 2;
-  box-shadow: 0 1px 4px rgba(40, 30, 16, 0.18);
-  transition: background var(--ed-dur-fast) var(--ed-ease), color var(--ed-dur-fast) var(--ed-ease);
+  z-index: 4;
+  isolation: isolate;
 }
-.mm-node-add:hover {
-  background: var(--mm-add-color, #1b8a5e);
-  color: #fff;
+.mm-node-add::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #2b8cff;
+  z-index: -1;
+  transition: background var(--ed-dur-fast) var(--ed-ease);
+}
+/* Invisible hit halo so compact MindManager tabs remain effortless to click without clipping. */
+.mm-node-add::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+.mm-node-add:hover::before {
+  background: #1673e6;
 }
 .mm-node-add:focus-visible {
-  outline: 2px solid var(--mm-add-color, #1b8a5e);
+  outline: 2px solid #1673e6;
   outline-offset: 2px;
+  border-radius: 3px;
 }
-/* On touch the on-node ＋ buttons are hidden: at a 44px target they covered most of a short topic's
-   label. The selection action bar (NodePopover) carries Add child / Add sibling there instead
-   (.mm-pop-touch below). */
+.mm-node-add[data-dir="top"] {
+  width: 20px;
+  height: 13px;
+  padding-top: 2px;
+}
+.mm-node-add[data-dir="top"]::before {
+  clip-path: polygon(50% 0%, 100% 58%, 100% 100%, 0% 100%, 0% 58%);
+  border-radius: 2px;
+}
+.mm-node-add[data-dir="bottom"] {
+  width: 20px;
+  height: 13px;
+  padding-bottom: 2px;
+}
+.mm-node-add[data-dir="bottom"]::before {
+  clip-path: polygon(0% 0%, 100% 0%, 100% 42%, 50% 100%, 0% 42%);
+  border-radius: 2px;
+}
+.mm-node-add[data-dir="right"] {
+  width: 13px;
+  height: 20px;
+  padding-right: 2px;
+}
+.mm-node-add[data-dir="right"]::before {
+  clip-path: polygon(0% 0%, 42% 0%, 100% 50%, 42% 100%, 0% 100%);
+  border-radius: 2px;
+}
+.mm-node-add[data-dir="left"] {
+  width: 13px;
+  height: 20px;
+  padding-left: 2px;
+}
+.mm-node-add[data-dir="left"]::before {
+  clip-path: polygon(58% 0%, 100% 0%, 100% 100%, 58% 100%, 0% 50%);
+  border-radius: 2px;
+}
 @media (pointer: coarse) {
-  .mm-node-add {
-    display: none;
+  .mm-node-add[data-dir="top"],
+  .mm-node-add[data-dir="bottom"] {
+    width: 26px;
+    height: 18px;
+    font-size: 13px;
+  }
+  .mm-node-add[data-dir="left"],
+  .mm-node-add[data-dir="right"] {
+    width: 18px;
+    height: 26px;
+    font-size: 13px;
   }
 }
 

@@ -1043,18 +1043,25 @@ describe("FlowMindMap canvas", () => {
     expect(a?.rollup).toBe("src-2");
   });
 
-  it("reveals the on-node ＋ add affordances on hover (#1) and wires them to add child/sibling", () => {
+  it("shows MindManager 4-way ＋ tabs ONLY on selection (not bare hover) and wires child/sibling/parent", () => {
     const { container, onChange } = mount();
-    // Nothing hovered or selected → no ＋.
+    // Nothing selected → no ＋ tabs, even when hovering with a mouse.
     expect(screen.queryByRole("button", { name: /Add child/ })).toBeNull();
-    // Hovering a node reveals the ＋ child / ＋ sibling affordances (re-homed off the popover).
     const inner = nodeEl(container, "b").firstElementChild as HTMLElement;
     run(() => fireEvent.pointerOver(inner, { pointerType: "mouse" }));
-    const addChildBtn = screen.getByRole("button", { name: /Add child/ });
-    expect(screen.getByRole("button", { name: /Add sibling/ })).toBeTruthy();
-    // Clicking ＋ adds a child and drops straight into editing it.
-    run(() => fireEvent.click(addChildBtn));
-    expect(onChange).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Add child/ })).toBeNull();
+    // Selecting (clicking) a non-root node reveals the blue selection frame + all 4 outward ＋ tabs.
+    run(() => fireEvent.click(nodeEl(container, "b")));
+    expect(nodeEl(container, "b").querySelector(".mm-sel-frame")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Add sibling above/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Add sibling below/ })).toBeTruthy();
+    const addParentBtn = screen.getByRole("button", { name: /Add parent topic/ });
+    expect(screen.getByRole("button", { name: /Add child/ })).toBeTruthy();
+    // Clicking inward ＋ inserts a parent topic above "b" so "b" becomes its child, and edits it.
+    run(() => fireEvent.click(addParentBtn));
+    const afterParent = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    const newParent = afterParent.root.children.find((c) => c.children.some((k) => k.id === "b"));
+    expect(newParent).toBeTruthy();
     expect(activeEditor(container)).toBeTruthy();
   });
 

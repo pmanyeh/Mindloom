@@ -25,12 +25,17 @@ export interface EditingApi {
   commitEdit: (id: string, html: string) => void;
   /** Commit the current edit, then add a child topic (Insert while editing). `html` is raw editor HTML. */
   commitAndAddChild: (id: string, html: string) => void;
-  /** Add a child to a node and drop straight into editing it (the on-node hover ＋ child affordance,
-   *  shown on hover/selection). Unlike commitAndAdd this does NOT touch the node's own text, so it's
-   *  safe to call on a node that isn't currently being edited. */
-  addChild: (id: string) => void;
-  /** Add a sibling after a node and edit it (the on-node hover ＋ sibling affordance). */
+  /** Which side(s) of the central root carry outward `+` add-child tabs for the current layout. */
+  rootAddSides: "both" | "right" | "left" | "bottom" | "top";
+  /** Add a child to a node and drop straight into editing it (the selection-frame outward ＋ tab).
+   *  Optional `side` pins a new main topic to the chosen side of a two-sided central root. */
+  addChild: (id: string, side?: "left" | "right") => void;
+  /** Add a sibling after (below) a node and edit it (the selection-frame bottom ＋ tab). */
   addSibling: (id: string) => void;
+  /** Add a sibling before (above) a node and edit it (the selection-frame top ＋ tab). */
+  addSiblingBefore: (id: string) => void;
+  /** Insert a new parent topic above a node so the node becomes its child (inward ＋ tab). */
+  addParent: (id: string) => void;
   /** Leave edit mode (Escape). `html` is the live editor buffer: an existing node reverts to its
    *  committed text, but a brand-new node keeps what you typed (or is discarded if still empty). */
   cancelEdit: (html?: string) => void;

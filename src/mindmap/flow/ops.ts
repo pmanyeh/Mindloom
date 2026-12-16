@@ -362,7 +362,13 @@ export function addSibling(doc: MindMapDoc, id: string, topic = ""): OpResult {
   const loc = locateSib(next, id);
   if (!loc) return { doc };
   if (!loc.container) return addChild(doc, id, topic); // the root has no siblings
-  const sib: MapNode = { id: makeId(), topic, children: [] };
+  const ref = loc.container[loc.index];
+  const sib: MapNode = {
+    id: makeId(),
+    topic,
+    children: [],
+    ...(loc.container === next.root.children && ref?.side ? { side: ref.side } : {}),
+  };
   birth(sib, opsClock());
   loc.container.splice(loc.index + 1, 0, sib);
   return { doc: next, selectId: sib.id };
@@ -374,10 +380,38 @@ export function addSiblingBefore(doc: MindMapDoc, id: string, topic = ""): OpRes
   const loc = locateSib(next, id);
   if (!loc) return { doc };
   if (!loc.container) return addChild(doc, id, topic); // the root has no siblings
-  const sib: MapNode = { id: makeId(), topic, children: [] };
+  const ref = loc.container[loc.index];
+  const sib: MapNode = {
+    id: makeId(),
+    topic,
+    children: [],
+    ...(loc.container === next.root.children && ref?.side ? { side: ref.side } : {}),
+  };
   birth(sib, opsClock());
   loc.container.splice(loc.index, 0, sib);
   return { doc: next, selectId: sib.id };
+}
+
+/** Insert a new parent topic directly above `id` in the hierarchy so `id` (and its subtree) becomes
+ *  the child of the newly created topic (MindManager's inward `+` handle). Preserves a main
+ *  branch's pinned `side` (or a floating root's `pos`) on the new parent. No-op on the central root. */
+export function insertParent(doc: MindMapDoc, id: string, topic = ""): OpResult {
+  const next = structuredClone(doc);
+  const loc = locateSib(next, id);
+  if (!loc || !loc.container) return { doc }; // central root has no parent
+  const target = loc.container[loc.index];
+  const parent: MapNode = { id: makeId(), topic, children: [target] };
+  birth(parent, opsClock());
+  if (loc.container === next.root.children && target.side) {
+    parent.side = target.side;
+    target.side = undefined;
+  }
+  if (loc.container === next.floatingTopics && target.pos) {
+    parent.pos = target.pos;
+    target.pos = undefined;
+  }
+  loc.container[loc.index] = parent;
+  return { doc: next, selectId: parent.id };
 }
 
 /** Append a child to `id` and expand it (works on a floating topic too). */
