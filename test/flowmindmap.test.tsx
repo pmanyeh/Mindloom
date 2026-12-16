@@ -1736,17 +1736,19 @@ describe("FlowMindMap canvas", () => {
     run(() => fireEvent.click(nodeEl(container, "r1c"), { shiftKey: true }));
     expect(onSelectionCount.mock.calls.at(-1)?.[0]).toBe(3);
 
-    // D-1: Right-drag pan (>4px) suppresses the trailing contextmenu; clean right-click still opens it
+    // D-1: Right-drag pan (>4px) suppresses the trailing contextmenu (even when d3-zoom swallows
+    // mousemove on window); clean in-place right-click still opens the context menu.
     const canvas = container.querySelector("#mm-canvas") as HTMLElement;
     run(() => fireEvent.mouseDown(canvas, { button: 2, buttons: 2, clientX: 100, clientY: 100 }));
-    run(() => fireEvent.mouseMove(canvas, { button: 2, buttons: 2, clientX: 130, clientY: 100 }));
-    run(() => fireEvent.mouseUp(canvas, { button: 2, buttons: 0, clientX: 130, clientY: 100 }));
-    run(() => fireEvent.contextMenu(nodeEl(container, "r1")));
+    run(() =>
+      fireEvent.contextMenu(nodeEl(container, "r1"), { button: 2, clientX: 130, clientY: 100 }),
+    );
     expect(openMenu()).toBeNull();
-    // Clean right-click (no drag) opens the node context menu normally
+    // Clean right-click in place (<=4px) opens the node context menu normally
     run(() => fireEvent.mouseDown(canvas, { button: 2, buttons: 2, clientX: 100, clientY: 100 }));
-    run(() => fireEvent.mouseUp(canvas, { button: 2, buttons: 0, clientX: 100, clientY: 100 }));
-    run(() => fireEvent.contextMenu(nodeEl(container, "r1")));
+    run(() =>
+      fireEvent.contextMenu(nodeEl(container, "r1"), { button: 2, clientX: 101, clientY: 100 }),
+    );
     expect(openMenu()).toBeTruthy();
   });
 });

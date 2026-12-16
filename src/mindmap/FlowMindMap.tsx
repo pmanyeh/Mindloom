@@ -443,10 +443,10 @@ function FlowInner({
   const [spacePan, setSpacePan] = useState(false);
   // Canvas landmark ref (used by keyboard navigation to pan only when the target is off-screen).
   const canvasElRef = useRef<HTMLElement | null>(null);
-  // Right-button drag-to-pan guard (D-1): dragging > 4px with right mouse button pans the canvas
-  // and suppresses the trailing contextmenu event; a clean right-click still opens the context menu.
-  const rightDragRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
-  const suppressContextMenuRef = useRef(false);
+  // Right-button drag-to-pan guard (D-1): tracks mousedown origin + whether d3-zoom actually panned
+  // (d3-zoom captures mousemove on window and stops propagation, so checking pan + contextmenu delta
+  // in capture phase reliably suppresses the menu after a drag while keeping in-place right-click).
+  const rightDragRef = useRef<{ x: number; y: number; panned: boolean } | null>(null);
   // Timestamp of the last marquee drag end so a trailing synthetic/browser click on the pane
   // right after releasing a marquee box never clears the freshly selected nodes.
   const marqueeEndAtRef = useRef(0);
@@ -2733,34 +2733,21 @@ function FlowInner({
           }}
           onMouseDownCapture={(e) => {
             if (e.button === 2) {
-              rightDragRef.current = { x: e.clientX, y: e.clientY, moved: false };
-              suppressContextMenuRef.current = false;
+              rightDragRef.current = { x: e.clientX, y: e.clientY, panned: false };
             }
           }}
-          onMouseMoveCapture={(e) => {
+          onContextMenuCapture={(e) => {
             const d = rightDragRef.current;
-            if (!d) return;
-            if ((e.buttons & 2) === 0) {
-              rightDragRef.current = null;
-              return;
+            rightDragRef.current = null;
+            if (d && (d.panned || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4)) {
+              e.preventDefault();
+              e.stopPropagation();
             }
-            if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) {
-              d.moved = true;
-              suppressContextMenuRef.current = true;
-            }
-          }}
-          onMouseUpCapture={(e) => {
-            if (e.button === 2) rightDragRef.current = null;
           }}
           // Right-click the bare pane → a canvas menu (add topic / paste branch / fit / reset zoom). The
           // pane-target guard means a right-click on a node still gets the node menu (onNodeContextMenu)
-          // and never a stray pane menu. Right-drag pan suppresses the trailing context menu.
+          // and never a stray pane menu. Right-drag pan is suppressed above in onContextMenuCapture.
           onContextMenu={(e) => {
-            if (suppressContextMenuRef.current) {
-              e.preventDefault();
-              suppressContextMenuRef.current = false;
-              return;
-            }
             if ((e.target as HTMLElement)?.classList?.contains("react-flow__pane")) {
               e.preventDefault();
               setMenu(null);
@@ -2835,6 +2822,9 @@ function FlowInner({
             // Left-drag on empty canvas rubber-bands a partial-intersection marquee selection;
             // Right-drag (or middle-drag, or Space+left-drag) pans the canvas. Scroll zooms.
             panOnDrag={spacePan ? true : [1, 2]}
+            onMove={() => {
+              if (rightDragRef.current) rightDragRef.current.panned = true;
+            }}
             selectionOnDrag={!spacePan}
             selectionMode={SelectionMode.Partial}
             onSelectionStart={() => {
@@ -2927,10 +2917,6 @@ function FlowInner({
             }}
             onNodeContextMenu={(e, node) => {
               e.preventDefault();
-              if (suppressContextMenuRef.current) {
-                suppressContextMenuRef.current = false;
-                return;
-              }
               clearEdgeSelection();
               clearOverlaySelection();
               setSelectedShapeId(null);
@@ -2964,10 +2950,6 @@ function FlowInner({
             }}
             onEdgeContextMenu={(e, edge) => {
               e.preventDefault();
-              if (suppressContextMenuRef.current) {
-                suppressContextMenuRef.current = false;
-                return;
-              }
               if (edge.type !== "crosslink") return;
               // Select the edge (so the EdgeInspector reflects it, mirroring onEdgeClick) and open
               // the relationship context menu — no more jump-straight-to-delete confirm.
