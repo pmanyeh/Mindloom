@@ -827,6 +827,55 @@ describe("toMmap", () => {
     expect((xml.match(/<ap:Offset /g) ?? []).length).toBe(2);
   });
 
+  it("emits depth-1 left-side mains in MindManager clockwise (bottom-to-top) order and round-trips", () => {
+    const doc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "d",
+      title: "T",
+      root: {
+        id: "r",
+        topic: "Center",
+        children: [
+          { id: "r1", topic: "RightTop", side: "right", children: [] },
+          {
+            id: "l1",
+            topic: "LeftTop",
+            side: "left",
+            children: [
+              { id: "l1a", topic: "SubTop", children: [] },
+              { id: "l1b", topic: "SubBottom", children: [] },
+            ],
+          },
+          { id: "r2", topic: "RightBottom", side: "right", children: [] },
+          { id: "l2", topic: "LeftMid", side: "left", children: [] },
+          { id: "l3", topic: "LeftBottom", side: "left", children: [] },
+        ],
+      },
+    };
+    const bytes = toMmap(doc);
+    const xml = docXml(bytes);
+    // In Document.xml: right-side mains stay top → bottom; left-side mains are clockwise (bottom → top).
+    expect(xml.indexOf('PlainText="RightTop"')).toBeLessThan(
+      xml.indexOf('PlainText="RightBottom"'),
+    );
+    expect(xml.indexOf('PlainText="LeftBottom"')).toBeLessThan(xml.indexOf('PlainText="LeftMid"'));
+    expect(xml.indexOf('PlainText="LeftMid"')).toBeLessThan(xml.indexOf('PlainText="LeftTop"'));
+    // Depth >= 2 subtopics under a left-side main stay top → bottom.
+    expect(xml.indexOf('PlainText="SubTop"')).toBeLessThan(xml.indexOf('PlainText="SubBottom"'));
+
+    // Round-trip back into Mindloom restores the exact top → bottom order on both halves.
+    const { doc: back } = parseMmap(bytes);
+    expect(back.root.children.map((c) => c.topic)).toEqual([
+      "RightTop",
+      "LeftTop",
+      "RightBottom",
+      "LeftMid",
+      "LeftBottom",
+    ]);
+    const leftTop = back.root.children.find((c) => c.topic === "LeftTop");
+    expect(leftTop?.children.map((c) => c.topic)).toEqual(["SubTop", "SubBottom"]);
+  });
+
   it("emits OneBoundary only when a boundary equals a topic's full subtree", () => {
     const doc: MindMapDoc = {
       schemaVersion: 1,

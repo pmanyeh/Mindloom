@@ -287,6 +287,16 @@ interface ImageEntry {
   heightMm: number;
 }
 
+/** MindManager lays out depth-1 left-side main topics clockwise (bottom → top) inside the central
+ *  topic's <ap:SubTopics>, while our layout stacks both sides top → bottom. Reverse only the
+ *  left-side slots in-place so visual order matches MindManager and pairs with parseMmap. */
+function reverseLeftMains(children: readonly MapNode[]): MapNode[] {
+  const lefts = children.filter((c) => c.side === "left");
+  if (lefts.length < 2) return [...children];
+  let li = lefts.length - 1;
+  return children.map((c) => (c.side === "left" ? lefts[li--] : c));
+}
+
 function topicXml(
   node: MapNode,
   depth: number,
@@ -301,7 +311,8 @@ function topicXml(
   // Offset → IconsGroup → SubTopicsShape → Hyperlink → Task → TextLabels.
   const parts = [`<ap:Topic ${META} OId="${oid(node.id)}">`];
   if (node.children.length > 0) {
-    const kids = node.children
+    const ordered = central && depth === 0 ? reverseLeftMains(node.children) : node.children;
+    const kids = ordered
       .map((c) => topicXml(c, depth + 1, oid, boundaryHeads, central, imageInfo))
       .join("");
     parts.push(`<ap:SubTopics>${kids}</ap:SubTopics>`);

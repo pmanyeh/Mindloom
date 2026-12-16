@@ -611,6 +611,16 @@ export function parseMmap(zipBytes: Uint8Array): MmapImportResult {
   calloutCounter = 0;
   const root = topicToNode(rootTopic, ctx);
 
+  // MindManager stores depth-1 left-side main topics clockwise (bottom → top) inside the central
+  // topic's <ap:SubTopics>, whereas our two-sided layout stacks both halves top → bottom. Reversing
+  // the left-side main slots in-place restores MindManager's visual top-to-bottom order and pairs
+  // with toMmap's matching reversal for exact round-trips.
+  const leftMains = root.children.filter((c) => c.side === "left");
+  if (leftMains.length >= 2) {
+    let li = leftMains.length - 1;
+    root.children = root.children.map((c) => (c.side === "left" ? leftMains[li--] : c));
+  }
+
   // Map-level floating topics (legends, sticky notes outside the central tree). Callout-shaped floaters
   // under the root were already lifted onto it as callouts (topicToNode), so exclude them here.
   const floatingTopics = [
