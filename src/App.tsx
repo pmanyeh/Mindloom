@@ -416,15 +416,10 @@ export function App() {
     selectedNode,
     showHint,
   });
-  // Inspector header breadcrumb + quick-facts/times lines, and the canvas breadcrumb trail — both pure
-  // derivations live in selectionInfo.ts; App just memoises them (the outline-number walk reruns only
-  // on doc/selection change).
+  // Inspector header breadcrumb + quick-facts/times lines — pure derivation lives in selectionInfo.ts;
+  // App just memoises it (the outline-number walk reruns only on doc/selection change).
   const inspectorInfo = useMemo(
     () => selectionInfo(liveDoc, selectedNode, selected?.id ?? null),
-    [selected, selectedNode, liveDoc],
-  );
-  const crumbs = useMemo<Crumb[]>(
-    () => selectionCrumbs(liveDoc, selectedNode, selected?.id ?? null),
     [selected, selectedNode, liveDoc],
   );
   // Topics that point AT the selected node (incoming #node= links + relationship edges) — the
@@ -530,7 +525,19 @@ export function App() {
   // Drill-in (focus-on-topic): the node whose subtree fills the canvas (a pure view re-root). Null =
   // the whole map. Editing still works while drilled — the canvas keeps editing the full doc.
   const [drillId, setDrillId] = useState<string | null>(null);
-  const drillTopic = drillId ? (findAnyNode(liveDoc, drillId)?.topic ?? null) : null;
+  const drillNode = drillId ? findAnyNode(liveDoc, drillId) : null;
+  const drillTopic = drillNode?.topic ?? null;
+  // Drill navigator breadcrumb: shown only while drilled into a branch so normal topic selection never
+  // inserts a chrome row above the canvas (avoiding vertical layout jump / flicker on focus). Falls
+  // back to the drilled root when selection clears so clicking blank canvas while drilled stays steady.
+  const drillCrumbs = useMemo<Crumb[]>(() => {
+    if (!drillId || !drillNode) return [];
+    if (selectedNode && selected) {
+      const selCrumbs = selectionCrumbs(liveDoc, selectedNode, selected.id);
+      if (selCrumbs.length > 1) return selCrumbs;
+    }
+    return selectionCrumbs(liveDoc, drillNode, drillId);
+  }, [drillId, drillNode, selected, selectedNode, liveDoc]);
   // Drop a focus/drill whose node has been deleted, and let Esc clear them.
   useEffect(() => {
     if (focus && (!focusLit || focusLit.size === 0)) setFocus(null);
@@ -1996,14 +2003,11 @@ export function App() {
           </div>
         )}
 
-        {crumbs.length > 1 && (
+        {drillId && drillCrumbs.length > 1 && (
           <Breadcrumb
-            crumbs={crumbs}
-            // While drilled, the breadcrumb is the drill navigator: click an ancestor to re-root there,
-            // or the map root to exit. Otherwise a crumb just centres that node.
+            crumbs={drillCrumbs}
             onPick={(id) => {
-              if (drillId) setDrillId(id === liveDoc.root.id ? null : id);
-              else mapRef.current?.focusNode(id);
+              setDrillId(id === liveDoc.root.id ? null : id);
             }}
           />
         )}

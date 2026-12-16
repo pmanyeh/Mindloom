@@ -17,7 +17,9 @@ export function Breadcrumb({ crumbs, onPick }: { crumbs: Crumb[]; onPick: (id: s
       style={{
         display: "flex",
         alignItems: "center",
-        flexWrap: "wrap",
+        flexWrap: "nowrap",
+        flexShrink: 0,
+        overflowX: "auto",
         gap: 2,
         padding: "3px 12px",
         background: "var(--ed-card)",
