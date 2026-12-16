@@ -1,6 +1,7 @@
 import "@xyflow/react/dist/style.css";
 import {
   ConnectionMode,
+  type NodeChange,
   ReactFlow,
   ReactFlowProvider,
   ViewportPortal,
@@ -57,7 +58,10 @@ import { type CalloutAnchor, Callouts } from "./flow/Callouts";
 import {
   AffordanceScale,
   CoachMark,
-  DropLabel,
+  DragGhost,
+  type DragGhostSpec,
+  DropPreview,
+  type DropPreviewSpec,
   LegendPanel,
   MinimapPanel,
   StatusBar,
@@ -368,6 +372,21 @@ function FlowInner({
     // direction included so a fresh mount honours it; live changes handled by the effect below.
   }, [projected, direction]);
   const [nodes, setNodes, onNodesChange] = useNodesState<TopicNodeT>(initialNodes);
+  // In tree mode (MindManager-style drag), real nodes and all their branch lines stay completely
+  // anchored in place while dragging; only a lightweight DragGhost chip follows the cursor, and
+  // the actual tree mutation runs on drop. Free-canvas mode still drags real nodes directly.
+  const handleNodesChange = useCallback(
+    (changes: NodeChange<TopicNodeT>[]) => {
+      if (!docRef.current.meta?.freeform) {
+        const filtered = changes.filter((c) => c.type !== "position");
+        if (filtered.length === 0) return;
+        onNodesChange(filtered);
+        return;
+      }
+      onNodesChange(changes);
+    },
+    [onNodesChange],
+  );
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(projected.edges);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Multi-selection: this set drives the canvas selection flags; `selectedId` is the anchor (the
@@ -447,8 +466,10 @@ function FlowInner({
   const [coachDismissed, setCoachDismissed] = useState(false);
   // During a drag-to-reparent, the node the dragged topic would drop under (highlighted live). (#11)
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
-  // During a drag-to-reorder, the sibling edge an insertion line marks (drop before/after). (#8)
-  const [insertEdge, setInsertEdge] = useState<{ id: string; after: boolean } | null>(null);
+  // MindManager-style visual drag preview (blue branch stub + pill showing child/before/after slot).
+  const [dropPreview, setDropPreview] = useState<DropPreviewSpec | null>(null);
+  // Translucent floating ghost chip following the cursor during tree-mode drag (no stretched lines).
+  const [dragGhost, setDragGhost] = useState<DragGhostSpec | null>(null);
   // Free-canvas alignment guide lines shown while dragging (cleared on drag stop).
   const [guides, setGuides] = useState<GuideLine[]>([]);
   // The cross-link whose label is being inline-edited on the canvas (double-click), or null.
@@ -866,14 +887,15 @@ function FlowInner({
   // a *child* (the same band rule the outline panel uses, via outlineDropWhere). The root has no parent,
   // so before/after collapses to child there. Single source of truth for the live indicator + the drop.
   const findDropTarget = useCallback(
-    (dragId: string, dropPos: { x: number; y: number }) =>
-      resolveDropTarget(
-        getNodes(),
-        dragId,
-        subtreeIds(findAnyNode(docRef.current, dragId)),
-        dropPos,
-        docRef.current.root.id,
-      ),
+    (dragId: string, dropPos: { x: number; y: number }) => {
+      const sel = selectedIdsRef.current;
+      const movingIds = sel.size > 1 && sel.has(dragId) ? [...sel] : [dragId];
+      const excluded = new Set<string>();
+      for (const mid of movingIds) {
+        for (const sid of subtreeIds(findAnyNode(docRef.current, mid))) excluded.add(sid);
+      }
+      return resolveDropTarget(getNodes(), dragId, excluded, dropPos, docRef.current.root.id);
+    },
     [getNodes],
   );
 
@@ -904,6 +926,8 @@ function FlowInner({
     (dragId: string, dragPos: { x: number; y: number }) => {
       if (docRef.current.meta?.freeform) {
         setDropTargetId(null);
+        setDropPreview(null);
+        setDragGhost(null);
         // A group drag moves the whole selection together (React Flow does the visual move); skip the
         // single-node alignment guides — they'd only track the cursor node, not the group.
         const ids = selectedIdsRef.current;
@@ -915,20 +939,61 @@ function FlowInner({
         setGuides(snapFor(dragId, dragPos).guides);
         return;
       }
-      // Tree mode: highlight a child drop-target ring, or show an insertion line for a sibling reorder.
+      // Tree mode: MindManager-style static tree + floating ghost chip + blue branch-stub preview.
+      const live = getNodes();
+      const dragNode = live.find((n) => n.id === dragId);
+      const dragW = dragNode?.measured?.width ?? 0;
+      const sel = selectedIdsRef.current;
+      const count = sel.size > 1 && sel.has(dragId) ? sel.size : 1;
+      const draggedTopic = findAnyNode(docRef.current, dragId)?.topic ?? "";
+      setDragGhost({ x: dragPos.x, y: dragPos.y, w: dragW, label: draggedTopic, count });
+      const dragCx = dragPos.x + dragW / 2;
+      const rootNode = live.find((n) => n.id === docRef.current.root.id);
+      const rootCx = rootNode ? rootNode.position.x + (rootNode.measured?.width ?? 0) / 2 : 0;
       const t = findDropTarget(dragId, dragPos);
-      if (!t) {
-        setDropTargetId(null);
-        setInsertEdge(null);
-      } else if (t.where === "child") {
-        setDropTargetId(t.id);
-        setInsertEdge(null);
-      } else {
-        setDropTargetId(null);
-        setInsertEdge({ id: t.id, after: t.where === "after" });
+      if (t) {
+        const targetNode = live.find((n) => n.id === t.id);
+        const td = targetNode?.data as
+          | { tipSide?: DropPreviewSpec["side"]; tipLeft?: boolean }
+          | undefined;
+        const side: DropPreviewSpec["side"] =
+          t.id === docRef.current.root.id
+            ? directionRef.current === "org-down"
+              ? "bottom"
+              : directionRef.current === "org-up"
+                ? "top"
+                : directionRef.current === "left"
+                  ? "left"
+                  : directionRef.current === "right"
+                    ? "right"
+                    : dragCx < rootCx
+                      ? "left"
+                      : "right"
+            : (td?.tipSide ?? (td?.tipLeft ? "left" : "right"));
+        setDropTargetId(t.where === "child" ? t.id : null);
+        setDropPreview({ id: t.id, where: t.where, side });
+        return;
       }
+      // Two-sided map: dragging a main branch across the central topic into empty space previews
+      // attaching to the central topic on the opposite side.
+      if (directionRef.current === "side") {
+        const idx = docRef.current.root.children.findIndex((c) => c.id === dragId);
+        if (idx >= 0 && rootNode) {
+          const curSide =
+            docRef.current.root.children[idx].side ??
+            assignSides(docRef.current.root.children)[idx];
+          const droppedSide: "left" | "right" = dragCx >= rootCx ? "right" : "left";
+          if (droppedSide !== curSide) {
+            setDropTargetId(docRef.current.root.id);
+            setDropPreview({ id: docRef.current.root.id, where: "child", side: droppedSide });
+            return;
+          }
+        }
+      }
+      setDropTargetId(null);
+      setDropPreview(null);
     },
-    [findDropTarget, snapFor],
+    [findDropTarget, snapFor, getNodes],
   );
 
   // Drag a node onto another to re-parent it; an invalid/empty drop snaps it back. In free-canvas
@@ -939,8 +1004,9 @@ function FlowInner({
       dropPos: { x: number; y: number },
       mods?: { shift?: boolean; ctrl?: boolean },
     ) => {
+      setDragGhost(null);
       setDropTargetId(null);
-      setInsertEdge(null);
+      setDropPreview(null);
       if (docRef.current.meta?.freeform) {
         setGuides([]);
         // Group drag: the whole selection moved together, so persist EVERY selected node's new
@@ -1741,7 +1807,9 @@ function FlowInner({
           void zoomTo(1, { duration: reducedMotionRef.current ? 0 : motion.dur.viewport });
           break;
         case "clearDropTarget":
+          setDragGhost(null);
           setDropTargetId(null); // clear a stray drag-reparent indicator
+          setDropPreview(null);
           break;
         case "undo":
           undoAction();
@@ -2480,7 +2548,7 @@ function FlowInner({
           <ReactFlow
             nodes={nodes}
             edges={edges}
-            onNodesChange={onNodesChange}
+            onNodesChange={handleNodesChange}
             onEdgesChange={onEdgesChange}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
@@ -2613,6 +2681,17 @@ function FlowInner({
                 ctrl: e.ctrlKey || e.metaKey,
               })
             }
+            onSelectionDrag={(_, ns) => {
+              if (ns[0]) handleDrag(ns[0].id, ns[0].position);
+            }}
+            onSelectionDragStop={(e, ns) => {
+              if (ns[0]) {
+                handleDragStop(ns[0].id, ns[0].position, {
+                  shift: e.shiftKey,
+                  ctrl: e.ctrlKey || e.metaKey,
+                });
+              }
+            }}
             onEdgeContextMenu={(e, edge) => {
               e.preventDefault();
               if (edge.type !== "crosslink") return;
@@ -2680,35 +2759,8 @@ function FlowInner({
               }
             />
             <CoachMark show={showCoach} rootId={renderDoc.root.id} touch={isMobile} />
-            <DropLabel dropTargetId={dropTargetId} doc={renderDoc} />
-            {/* Sibling-reorder insertion line (#8): a bar at the target node's top/bottom edge. */}
-            {insertEdge
-              ? (() => {
-                  const n = nodes.find((m) => m.id === insertEdge.id);
-                  if (!n) return null;
-                  const w = n.measured?.width ?? 0;
-                  const h = n.measured?.height ?? 0;
-                  const y = insertEdge.after ? n.position.y + h : n.position.y;
-                  return (
-                    <ViewportPortal>
-                      <div
-                        style={{
-                          position: "absolute",
-                          left: n.position.x - 4,
-                          top: y - 1.5,
-                          width: w + 8,
-                          height: 3,
-                          background: "#1b8a5e",
-                          borderRadius: 2,
-                          boxShadow: "0 0 0 1px rgba(255,255,255,0.7)",
-                          pointerEvents: "none",
-                          zIndex: 5,
-                        }}
-                      />
-                    </ViewportPortal>
-                  );
-                })()
-              : null}
+            <DropPreview preview={dropPreview} nodes={nodes} />
+            <DragGhost ghost={dragGhost} />
             {renderDoc.meta?.legend ? <LegendPanel doc={renderDoc} /> : null}
             {guides.length > 0 ? (
               <ViewportPortal>

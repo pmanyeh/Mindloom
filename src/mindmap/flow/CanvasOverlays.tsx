@@ -1,7 +1,7 @@
 import { tNodes } from "../../i18n/nodes";
 import { t } from "../../i18n/registry";
 import "./messages";
-import { MiniMap, NodeToolbar, Panel, Position, useStore } from "@xyflow/react";
+import { MiniMap, NodeToolbar, Panel, Position, ViewportPortal, useStore } from "@xyflow/react";
 import { type CSSProperties, useLayoutEffect } from "react";
 import { Menu, MenuCheckboxItem, MenuItem, MenuSeparator } from "../../design/primitives";
 import { colors } from "../../design/tokens";
@@ -9,7 +9,8 @@ import { markerImage } from "../../icons";
 import { buildLegend } from "../../legend";
 import type { MindMapDoc } from "../../model/types";
 import { affordanceScale } from "./nodeChrome";
-import { findAnyNode } from "./ops";
+import { isGeometric } from "./shapes";
+import { resolveLevelBox } from "./style";
 import type { TopicNode } from "./types";
 
 // Small canvas-only presentational overlays carved out of FlowMindMap's render. None are authored into
@@ -63,19 +64,206 @@ export function AffordanceScale() {
   return null;
 }
 
-/** Drag-to-reparent label (#11): names the topic the dragged node will become a child of, anchored on
- *  the highlighted drop target. */
-export function DropLabel({ dropTargetId, doc }: { dropTargetId: string | null; doc: MindMapDoc }) {
-  if (!dropTargetId) return null;
-  // Named `target`, not `t` — `t` is the message lookup imported at the top of this file, and shadowing
-  // it here made the label below unmigratable without a silent runtime error.
-  const target = findAnyNode(doc, dropTargetId);
+export interface DropPreviewSpec {
+  id: string;
+  where: "before" | "child" | "after";
+  side: "left" | "right" | "top" | "bottom";
+}
+
+export interface DragGhostSpec {
+  x: number;
+  y: number;
+  w: number;
+  label: string;
+  count: number;
+}
+
+const PREVIEW_BLUE = "#2b8cff";
+const PILL_W = 48;
+const PILL_H_CHILD = 12;
+const PILL_H_SIBLING = 10;
+
+/** MindManager-style floating drag ghost: a single translucent topic chip (plus a count badge when
+ *  dragging a multi-selection) that follows the cursor with NO branch lines attached, while the real
+ *  nodes and edges stay completely anchored in place until drop. */
+export function DragGhost({ ghost }: { ghost: DragGhostSpec | null }) {
+  if (!ghost) return null;
   return (
-    <NodeToolbar nodeId={dropTargetId} isVisible position={Position.Top} offset={8}>
-      <div className="mm-drop-label nodrag nopan">
-        {t("canvas.makeChildOf", { topic: target?.topic?.trim() || t("common.topic") })}
+    <ViewportPortal>
+      <div
+        aria-hidden="true"
+        data-mm-drag-ghost="true"
+        style={{
+          position: "absolute",
+          left: ghost.x,
+          top: ghost.y,
+          minWidth: Math.max(56, ghost.w),
+          maxWidth: 220,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 6,
+          padding: "4px 10px",
+          borderRadius: 10,
+          background: "rgba(255, 255, 255, 0.78)",
+          border: `1.5px solid ${PREVIEW_BLUE}`,
+          color: "rgba(35, 33, 28, 0.72)",
+          boxShadow: "0 4px 14px rgba(43, 140, 255, 0.18)",
+          fontSize: 13,
+          fontWeight: 500,
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          pointerEvents: "none",
+          zIndex: 9,
+        }}
+      >
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+          {ghost.label || t("common.untitled")}
+        </span>
+        {ghost.count > 1 ? (
+          <span
+            style={{
+              flexShrink: 0,
+              minWidth: 18,
+              height: 18,
+              padding: "0 5px",
+              borderRadius: 999,
+              background: PREVIEW_BLUE,
+              color: "#fff",
+              fontSize: 11,
+              fontWeight: 700,
+              lineHeight: "18px",
+              textAlign: "center",
+            }}
+          >
+            {ghost.count}
+          </span>
+        ) : null}
       </div>
-    </NodeToolbar>
+    </ViewportPortal>
+  );
+}
+
+/** MindManager-style visual drag destination preview: a clean sky-blue branch connector + rounded
+ *  pill showing the exact child or sibling slot where the dragged topic will land on release. */
+export function DropPreview({
+  preview,
+  nodes,
+}: {
+  preview: DropPreviewSpec | null;
+  nodes: readonly TopicNode[];
+}) {
+  if (!preview) return null;
+  const target = nodes.find((m) => m.id === preview.id);
+  if (!target) return null;
+  const w = target.measured?.width ?? 0;
+  const h = target.measured?.height ?? 0;
+  if (w <= 0 || h <= 0) return null;
+  const x = target.position.x;
+  const y = target.position.y;
+  const st = target.data.condStyle
+    ? { ...target.data.condStyle, ...target.data.style }
+    : target.data.style;
+  const { underlineLeaf } = resolveLevelBox({
+    isRoot: target.data.isRoot,
+    geom: isGeometric(target.data.isRoot ? undefined : st?.shape),
+    depth: target.data.depth,
+    style: st,
+  });
+  const anchorY = underlineLeaf ? y + h - 1 : y + h / 2;
+
+  let pathD = "";
+  let pillX = 0;
+  let pillY = 0;
+  let pillH = PILL_H_CHILD;
+
+  if (preview.where === "child") {
+    if (preview.side === "right") {
+      pathD = `M ${x + w + 2} ${anchorY} L ${x + w + 30} ${anchorY}`;
+      pillX = x + w + 30;
+      pillY = anchorY - PILL_H_CHILD / 2;
+    } else if (preview.side === "left") {
+      pathD = `M ${x - 2} ${anchorY} L ${x - 30} ${anchorY}`;
+      pillX = x - 30 - PILL_W;
+      pillY = anchorY - PILL_H_CHILD / 2;
+    } else if (preview.side === "bottom") {
+      const cx = x + w / 2;
+      pathD = `M ${cx} ${y + h + 2} L ${cx} ${y + h + 24}`;
+      pillX = cx - PILL_W / 2;
+      pillY = y + h + 24;
+    } else {
+      const cx = x + w / 2;
+      pathD = `M ${cx} ${y - 2} L ${cx} ${y - 24}`;
+      pillX = cx - PILL_W / 2;
+      pillY = y - 24 - PILL_H_CHILD;
+    }
+  } else {
+    pillH = PILL_H_SIBLING;
+    const isBefore = preview.where === "before";
+    if (preview.side === "bottom" || preview.side === "top") {
+      const cy = y + h / 2;
+      pillY = cy - pillH / 2;
+      if (isBefore) {
+        pathD = `M ${x - 2} ${cy} L ${x - 16} ${cy}`;
+        pillX = x - 16 - PILL_W;
+      } else {
+        pathD = `M ${x + w + 2} ${cy} L ${x + w + 16} ${cy}`;
+        pillX = x + w + 16;
+      }
+    } else if (preview.side === "left") {
+      const slotY = isBefore ? y - 11 : y + h + 11;
+      const stemX = x + w + 16;
+      const r = 6;
+      const dirY = isBefore ? -1 : 1;
+      pathD = `M ${stemX} ${anchorY} L ${stemX} ${slotY - dirY * r} Q ${stemX} ${slotY} ${stemX - r} ${slotY} L ${x + w} ${slotY}`;
+      pillX = x + w - PILL_W;
+      pillY = slotY - pillH / 2;
+    } else {
+      const slotY = isBefore ? y - 11 : y + h + 11;
+      const stemX = x - 16;
+      const r = 6;
+      const dirY = isBefore ? -1 : 1;
+      pathD = `M ${stemX} ${anchorY} L ${stemX} ${slotY - dirY * r} Q ${stemX} ${slotY} ${stemX + r} ${slotY} L ${x} ${slotY}`;
+      pillX = x;
+      pillY = slotY - pillH / 2;
+    }
+  }
+
+  return (
+    <ViewportPortal>
+      <svg
+        aria-hidden="true"
+        data-mm-drop-preview={preview.where}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1,
+          height: 1,
+          overflow: "visible",
+          pointerEvents: "none",
+          zIndex: 8,
+        }}
+      >
+        <path
+          d={pathD}
+          fill="none"
+          stroke={PREVIEW_BLUE}
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <rect
+          x={pillX}
+          y={pillY}
+          width={PILL_W}
+          height={pillH}
+          rx={pillH / 2}
+          fill={PREVIEW_BLUE}
+        />
+      </svg>
+    </ViewportPortal>
   );
 }
 

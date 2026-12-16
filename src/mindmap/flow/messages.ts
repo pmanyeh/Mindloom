@@ -213,11 +213,6 @@ export const CANVAS_EN = {
     "Press {child} for a child · {sibling} for a sibling · double-click to rename",
   "canvas.coach.multiSelect": "{shift}-drag the canvas to select several topics",
   "canvas.coach.touchKeys": "Tap a topic, then {add} to add a child · double-tap a topic to rename",
-
-  // Drag-to-reparent label. Was hardcoded and invisible to the guard — no detector matches JSX text
-  // that is broken up by an interpolation — and the component shadowed `t` with a local, so migrating
-  // it needed the rename above.
-  "canvas.makeChildOf": "↳ Make child of “{topic}”",
 } as const satisfies Catalogue;
 
 export type CanvasKey = keyof typeof CANVAS_EN;

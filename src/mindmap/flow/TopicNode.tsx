@@ -785,8 +785,8 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
         // lift so the node reads as interactive (#5). Canvas-only (exports never render selection or
         // hover), so it carries no canvas==export risk.
         boxShadow: dropTarget
-          ? // Drag-to-reparent target: a bold emerald ring so the drop destination is unmistakable.
-            "0 0 0 3px #1b8a5e, 0 0 0 8px rgba(27,138,94,0.25), 0 8px 22px rgba(40,30,16,0.18)"
+          ? // Drag-to-reparent target (MindManager-style): crisp sky-blue double ring.
+            "0 0 0 2.5px var(--mm-node-bg, #ffffff), 0 0 0 5px #2b8cff, 0 6px 18px rgba(43,140,255,0.22)"
           : selected
             ? `0 0 0 2px ${ringColor}, 0 0 0 6px ${ringColor}33, 0 8px 22px rgba(40,30,16,0.16)`
             : hovered

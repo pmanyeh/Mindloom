@@ -36,4 +36,50 @@ describe("resolveDropTarget", () => {
     const ex = new Set<string>(["drag", "a"]);
     expect(resolveDropTarget(nodes, "drag", ex, { x: 240, y: 10 }, "root")).toBeNull();
   });
+
+  it("proximity halo: snaps to outward child zone without colliding over the target topic text", () => {
+    // Drag centre at (340, 20) — 40px to the right of "a" (200..300, 0..40) → nests as child of "a".
+    expect(resolveDropTarget(nodes, "drag", noExclude, { x: 330, y: 10 }, "root")).toEqual({
+      id: "a",
+      where: "child",
+    });
+    // Left-growing node: outward child zone is to its LEFT.
+    const leftNodes = [
+      ...nodes,
+      {
+        id: "leftA",
+        position: { x: -300, y: 0 },
+        measured: { width: 100, height: 40 },
+        data: { tipLeft: true, tipSide: "left" as const },
+      },
+    ];
+    expect(resolveDropTarget(leftNodes, "drag", noExclude, { x: -350, y: 10 }, "root")).toEqual({
+      id: "leftA",
+      where: "child",
+    });
+  });
+
+  it("proximity halo: snaps to above/below sibling gaps cleanly outside the target box", () => {
+    // Drag centre at (250, -14) — 14px above "a" → sibling before "a".
+    expect(resolveDropTarget(nodes, "drag", noExclude, { x: 240, y: -24 }, "root")).toEqual({
+      id: "a",
+      where: "before",
+    });
+    // Drag centre at (250, 54) — 14px below "a" → sibling after "a".
+    expect(resolveDropTarget(nodes, "drag", noExclude, { x: 240, y: 44 }, "root")).toEqual({
+      id: "a",
+      where: "after",
+    });
+  });
+
+  it("proximity halo: snaps to either left or right side of the root topic", () => {
+    expect(resolveDropTarget(nodes, "drag", noExclude, { x: -50, y: 10 }, "root")).toEqual({
+      id: "root",
+      where: "child",
+    });
+    expect(resolveDropTarget(nodes, "drag", noExclude, { x: 130, y: 10 }, "root")).toEqual({
+      id: "root",
+      where: "child",
+    });
+  });
 });
