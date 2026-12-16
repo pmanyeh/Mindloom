@@ -1,8 +1,8 @@
 # MindManager Product Parity Matrix
 
-日期：2026-12-08；v2.0 Phase 2 規劃基線＋P4-B1 觀測更新（`MM-BEH-001`）。MindMap Studio 稽核基準：`ce8b8ac`。已觀測參考環境：**MindManager 20.1.231 (64-bit, 2020-01-24) / Windows 11 / zh-CN UI / 英文半形（`MM-BEH-001`, 單次 trial T1，repeatability 尚待 T2 複測，依 protocol 不標 `VERIFIED`）**；其餘未涵蓋項目仍維持 `UNKNOWN`。
+日期：2026-12-16；v2.0 Phase 2 規劃基線＋Phase 4（P4-B1／P4-B2）觀測與實作更新（`MM-BEH-001`、`MM-BEH-002`）。已觀測參考環境：**MindManager 20.1.231 (64-bit, 2020-01-24) / Windows 11 / zh-CN UI（`MM-BEH-001`, `MM-BEH-002`, 單次 trial T1，repeatability 尚待 T2 複測，依 protocol 不標 `VERIFIED`）**；其餘未涵蓋項目仍維持 `UNKNOWN`。
 
-Evidence 中 E00–E14 指向 [能力基線的 source／test 索引](MINDMAP_STUDIO_CAPABILITY_BASELINE.md)，`MM-BEH-001` 指向 [MM-BEH-001 觀測紀錄](../../research/mindmanager/MM-BEH-001-topic-create/observations.md)。未經實機觀測的項目不作跨產品推定。
+Evidence 中 E00–E14 指向 [能力基線的 source／test 索引](MINDMAP_STUDIO_CAPABILITY_BASELINE.md)，`MM-BEH-001` 指向 [MM-BEH-001 觀測紀錄](../../research/mindmanager/MM-BEH-001-topic-create/observations.md)，`MM-BEH-002` 指向 [MM-BEH-002 觀測紀錄](../../research/mindmanager/MM-BEH-002-nav-delete-selection/observations.md)。未經實機觀測的項目不作跨產品推定。
 
 ## 狀態與優先順序
 
@@ -46,7 +46,7 @@ P0＝資料安全／授權前置；P1＝高頻編輯、選取、焦點、檔案�
 | B | Floating topic | UNKNOWN | floating tree、新增／detach、canvas 入口 | 不與 callout 混淆 | E03、E07 | 巡覽／落點／parent 規則未知 | P2 | BASELINE_EXISTS |
 | B | Text editing | 20.1.231 (T1): 編輯中 Enter 只提交留選取；Shift+Enter 換行；blur 提交並清空選取 | contentEditable、rich/plain、IME guard、Shift+Enter 換行、Enter 提交留選取 | 編輯／輸入法／提交契約可測試 | E03、E04、MM-BEH-001 | 已依 T1 對齊；中文 IME 實機仍待查 | P1 | IMPLEMENTED |
 | B | Rename | 20.1.231 (T1): F2 與雙擊進入編輯皆全選文字；直接打字覆蓋 | F2、雙擊全選、type-to-edit 覆蓋 | 對齊 seed／selection／focus | E03、E04、MM-BEH-001 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
-| B | Delete | UNKNOWN | 刪除分支／多選，更新相關物件 | 可復原、不遺失非目標資料 | E03、E13 | 刪除後 anchor／DOM focus 未比對 | P1 | BASELINE_EXISTS |
+| B | Delete | 20.1.231 (T1): 刪中間 B→選 C、刪末 C→選 B、刪唯一子節點→選母節點；Backspace 為返回上次焦點 | deleteNode 同側優先（C→B→parent）、多選 deleteNodes、Backspace 走 navBack | 可復原、不遺失非目標資料 | E03、E13、MM-BEH-002 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
 | B | Duplicate | UNKNOWN | branch clipboard／duplicate branch | 複製範圍、ID／選取規則可測試 | E03、E13 | 參考涵蓋物件與位置未知 | P2 | BASELINE_EXISTS |
 | B | Reparent | UNKNOWN | pure move／indent／outdent | 保留 tree invariant 與內容 | E03、E06 | 參考 cycle／root／multi 規則未知 | P1 | BASELINE_EXISTS |
 | B | Reorder | UNKNOWN | 同層移動、drop before／after、outline drag | 順序與回饋一致 | E03、E06 | 參考命令及插入指示未知 | P1 | BASELINE_EXISTS |
@@ -60,13 +60,13 @@ P0＝資料安全／授權前置；P1＝高頻編輯、選取、焦點、檔案�
 | C | Tab | 20.1.231 (T1): 畫布巡覽至子／下一節點（Root→A、A→A1）；編輯中無反應 | 畫布可見樹前序前進巡覽；編輯中消費按鍵不離焦 | 跨狀態結果一致可解釋 | E03、E04、MM-BEH-001 | 已依 T1 對齊；葉節點邊界待查 | P1 | IMPLEMENTED |
 | C | Shift+Tab | 20.1.231 (T1): 畫布往上方節點或上層巡覽；編輯中無反應 | 畫布可見樹前序往回巡覽；編輯中消費按鍵不離焦（outdent 保留 Alt+Shift+←） | 依觀測對齊巡覽且不誤觸 outdent | E04、MM-BEH-001 | 已依 T1 對齊；展開分支前兄弟邊界待查 | P1 | IMPLEMENTED |
 | C | Insert | 20.1.231 (T1): 畫布建子節點；編輯中提交並建子節點 | 畫布 addChild；編輯中 commitAndAddChild（皆選取新節點） | 依觀測補齊子節點建立快捷鍵 | E04、MM-BEH-001 | 已依 T1 對齊；編輯中 Insert Undo 深度待查 | P1 | IMPLEMENTED |
-| C | Delete | UNKNOWN | Canvas delete／Backspace；editor 文字操作 | 刪除與文字輸入隔離 | E03、E04 | 焦點、範圍及 root 規則待查 | P1 | BASELINE_EXISTS |
+| C | Delete | 20.1.231 (T1): Delete 刪節點（焦點 C→B→parent）；未編輯按 Backspace 回到上次焦點 | Delete 刪除選取；Backspace 走 navBack（編輯中仍為退格） | 刪除與文字輸入隔離 | E03、E04、MM-BEH-002 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
 | C | F2 | 20.1.231 (T1): 進入編輯並全選文字 | rename 進入編輯並全選 | 進入編輯後的文字選取／focus | E03、E04、MM-BEH-001 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
 | C | Escape | 20.1.231 (T1): 編輯既有還原原字、編輯新建還原預設字並保留節點、未編輯新建保留節點，皆留選取 | cancelEdit 還原既有／預設字並阻擋 unmount blur；未編輯新建維持保留 | 取消不刪新建節點、不誤存取消文字 | E03、E04、E13、MM-BEH-001 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
-| C | Arrow keys | UNKNOWN | Logical parent／first child／siblings；central tree | 逐分支／collapsed／floating 觀測 | E03、E04 | 不能當作視覺方向 parity | P1 | BASELINE_EXISTS |
-| C | Ctrl+C | UNKNOWN | Canvas 複製 branch；editor 原生文字 | clipboard 範圍與feedback 明確 | E04、E13 | OS 與內部 clipboard 行為參考未知 | P1 | BASELINE_EXISTS |
-| C | Ctrl+X | UNKNOWN | Router 未見 branch cut；文字框可走原生剪下 | 先確認結構／文字兩種意圖 | E04、E13 | 未確認 branch cut，不宣稱全域不存在 | P1 | UNKNOWN |
-| C | Ctrl+V | UNKNOWN | Window paste 可處理圖片／文字；內部 branch 為 Ctrl+Shift+V | 依內容型別與狀態決定路徑 | E08、E13 | 瀏覽器權限／參考預期未知 | P1 | PARTIAL |
+| C | Arrow keys | 20.1.231 (T1): 視覺方向巡覽、Root 左右入各半、外側展開收合節點、↑↓不跨左右半 | `arrowNavigate` 視覺方向＋自動展開＋跨分支採使用者核可「同開啟層級／無則往上一層」規則 | 視覺方向與展開一致 | E03、E04、MM-BEH-002 | 已依 T1 實作（Q5-4 採刻意優化規則；待 T2 複測） | P1 | IMPLEMENTED |
+| C | Ctrl+C | 實機使用對齊 | Canvas 複製 branch（含 OS 剪貼簿純文字大綱同步）；editor 原生文字 | clipboard 範圍與feedback 明確 | E04、E13 | 已支援單選／多選複製並同步純文字大綱 | P1 | IMPLEMENTED |
+| C | Ctrl+X | 實機使用對齊 | Canvas 剪下 branch（複製＋單次 Undo 刪除，阻擋剪下 root）；editor 原生剪下 | 結構／文字意圖分流 | E04、E13 | 已支援單選／多選剪下 | P1 | IMPLEMENTED |
+| C | Ctrl+V | 實機使用對齊 | Window paste 依新鮮度分流內部 branch 貼上、圖片與外部大綱；IME standby 不誤攔 | 依內容型別與狀態決定路徑 | E08、E13 | 已支援無損貼上與外部貼上並行 | P1 | IMPLEMENTED |
 | C | Ctrl+Z | 20.1.231 (T1): 新建+輸入+Enter 後第1次退回預設字留選取、第2次刪節點回原選取；既有改字1次還原 | 兩段式 snapshot history（建立與改字分離），還原 doc 與 anchor | 文字／結構歷史邊界明確 | E04、E13、MM-BEH-001 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
 | C | Ctrl+Y | 20.1.231 (T1): Ctrl+Y 恢復輸入文字與選取；Windows 上 Ctrl+Shift+Z 無效 | Canvas redo 支援 Ctrl/⌘+Y（並保留跨平台 Ctrl/⌘+Shift+Z 不衝突別名） | 恢復內容與必要選取 | E04、E13、MM-BEH-001 | 已依 T1 對齊（保留跨平台別名） | P1 | IMPLEMENTED |
 
@@ -74,13 +74,13 @@ P0＝資料安全／授權前置；P1＝高頻編輯、選取、焦點、檔案�
 
 | Area | Feature | MindManager Reference | MindMap Studio Current | Mindloom Target | Evidence | Gap | Priority | Status |
 |---|---|---|---|---|---|---|---|---|
-| D | Click | UNKNOWN | 單一 anchor，清 edge／overlay 等 | 單選與 inspector 同步 | E05 | 參考互斥規則未知 | P1 | BASELINE_EXISTS |
-| D | Ctrl-click | UNKNOWN | React Flow modified toggle | 多選 anchor 與集合明確 | E05 | 參考 add／toggle 規則未知 | P1 | BASELINE_EXISTS |
-| D | Shift-click | UNKNOWN | 同 modified selection 路徑 | 不預設等於 range select | E05 | 參考 range／toggle 未知 | P1 | BASELINE_EXISTS |
-| D | Rubber-band | UNKNOWN | Shift-drag 框選 | 命中與平移不衝突 | E05、E06 | 包含／相交模式待實機觀測 | P2 | BASELINE_EXISTS |
-| D | Multi-selection | UNKNOWN | selectedIds 與 anchor；bulk inspector | 批次操作不誤改未選物件 | E03、E05 | mixed fields／樹範圍待比對 | P1 | BASELINE_EXISTS |
-| D | Parent／child navigation | UNKNOWN | `nextSelectionId` central tree | 展開／折疊／分支方向有規格 | E03、E04 | floating 與視覺左右仍待查 | P1 | PARTIAL |
-| D | Selection after create／delete | 20.1.231 (T1, create): 建立後選取新節點；第2次 Undo 回原節點（delete 仍 UNKNOWN） | create 選取新節點（非編輯）；ops selectId、anchor restore | 記錄每次操作後的選取 | E03、E13、MM-BEH-001 | create 已依 T1 對齊；delete 焦點（Q4）仍待查 | P1 | PARTIAL |
+| D | Click | 20.1.231 (T1): 單選顯示藍色外框與四向 `+` 標籤（不因 hover 彈出） | 單選顯示 `.mm-sel-frame` 與四向 `+`、清 edge／overlay 等 | 單選與 inspector 同步 | E05、MM-BEH-002 | 已依實機截圖與操作對齊 | P1 | IMPLEMENTED |
+| D | Ctrl-click | 20.1.231 (T1): 點 A 再 Ctrl+點 C 只選 A 與 C | React Flow Ctrl/⌘-click 單顆切換 | 多選 anchor 與集合明確 | E05、MM-BEH-002 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
+| D | Shift-click | 20.1.231 (T1): 同層 [A,B,C,D] 點 A 再 Shift+點 C 連選 A,B,C | `siblingRangeIds` 支援同層連續區間選取（雙側主分支分半） | 連選區間與 anchor 穩定 | E05、MM-BEH-002 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
+| D | Rubber-band | 20.1.231 (T1): 空白處左鍵拖曳框選（碰到即選）、右鍵拖曳平移畫布 | `selectionOnDrag`＋`SelectionMode.Partial`＋右鍵拖曳平移（拖曳抑止右鍵選單，純右鍵保留選單） | 框選與平移不衝突 | E05、E06、MM-BEH-002 | 已依 T1 對齊（待 T2 複測） | P2 | IMPLEMENTED |
+| D | Multi-selection | 20.1.231 (T1): 支援框選／Shift 連選／Ctrl 切換，批次操作與右鍵選單 | selectedIds 與 anchor；bulk inspector／剪貼／刪除／拖曳 | 批次操作不誤改未選物件 | E03、E05、MM-BEH-002 | 已完成多選主流程（待 T2 複測） | P1 | IMPLEMENTED |
+| D | Parent／child navigation | 20.1.231 (T1): 視覺左右出入、自動展開收合節點、↑↓不跨左右半 | `arrowNavigate`（支援雙側／單側／組織圖／自動展開） | 展開／折疊／分支方向有規格 | E03、E04、MM-BEH-002 | 已依 T1 實作（浮動跨樹待後續） | P1 | IMPLEMENTED |
+| D | Selection after create／delete | 20.1.231 (T1): 建立選新節點；刪除選下一個同側兄弟→上一個→母節點 | create 選新節點；deleteNode 同側優先 C→B→parent | 記錄每次操作後的選取 | E03、E13、MM-BEH-001、MM-BEH-002 | create／delete 均已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
 | D | Focus after edit | 20.1.231 (T1): Enter／Escape 退出編輯留原節點選取；點空白 blur 提交並無選取 | Inline／canvas／panel 事件協調，阻擋 unmount blur 競態 | 輸入不落入錯誤表面 | E03、E04、MM-BEH-001 | 已依 T1 對齊（待 T2 複測） | P1 | IMPLEMENTED |
 
 ## E. Drag/drop
@@ -92,7 +92,7 @@ P0＝資料安全／授權前置；P1＝高頻編輯、選取、焦點、檔案�
 | E | Reparent | UNKNOWN | tree move 保護 root／自身子孫 | 安全且可 Undo | E03、E06 | 參考展開／focus 規則未知 | P1 | BASELINE_EXISTS |
 | E | Reorder | UNKNOWN | Canvas／Outline 都有 before／after | 兩種表面順序語義一致 | E03、E06 | 參考跨左右分支規則未知 | P1 | BASELINE_EXISTS |
 | E | Drop zones | UNKNOWN | dragged node 中心命中目標 rect | 可重現區域測試 | E06 | 閾值／重疊優先序需觀測 | P2 | BASELINE_EXISTS |
-| E | Insertion indicators | UNKNOWN | child ring／sibling insertion line | 指示與實際操作一致 | E03、E06 | 參考視覺提示未比對 | P2 | BASELINE_EXISTS |
+| E | Insertion indicators | 20.1.231 截圖對照：靜態樹＋半透明 Ghost＋藍色目標環與分支插槽提示 | `DragGhost`＋`DropPreview`（樹狀拖曳期間原節點與線段不動，放開才整組搬移） | 指示與實際操作一致 | E03、E06 | 已依截圖對齊 | P2 | IMPLEMENTED |
 | E | Invalid drop | UNKNOWN | 無有效目標回復 projection；cycle guard | 不變更內容／tree | E03、E06 | 參考回彈／feedback 未知 | P1 | BASELINE_EXISTS |
 | E | Multi-selection drag | UNKNOWN | tree selection move／freeform group position | 按模式記錄 maximal branches | E03、E06 | group 與 single 語義待比對 | P2 | PARTIAL |
 
@@ -155,7 +155,7 @@ P0＝資料安全／授權前置；P1＝高頻編輯、選取、焦點、檔案�
 | J | Search | UNKNOWN | Find／replace、跨map／note查詢 | 作用域與focus契約 | E01、E11 | 參考命中／替換規則未知 | P2 | BASELINE_EXISTS |
 | J | Filter | UNKNOWN | Power Filter、saved filters、dim | 先確認dim／hide／selection互動 | E02、E11 | 參考filter語義未知 | P2 | BASELINE_EXISTS |
 | J | Focus | UNKNOWN | focus／isolate／drill／fit | 分清三種視圖操作 | E03、E11 | 參考名稱／返回狀態未知 | P1 | BASELINE_EXISTS |
-| J | Collapse／expand | UNKNOWN | 節點／全部／level命令 | 巡覽與可見性一致 | E03、E04 | 參考深度與選取規則未知 | P1 | BASELINE_EXISTS |
+| J | Collapse／expand | 20.1.231 截圖對照：常駐外置分岔開關、單幀同步展開收合 | 節點外置常駐 `−`／`(N)` 膠囊、快取量測尺寸單幀原子收合展開 | 巡覽與可見性一致 | E03、E04 | 已依截圖與實機手感對齊 | P1 | IMPLEMENTED |
 | J | Outline | UNKNOWN | editable Outline／drag／selection | 與canvas共享tree | E02、E06、E11 | 參考快捷鍵／selection同步未知 | P2 | BASELINE_EXISTS |
 | J | Bookmarks（如適用） | UNKNOWN | saved views、pinned maps、nav history | 先辨識是否為同一產品概念 | E00、E01、E11 | 未確認等同參考bookmark | P3 | UNKNOWN |
 | J | Map parts | UNKNOWN | MAP_PARTS builders／插入命令 | 重用templates與subtree操作 | E01、E03、E11 | 參考library／插入位置未知 | P2 | BASELINE_EXISTS |

@@ -1262,6 +1262,23 @@
 .mm-space-pan .react-flow__node {
   pointer-events: none !important;
 }
+/* Left-drag on empty canvas is marquee box-select (right-drag / Space+left-drag pans), so use the
+   default pointer cursor on the pane instead of React Flow's grab hand. */
+.react-flow__pane.draggable {
+  cursor: default;
+}
+.react-flow__pane.dragging {
+  cursor: grabbing;
+}
+/* MindManager-style marquee: crisp blue box while dragging; hide React Flow's persistent dashed
+   multi-select wrapper after release so only the selected topics carry highlight rings. */
+.react-flow__selection {
+  background: rgba(43, 140, 255, 0.1);
+  border: 1px solid #2b8cff;
+}
+.react-flow__nodesselection {
+  display: none !important;
+}
 .mm-space-pan .react-flow__pane {
   cursor: grab;
 }

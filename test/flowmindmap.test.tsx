@@ -1688,4 +1688,65 @@ describe("FlowMindMap canvas", () => {
     expect(onHistory).toHaveBeenCalledWith(false, false); // nothing to undo/redo on a fresh mount
     expect(h.getSession().history.past).toHaveLength(0);
   });
+
+  it("P4-B2: Backspace returns to previous focus without deleting, outward arrow auto-expands, Shift+Click range-selects, and right-drag suppresses context menu", () => {
+    const doc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "p4b2",
+      title: "Root",
+      root: {
+        id: "root",
+        topic: "Root",
+        children: [
+          {
+            id: "r1",
+            topic: "R1",
+            side: "right",
+            collapsed: true,
+            children: [
+              { id: "r1a", topic: "R1a", children: [] },
+              { id: "r1b", topic: "R1b", children: [] },
+              { id: "r1c", topic: "R1c", children: [] },
+              { id: "r1d", topic: "R1d", children: [] },
+            ],
+          },
+          { id: "l1", topic: "L1", side: "left", children: [] },
+        ],
+      },
+    };
+    const onSelectionCount = vi.fn();
+    const { container, onChange, onSelect } = mount(doc, { onSelectionCount });
+
+    // Q5-1 + Q5-3: Select Root → ArrowRight selects R1 → ArrowRight auto-expands R1 and selects R1a
+    run(() => fireEvent.click(nodeEl(container, "root")));
+    run(() => fireEvent.keyDown(document, { key: "ArrowRight" }));
+    expect(onSelect.mock.calls.at(-1)?.[0]?.id).toBe("r1");
+    run(() => fireEvent.keyDown(document, { key: "ArrowRight" }));
+    expect((onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].collapsed).toBeFalsy();
+    expect(onSelect.mock.calls.at(-1)?.[0]?.id).toBe("r1a");
+
+    // Q4-4: Backspace steps focus back (r1a → r1) without deleting r1a
+    const docBeforeBack = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    run(() => fireEvent.keyDown(document, { key: "Backspace" }));
+    expect(onSelect.mock.calls.at(-1)?.[0]?.id).toBe("r1");
+    expect(onChange.mock.calls.at(-1)?.[0]).toBe(docBeforeBack);
+
+    // D-2: Click r1a, then Shift+Click r1c → selects contiguous range [r1a, r1b, r1c] (3 topics)
+    run(() => fireEvent.click(nodeEl(container, "r1a")));
+    run(() => fireEvent.click(nodeEl(container, "r1c"), { shiftKey: true }));
+    expect(onSelectionCount.mock.calls.at(-1)?.[0]).toBe(3);
+
+    // D-1: Right-drag pan (>4px) suppresses the trailing contextmenu; clean right-click still opens it
+    const canvas = container.querySelector("#mm-canvas") as HTMLElement;
+    run(() => fireEvent.mouseDown(canvas, { button: 2, buttons: 2, clientX: 100, clientY: 100 }));
+    run(() => fireEvent.mouseMove(canvas, { button: 2, buttons: 2, clientX: 130, clientY: 100 }));
+    run(() => fireEvent.mouseUp(canvas, { button: 2, buttons: 0, clientX: 130, clientY: 100 }));
+    run(() => fireEvent.contextMenu(nodeEl(container, "r1")));
+    expect(openMenu()).toBeNull();
+    // Clean right-click (no drag) opens the node context menu normally
+    run(() => fireEvent.mouseDown(canvas, { button: 2, buttons: 2, clientX: 100, clientY: 100 }));
+    run(() => fireEvent.mouseUp(canvas, { button: 2, buttons: 0, clientX: 100, clientY: 100 }));
+    run(() => fireEvent.contextMenu(nodeEl(container, "r1")));
+    expect(openMenu()).toBeTruthy();
+  });
 });

@@ -4,11 +4,13 @@ import {
   type NodeChange,
   ReactFlow,
   ReactFlowProvider,
+  SelectionMode,
   ViewportPortal,
   useEdgesState,
   useNodesInitialized,
   useNodesState,
   useReactFlow,
+  useStoreApi,
 } from "@xyflow/react";
 import {
   type CSSProperties,
@@ -91,6 +93,7 @@ import { keyIntent } from "./flow/keyIntent";
 import { computeLayout, estimateSizeOf } from "./flow/layout";
 import type { LinkCandidate } from "./flow/linkAutocomplete";
 import { LinkEditContext } from "./flow/linkEdit";
+import { arrowNavigate, siblingRangeIds } from "./flow/navigation";
 import { FIT_MAX_ZOOM } from "./flow/nodeChrome";
 import { countDescendants, subtreeIds, walkTree as walkNodeTree } from "./flow/nodeWalk";
 import {
@@ -138,7 +141,6 @@ import {
   moveInTree,
   moveSelectionInTree,
   moveSibling,
-  nextSelectionId,
   nextTabSelectionId,
   outdent,
   pasteBranch,
@@ -439,6 +441,19 @@ function FlowInner({
   // so holding space makes every node pointer-inert (via the `.mm-space-pan` wrapper class), letting the
   // drag fall through to the pane's pan even over a topic, with a grab cursor. Matches Figma / XMind.
   const [spacePan, setSpacePan] = useState(false);
+  // Canvas landmark ref (used by keyboard navigation to pan only when the target is off-screen).
+  const canvasElRef = useRef<HTMLElement | null>(null);
+  // Right-button drag-to-pan guard (D-1): dragging > 4px with right mouse button pans the canvas
+  // and suppresses the trailing contextmenu event; a clean right-click still opens the context menu.
+  const rightDragRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const suppressContextMenuRef = useRef(false);
+  // Timestamp of the last marquee drag end so a trailing synthetic/browser click on the pane
+  // right after releasing a marquee box never clears the freshly selected nodes.
+  const marqueeEndAtRef = useRef(0);
+  // Defer React/App-level selection propagation while a marquee box is actively being dragged so
+  // sweeping across many topics stays 60fps with zero first-pixel hitch; commit once on release.
+  const marqueeActiveRef = useRef(false);
+  const pendingMarqueeRef = useRef<{ id: string }[] | null>(null);
   // The corner minimap (toggled from the status bar's zoom menu); the choice persists. Off by default
   // everywhere — it covered topics in the bottom-right corner of even a 7-topic map — but an explicit
   // stored choice wins.
@@ -486,6 +501,7 @@ function FlowInner({
     zoomIn,
     zoomOut,
   } = useReactFlow();
+  const rfStore = useStoreApi();
   const initialized = useNodesInitialized();
 
   // Refs so the stable callbacks below always read the latest values.
@@ -734,6 +750,23 @@ function FlowInner({
     setSelectedIds(id ? new Set([id]) : new Set());
   }, []);
 
+  // Per-canvas focus history for Backspace navigation (observed MindManager 20.1.231, MM-BEH-002).
+  // Records every distinct focused topic id; Backspace steps back to the previous surviving topic.
+  const focusHistoryRef = useRef<string[]>([]);
+  const navigatingBackRef = useRef(false);
+  useEffect(() => {
+    if (!selectedId) return;
+    if (navigatingBackRef.current) {
+      navigatingBackRef.current = false;
+      return;
+    }
+    const hist = focusHistoryRef.current;
+    if (hist[hist.length - 1] !== selectedId) {
+      hist.push(selectedId);
+      if (hist.length > 100) hist.splice(0, hist.length - 100);
+    }
+  }, [selectedId]);
+
   // Select a free background shape / container (Tier 4 items 23 + 22): clear the node / edge / overlay
   // channels (mutual exclusion) and set the shape as the active object.
   const selectShape = useCallback(
@@ -752,8 +785,8 @@ function FlowInner({
   // Mirror React Flow's own selection (marquee drag-select + Shift/Ctrl-click) into our set. Guarded
   // by a set-equality check so the round-trip with the selection-flag effect can't loop: once the
   // flags match the set, RF re-fires this with the same ids and we bail.
-  const onSelectionChange = useCallback(
-    ({ nodes: selNodes }: { nodes: { id: string }[] }) => {
+  const commitSelectionNodes = useCallback(
+    (selNodes: { id: string }[]) => {
       const ids = new Set(selNodes.map((n) => n.id));
       const cur = selectedIdsRef.current;
       if (ids.size === cur.size && [...ids].every((x) => cur.has(x))) return;
@@ -773,6 +806,17 @@ function FlowInner({
       fireSelect(anchor);
     },
     [fireSelect, clearEdgeSelection, clearOverlaySelection],
+  );
+
+  const onSelectionChange = useCallback(
+    ({ nodes: selNodes }: { nodes: { id: string }[] }) => {
+      if (marqueeActiveRef.current || rfStore.getState().userSelectionActive) {
+        pendingMarqueeRef.current = selNodes;
+        return;
+      }
+      commitSelectionNodes(selNodes);
+    },
+    [commitSelectionNodes, rfStore],
   );
 
   // Push the current undo/redo depths up so the Row-1 undo/redo buttons can live-enable/disable (#8).
@@ -1173,6 +1217,33 @@ function FlowInner({
       else sync(docRef.current); // snap back to the computed layout
     },
     [apply, sync, findDropTarget, snapFor, getNodes],
+  );
+
+  // Keyboard-friendly selection: select the target without resetting zoom; pan only if off-screen.
+  const selectNodeById = useCallback(
+    (id: string) => {
+      const n = getNodes().find((m) => m.id === id);
+      if (!n) return;
+      selectOnly(id);
+      fireSelect(id);
+      const rect = canvasElRef.current?.getBoundingClientRect();
+      if (!rect || rect.width === 0 || rect.height === 0) return;
+      const vp = getViewport();
+      const w = n.measured?.width ?? n.initialWidth ?? 0;
+      const h = n.measured?.height ?? n.initialHeight ?? 0;
+      const sx1 = n.position.x * vp.zoom + vp.x;
+      const sy1 = n.position.y * vp.zoom + vp.y;
+      const sx2 = (n.position.x + w) * vp.zoom + vp.x;
+      const sy2 = (n.position.y + h) * vp.zoom + vp.y;
+      const pad = 40;
+      if (sx1 < pad || sy1 < pad || sx2 > rect.width - pad || sy2 > rect.height - pad) {
+        setCenter(n.position.x + w / 2, n.position.y + h / 2, {
+          zoom: vp.zoom,
+          duration: reducedMotionRef.current ? 0 : 120,
+        });
+      }
+    },
+    [getNodes, getViewport, fireSelect, setCenter, selectOnly],
   );
 
   // Centre + select a node by id (shared by the imperative handle and the in-map jump links).
@@ -1913,7 +1984,7 @@ function FlowInner({
         }
         case "tabNav": {
           const next = nextTabSelectionId(docRef.current, intent.id, intent.backward);
-          if (next) focusNodeById(next);
+          if (next) selectNodeById(next);
           break;
         }
         // Indent / outdent apply to the WHOLE selection (one undo step) when several are selected —
@@ -1939,6 +2010,23 @@ function FlowInner({
         case "delete":
           deleteSelectionWithUndo();
           break;
+        case "navBack": {
+          // Backspace: return to the previous surviving focused topic (MM-BEH-002 Q4-4).
+          const hist = focusHistoryRef.current;
+          const cur = selectedRef.current;
+          const visible = new Set(getNodes().map((n) => n.id));
+          while (hist.length > 0 && hist[hist.length - 1] === cur) hist.pop();
+          while (hist.length > 0) {
+            const candidate = hist[hist.length - 1];
+            if (candidate !== cur && visible.has(candidate)) {
+              navigatingBackRef.current = true;
+              selectNodeById(candidate);
+              break;
+            }
+            hist.pop();
+          }
+          break;
+        }
         case "openNote":
           editingApi.openNote(intent.id);
           break;
@@ -1949,8 +2037,15 @@ function FlowInner({
           startEdit(intent.id, intent.seed);
           break;
         case "selectDir": {
-          const next = nextSelectionId(docRef.current, intent.id, intent.dir);
-          if (next) focusNodeById(next);
+          const kind = docRef.current.meta?.freeform ? "freeform" : directionRef.current;
+          const nav = arrowNavigate(docRef.current, intent.id, intent.dir, kind);
+          if (!nav) break;
+          if (nav.expandId) {
+            const r = toggleCollapse(docRef.current, nav.expandId);
+            if (r.doc !== docRef.current) apply({ doc: r.doc, selectId: nav.targetId });
+          } else {
+            selectNodeById(nav.targetId);
+          }
           break;
         }
         case "cutBranch": {
@@ -2024,7 +2119,7 @@ function FlowInner({
     redoAction,
     deleteSelectionWithUndo,
     startEdit,
-    focusNodeById,
+    selectNodeById,
     editingApi,
     fitView,
     getNodes,
@@ -2547,6 +2642,7 @@ function FlowInner({
           // ReactFlow SVG graph is an anonymous box) and the skip-link has a target (#mm-canvas).
           // A <section> with an accessible name is a navigable landmark — better than role on a div.
           id="mm-canvas"
+          ref={canvasElRef}
           // `mm-space-pan` (A1): while the space bar is held, editor.css makes topics pointer-inert and
           // shows a grab/grabbing cursor so a left drag pans from anywhere, even over a topic.
           // `mm-view-only`: editor.css hides the node editing affordances in View mode.
@@ -2618,10 +2714,53 @@ function FlowInner({
               apply(addFloatingTopic(docRef.current, ""), true);
             }
           }}
+          // With `selectionOnDrag`, React Flow's Pane only invokes onPaneClick from pointerup, not
+          // bare synthetic click events. Catch clean bare-pane clicks here (ignoring any click right
+          // after a marquee drag finishes) so clearing selection works uniformly across pointer + AT.
+          onClick={(e) => {
+            if (
+              (e.target as HTMLElement)?.classList?.contains("react-flow__pane") &&
+              Date.now() - marqueeEndAtRef.current > 100
+            ) {
+              setLinkingFrom(null);
+              selectOnly(null);
+              fireSelect(null);
+              clearEdgeSelection();
+              clearOverlaySelection();
+              setSelectedShapeId(null);
+              setMenu(null);
+            }
+          }}
+          onMouseDownCapture={(e) => {
+            if (e.button === 2) {
+              rightDragRef.current = { x: e.clientX, y: e.clientY, moved: false };
+              suppressContextMenuRef.current = false;
+            }
+          }}
+          onMouseMoveCapture={(e) => {
+            const d = rightDragRef.current;
+            if (!d) return;
+            if ((e.buttons & 2) === 0) {
+              rightDragRef.current = null;
+              return;
+            }
+            if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) {
+              d.moved = true;
+              suppressContextMenuRef.current = true;
+            }
+          }}
+          onMouseUpCapture={(e) => {
+            if (e.button === 2) rightDragRef.current = null;
+          }}
           // Right-click the bare pane → a canvas menu (add topic / paste branch / fit / reset zoom). The
           // pane-target guard means a right-click on a node still gets the node menu (onNodeContextMenu)
-          // and never a stray pane menu.
+          // and never a stray pane menu. Right-drag pan suppresses the trailing context menu.
           onContextMenu={(e) => {
+            if (suppressContextMenuRef.current) {
+              e.preventDefault();
+              suppressContextMenuRef.current = false;
+              return;
+            }
             if ((e.target as HTMLElement)?.classList?.contains("react-flow__pane")) {
               e.preventDefault();
               setMenu(null);
@@ -2692,11 +2831,26 @@ function FlowInner({
             fitView={!mountSession.current?.viewport}
             fitViewOptions={FIT_VIEW_OPTIONS}
             defaultViewport={mountSession.current?.viewport}
-            // Left-drag the background to pan (the gesture most people reach for first); the +/−/fit
-            // controls stay too. Scroll / ⌘-scroll zooms (React Flow's defaults). Hold Shift and drag
-            // to rubber-band a marquee selection; Shift/Ctrl/Cmd-click extends the selection. (#6)
-            panOnDrag
-            selectionKeyCode="Shift"
+            // MindManager-aligned canvas navigation & selection (MM-BEH-002 D-1..D-3):
+            // Left-drag on empty canvas rubber-bands a partial-intersection marquee selection;
+            // Right-drag (or middle-drag, or Space+left-drag) pans the canvas. Scroll zooms.
+            panOnDrag={spacePan ? true : [1, 2]}
+            selectionOnDrag={!spacePan}
+            selectionMode={SelectionMode.Partial}
+            onSelectionStart={() => {
+              marqueeActiveRef.current = true;
+              pendingMarqueeRef.current = null;
+            }}
+            onSelectionEnd={() => {
+              marqueeActiveRef.current = false;
+              marqueeEndAtRef.current = Date.now();
+              // React Flow sets nodesSelectionActive=true right after onSelectionEnd; clear it
+              // immediately so the dashed bounding box disappears on mouse-up (MindManager feel).
+              queueMicrotask(() => rfStore.setState({ nodesSelectionActive: false }));
+              const pending = pendingMarqueeRef.current;
+              pendingMarqueeRef.current = null;
+              if (pending !== null) commitSelectionNodes(pending);
+            }}
             multiSelectionKeyCode={["Shift", "Meta", "Control"]}
             onSelectionChange={onSelectionChange}
             onNodeClick={(ev, node) => {
@@ -2719,9 +2873,29 @@ function FlowInner({
               setMenu(null);
               clearEdgeSelection();
               clearOverlaySelection();
-              // A modified click extends the selection — React Flow toggles it and we mirror the
-              // result via onSelectionChange; a plain click is a single (anchor) select.
-              if (ev.shiftKey || ev.metaKey || ev.ctrlKey) return;
+              // Shift+Click selects a contiguous sibling range from the anchor (MM-BEH-002 D-2).
+              if (ev.shiftKey && !ev.metaKey && !ev.ctrlKey) {
+                const anchor = selectedRef.current;
+                if (anchor) {
+                  const kind = docRef.current.meta?.freeform ? "freeform" : directionRef.current;
+                  const range = siblingRangeIds(docRef.current, anchor, node.id, kind);
+                  if (range && range.length > 0) {
+                    const nextSet = new Set(range);
+                    setSelectedIds(nextSet);
+                    setNodes((nds) =>
+                      nds.map((n) =>
+                        n.selected === nextSet.has(n.id)
+                          ? n
+                          : { ...n, selected: nextSet.has(n.id) },
+                      ),
+                    );
+                    return;
+                  }
+                }
+                return;
+              }
+              // Ctrl/Cmd-click toggles a single node — React Flow updates selection and we mirror it.
+              if (ev.metaKey || ev.ctrlKey) return;
               selectOnly(node.id);
               fireSelect(node.id);
             }}
@@ -2753,6 +2927,10 @@ function FlowInner({
             }}
             onNodeContextMenu={(e, node) => {
               e.preventDefault();
+              if (suppressContextMenuRef.current) {
+                suppressContextMenuRef.current = false;
+                return;
+              }
               clearEdgeSelection();
               clearOverlaySelection();
               setSelectedShapeId(null);
@@ -2786,6 +2964,10 @@ function FlowInner({
             }}
             onEdgeContextMenu={(e, edge) => {
               e.preventDefault();
+              if (suppressContextMenuRef.current) {
+                suppressContextMenuRef.current = false;
+                return;
+              }
               if (edge.type !== "crosslink") return;
               // Select the edge (so the EdgeInspector reflects it, mirroring onEdgeClick) and open
               // the relationship context menu — no more jump-straight-to-delete confirm.

@@ -164,11 +164,13 @@ describe("keyIntent", () => {
     expect(keyIntent(ev({ key: "-" }), st())).toEqual({ kind: "typeEdit", id: "n1", seed: "-" });
   });
 
-  it("maps Backspace to delete, same as Delete (Mac keyboards lack forward-Delete)", () => {
-    expect(keyIntent(ev({ key: "Backspace" }), st())).toEqual({ kind: "delete", id: "n1" });
+  it("maps Delete to delete and Backspace to navBack (MM-BEH-002 Q4-4)", () => {
     expect(keyIntent(ev({ key: "Delete" }), st())).toEqual({ kind: "delete", id: "n1" });
-    // No selection → nothing to delete; while editing the guard already swallows it.
-    expect(keyIntent(ev({ key: "Backspace" }), st({ selectedId: null }))).toBeNull();
+    expect(keyIntent(ev({ key: "Backspace" }), st())).toEqual({ kind: "navBack" });
+    // Backspace returns to previous focus even when selection is cleared, but never fires while editing.
+    expect(keyIntent(ev({ key: "Backspace" }), st({ selectedId: null }))).toEqual({
+      kind: "navBack",
+    });
     expect(keyIntent(ev({ key: "Backspace" }), st({ editing: true }))).toBeNull();
   });
 

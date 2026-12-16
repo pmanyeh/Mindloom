@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { arrowNavigate, siblingRangeIds } from "../src/mindmap/flow/navigation";
 import {
   __resetOpsClock,
   __setOpsClock,
@@ -691,6 +692,150 @@ describe("flow ops — content", () => {
     const a = findNode(d, "a");
     if (a) a.collapsed = true;
     expect(nextSelectionId(d, "a", "right")).toBeNull();
+  });
+
+  it("arrowNavigate follows visual directions, auto-expands, and uses cross-branch same-level/step-up (MM-BEH-002 Q5)", () => {
+    const twoSided: MindMapDoc = {
+      schemaVersion: 1,
+      id: "d",
+      title: "T",
+      root: {
+        id: "root",
+        topic: "Root",
+        children: [
+          {
+            id: "r1",
+            topic: "R1",
+            side: "right",
+            children: [
+              { id: "r1a", topic: "R1a", children: [] },
+              {
+                id: "r1b",
+                topic: "R1b",
+                children: [{ id: "r1b1", topic: "R1b1", children: [] }],
+              },
+            ],
+          },
+          {
+            id: "r2",
+            topic: "R2",
+            side: "right",
+            children: [
+              { id: "r2a", topic: "R2a", children: [] },
+              { id: "r2b", topic: "R2b", children: [] },
+            ],
+          },
+          { id: "r3", topic: "R3", side: "right", children: [] },
+          {
+            id: "l1",
+            topic: "L1",
+            side: "left",
+            children: [
+              { id: "l1a", topic: "L1a", children: [] },
+              { id: "l1b", topic: "L1b", children: [] },
+            ],
+          },
+          { id: "l2", topic: "L2", side: "left", children: [] },
+        ],
+      },
+    };
+    // Q5-1: Root → first right main, Root ← first left main
+    expect(arrowNavigate(twoSided, "root", "right", "side")).toEqual({ targetId: "r1" });
+    expect(arrowNavigate(twoSided, "root", "left", "side")).toEqual({ targetId: "l1" });
+    // Q5-2: Left-side node uses ← outward (into child) and → inward (back to root)
+    expect(arrowNavigate(twoSided, "l1", "right", "side")).toEqual({ targetId: "root" });
+    expect(arrowNavigate(twoSided, "l1", "left", "side")).toEqual({ targetId: "l1a" });
+    expect(arrowNavigate(twoSided, "l1a", "right", "side")).toEqual({ targetId: "l1" });
+    // Q5-5: ↑ / ↓ stay strictly on the same visual half (never jump across to opposite side)
+    expect(arrowNavigate(twoSided, "l1", "down", "side")).toEqual({ targetId: "l2" });
+    expect(arrowNavigate(twoSided, "l1", "up", "side")).toBeNull();
+    expect(arrowNavigate(twoSided, "l2", "down", "side")).toBeNull();
+    expect(arrowNavigate(twoSided, "r1", "up", "side")).toBeNull();
+    expect(arrowNavigate(twoSided, "r3", "down", "side")).toBeNull();
+    // Q5-4 (Mindloom rule): cross-branch ↓ jumps to next branch's first open node at the same level
+    expect(arrowNavigate(twoSided, "r1b", "down", "side")).toEqual({ targetId: "r2a" });
+    // Symmetric ↑ jumps to previous branch's last open node at the same level
+    expect(arrowNavigate(twoSided, "r2a", "up", "side")).toEqual({ targetId: "r1b" });
+    // When next branch lacks the same depth (depth 3 → R2 only has open depth 2), step up one level
+    expect(arrowNavigate(twoSided, "r1b1", "down", "side")).toEqual({ targetId: "r2a" });
+    // When next branch is a leaf (R3 has only depth 1), step up to depth 1 (R3)
+    expect(arrowNavigate(twoSided, "r2b", "down", "side")).toEqual({ targetId: "r3" });
+    // Q5-3: outward arrow on a collapsed node requests expandId + selects its first child
+    const collapsed = structuredClone(twoSided);
+    const r2 = findNode(collapsed, "r2");
+    const l1 = findNode(collapsed, "l1");
+    if (r2) r2.collapsed = true;
+    if (l1) l1.collapsed = true;
+    expect(arrowNavigate(collapsed, "r2", "right", "side")).toEqual({
+      targetId: "r2a",
+      expandId: "r2",
+    });
+    expect(arrowNavigate(collapsed, "l1", "left", "side")).toEqual({
+      targetId: "l1a",
+      expandId: "l1",
+    });
+    // Cross-branch ↓ skips hidden children of collapsed R2 and steps up to R2 itself
+    expect(arrowNavigate(collapsed, "r1b", "down", "side")).toEqual({ targetId: "r2" });
+  });
+
+  it("siblingRangeIds computes contiguous Shift+Click ranges respecting visual halves (D-2)", () => {
+    const doc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "d",
+      title: "T",
+      root: {
+        id: "root",
+        topic: "Root",
+        children: [
+          {
+            id: "r1",
+            topic: "R1",
+            side: "right",
+            children: [
+              { id: "a", topic: "A", children: [] },
+              { id: "b", topic: "B", children: [] },
+              { id: "c", topic: "C", children: [] },
+              { id: "d", topic: "D", children: [] },
+            ],
+          },
+          { id: "l1", topic: "L1", side: "left", children: [] },
+          { id: "r2", topic: "R2", side: "right", children: [] },
+          { id: "r3", topic: "R3", side: "right", children: [] },
+        ],
+      },
+    };
+    expect(siblingRangeIds(doc, "a", "c", "side")).toEqual(["a", "b", "c"]);
+    expect(siblingRangeIds(doc, "c", "a", "side")).toEqual(["a", "b", "c"]);
+    // Two-sided depth-1: right-side range [r1..r3] excludes interleaved left-side l1
+    expect(siblingRangeIds(doc, "r1", "r3", "side")).toEqual(["r1", "r2", "r3"]);
+    // Opposite halves or different parents → null
+    expect(siblingRangeIds(doc, "r1", "l1", "side")).toBeNull();
+    expect(siblingRangeIds(doc, "a", "r2", "side")).toBeNull();
+  });
+
+  it("deleteNode keeps focus on the same visual side for side-pinned depth-1 mains (Q4)", () => {
+    const doc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "d",
+      title: "T",
+      root: {
+        id: "root",
+        topic: "Root",
+        children: [
+          { id: "r1", topic: "R1", side: "right", children: [] },
+          { id: "l1", topic: "L1", side: "left", children: [] },
+          { id: "r2", topic: "R2", side: "right", children: [] },
+          { id: "l2", topic: "L2", side: "left", children: [] },
+        ],
+      },
+    };
+    // Deleting L1 selects L2 (next on left), not R2 (opposite side)
+    expect(deleteNode(doc, "l1").selectId).toBe("l2");
+    // Deleting the last left branch selects the previous left branch (L1)
+    expect(deleteNode(doc, "l2").selectId).toBe("l1");
+    // Deleting the sole remaining left branch falls back to root (not right side)
+    const afterL1 = deleteNode(doc, "l1").doc;
+    expect(deleteNode(afterL1, "l2").selectId).toBe("root");
   });
 
   it("viewDoc re-roots at the drill target and drops map-level overlays (full doc otherwise)", () => {

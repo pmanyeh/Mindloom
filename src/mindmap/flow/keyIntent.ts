@@ -15,6 +15,7 @@ export type KeyIntent =
   | { kind: "moveUp"; id: string }
   | { kind: "moveDown"; id: string }
   | { kind: "delete"; id: string }
+  | { kind: "navBack" }
   | { kind: "openNote"; id: string }
   | { kind: "rename"; id: string }
   | { kind: "typeEdit"; id: string; seed: string }
@@ -82,6 +83,10 @@ export function keyIntent(e: KeyEventLike, state: KeyState): KeyIntent {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "-") return { kind: "zoomOut" };
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === "0")
     return { kind: "zoomReset" };
+  // Backspace returns to the previously focused topic (observed MindManager 20.1.231, MM-BEH-002),
+  // rather than deleting the selected branch; Delete deletes. Works even if selection was cleared.
+  if (e.key === "Backspace" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey)
+    return { kind: "navBack" };
   const id = state.selectedId;
   if (!id) return null;
   // While drawing a relationship, Enter links the source to the currently-selected target (Esc cancels,
@@ -136,9 +141,8 @@ export function keyIntent(e: KeyEventLike, state: KeyState): KeyIntent {
     return { kind: "addChild", id };
   if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey)
     return { kind: "tabNav", id, backward: e.shiftKey };
-  // Backspace = Delete (Mac keyboards lack forward-Delete; overlays already accept both). Safe from
-  // the type-to-edit branch below — its guard only catches single-character keys.
-  if (e.key === "Delete" || e.key === "Backspace") return { kind: "delete", id };
+  // Delete deletes the selected topic(s). Backspace is handled above as focus-back (MM-BEH-002).
+  if (e.key === "Delete") return { kind: "delete", id };
   // Ctrl/⌘+T → open the selected topic's note. Only in the installed PWA: a normal browser tab
   // reserves Ctrl+T for "new tab" (the page can't intercept it), so we don't claim it there.
   if (state.pwa && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "t")

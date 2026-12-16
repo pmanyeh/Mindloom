@@ -519,8 +519,19 @@ export function deleteNode(doc: MindMapDoc, id: string): OpResult {
   const loc = locateSib(next, id);
   if (!loc || !loc.container) return { doc };
   const container = loc.container;
+  const deletedSide = loc.parent?.id === next.root.id ? loc.node.side : undefined;
+  const sameSideBefore = deletedSide ? container.filter((c) => c.side === deletedSide) : null;
+  const sameSideIdx = sameSideBefore ? sameSideBefore.findIndex((c) => c.id === id) : -1;
   container.splice(loc.index, 1);
-  const selectId = container[loc.index]?.id ?? container[loc.index - 1]?.id ?? loc.parent?.id;
+  let selectId: string | undefined;
+  if (sameSideBefore && sameSideIdx >= 0) {
+    // Keep deletion focus on the same visual half for side-pinned depth-1 mains (Q4-1..3 + Q5-5).
+    const sameSideAfter = container.filter((c) => c.side === deletedSide);
+    selectId =
+      sameSideAfter[sameSideIdx]?.id ?? sameSideAfter[sameSideIdx - 1]?.id ?? loc.parent?.id;
+  } else {
+    selectId = container[loc.index]?.id ?? container[loc.index - 1]?.id ?? loc.parent?.id;
+  }
   // Drop an emptied floatingTopics array so a cleared map stays lossless.
   if (loc.parent === null && next.floatingTopics && next.floatingTopics.length === 0)
     next.floatingTopics = undefined;
