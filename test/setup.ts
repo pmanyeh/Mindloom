@@ -18,7 +18,17 @@ import { afterEach } from "vitest";
 // Fixed here rather than per-test, so the next lazy leaf test does not rediscover it. NOT fixed by
 // having flow/messages.ts pull in core — that would drag the whole eager chrome catalogue into the
 // lazy canvas chunk and undo the bundle arrangement the whole layer is built around.
-import "../src/i18n";
+import { setLocale } from "../src/i18n";
+
+// Pin the test suite to English regardless of the host OS locale (e.g. zh-TW Windows vs en-US CI),
+// keeping date/plural/label assertions deterministic across machines. Individual i18n tests opt
+// into other locales explicitly via setLocale() / navigator.languages mocks.
+setLocale("en");
+try {
+  globalThis.localStorage?.removeItem("mindmap-locale");
+} catch {
+  // node environment without localStorage
+}
 
 const hasDom = typeof window !== "undefined" && typeof document !== "undefined";
 

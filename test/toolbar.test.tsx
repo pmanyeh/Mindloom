@@ -627,4 +627,59 @@ describe("Toolbar — read-only mode", () => {
     expect((screen.getByRole("button", { name: /Undo/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: /Redo/ }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("renders MindManager-style Ribbon tabs (Home | Format) in-place and wires the locale toggle (P3-B1)", async () => {
+    const toggleFormat = vi.fn();
+    const toggleLocale = vi.fn();
+    const handle = mockHandle();
+    const mapRef = createRef<MindMapHandle>() as RefObject<MindMapHandle | null>;
+    mapRef.current = handle;
+    const base = setup();
+    cleanup();
+    const { rerender } = render(
+      <Toolbar
+        isMobile={false}
+        mapRef={mapRef}
+        nav={base.nav}
+        panels={base.panels}
+        map={base.map}
+        canvas={base.canvas}
+        find={base.find}
+        io={base.io}
+        views={base.views}
+        history={base.history}
+        modes={base.modes}
+        formatBar={{ open: false, toggle: toggleFormat, slot: <div data-testid="fmt-slot" /> }}
+        locale={{ label: "繁中", toggle: toggleLocale }}
+        showHint={base.showHint}
+      />,
+    );
+    expect(screen.getByRole("tab", { name: "Home" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByTestId("fmt-slot")).toBeNull();
+    await u.click(screen.getByRole("tab", { name: "Format" }));
+    expect(toggleFormat).toHaveBeenCalledTimes(1);
+    await u.click(screen.getByRole("button", { name: "Language" }));
+    expect(toggleLocale).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <Toolbar
+        isMobile={false}
+        mapRef={mapRef}
+        nav={base.nav}
+        panels={base.panels}
+        map={base.map}
+        canvas={base.canvas}
+        find={base.find}
+        io={base.io}
+        views={base.views}
+        history={base.history}
+        modes={base.modes}
+        formatBar={{ open: true, toggle: toggleFormat, slot: <div data-testid="fmt-slot" /> }}
+        locale={{ label: "EN", toggle: toggleLocale }}
+        showHint={base.showHint}
+      />,
+    );
+    expect(screen.getByRole("tab", { name: "Format" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("fmt-slot")).toBeTruthy();
+  });
 });

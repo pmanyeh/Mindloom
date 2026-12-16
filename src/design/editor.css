@@ -200,32 +200,74 @@
   padding: 0 14px;
 }
 .mm-topbar-row1 {
-  height: 48px;
+  height: 38px;
   border-bottom: 1px solid var(--ed-divider);
 }
 .mm-topbar-row2 {
-  height: 50px;
+  min-height: 38px;
+  height: 38px;
   gap: 6px;
   overflow-x: auto;
 }
 .mm-topbar-row2.mm-wrap {
   height: auto;
   flex-wrap: wrap;
-  row-gap: 6px;
-  padding-top: 7px;
-  padding-bottom: 7px;
+  row-gap: 4px;
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 
-/* Docked MindManager-style Format strip: sits above the canvas (never floating over topics). */
+/* MindManager-style Ribbon mode tabs (Home | Format) embedded on Row 2's left edge. */
+.mm-ribbon-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  margin-right: 4px;
+  background: var(--ed-surface);
+  border: 1px solid var(--ed-border);
+  border-radius: 7px;
+  flex-shrink: 0;
+}
+.mm-ribbon-tab {
+  height: 24px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ed-ink2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--ed-dur-fast), color var(--ed-dur-fast);
+}
+.mm-ribbon-tab:hover {
+  color: var(--ed-ink);
+  background: var(--ed-accent-tint);
+}
+.mm-ribbon-tab[data-active] {
+  background: var(--ed-accent);
+  color: #fff;
+  font-weight: 600;
+}
+.mm-locale-btn {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 8px;
+  letter-spacing: 0.02em;
+}
+
+/* Docked MindManager-style Format strip: rendered inline inside Row 2 when the Format tab is active. */
 .mm-formatbar {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 16px;
-  background: var(--ed-surface);
-  border-bottom: 1px solid var(--ed-divider);
+  padding: 0 4px;
+  background: transparent;
   overflow-x: auto;
-  flex-shrink: 0;
+  flex: 1;
+  min-width: 0;
 }
 .mm-formatbar[data-disabled] .mm-fmt-btn:disabled,
 .mm-formatbar[data-disabled] .mm-fmt-select:disabled,
@@ -1810,14 +1852,14 @@
   }
 }
 
-/* --- document tabs (open maps) --- */
+/* --- document tabs (open maps, MindManager-style bottom workbook strip) --- */
 .mm-doctabs {
   flex-shrink: 0;
   display: flex;
   align-items: stretch;
-  height: 38px;
+  height: 32px;
   background: var(--ed-card);
-  border-bottom: 1px solid var(--ed-border);
+  border-top: 1px solid var(--ed-border);
   padding: 0 8px;
   gap: 2px;
 }
@@ -1836,12 +1878,13 @@
   gap: 4px;
   padding: 0 4px 0 10px;
   max-width: 200px;
-  border-bottom: 2px solid transparent;
+  border-top: 2px solid transparent;
   color: var(--ed-ink2);
 }
 .mm-doctab[data-active] {
-  border-bottom-color: var(--ed-accent);
+  border-top-color: var(--ed-accent);
   color: var(--ed-ink);
+  background: var(--ed-surface);
 }
 .mm-doctab:hover {
   background: var(--ed-accent-tint);

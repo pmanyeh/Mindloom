@@ -138,7 +138,6 @@ describe("catalogue", () => {
     // anticipation of a caller that never arrived; either wire it up or delete it. Do not add to this
     // list to make a build pass — a key nothing calls should simply be removed.
     const UNREFERENCED = new Set([
-      "settings.language", // the locale picker's label — SettingsDialog renders the control without it
       // A `count.*` family built for call sites that ended up using bespoke plural messages instead.
       // `count.topics`, `count.nodes` and `count.maps` were revived from this exact list — three call
       // sites (Panels.tsx, App.tsx, TemplateCard.tsx, AllMaps.tsx) had hand-rolled `n === 1 ? "" : "s"`
@@ -290,9 +289,20 @@ describe("locale resolution", () => {
     spy.mockRestore();
   });
 
-  it("ships exactly one locale for now, and it is the default", () => {
-    expect(LOCALES).toEqual(["en"]);
+  it("ships English (default) and lazy Traditional Chinese (zh-TW)", async () => {
+    expect(LOCALES).toEqual(["en", "zh-TW"]);
     expect(LOCALES).toContain(DEFAULT_LOCALE);
+    localStorage.removeItem(LOCALE_PREF_KEY);
+    const spy = vi.spyOn(navigator, "languages", "get").mockReturnValue(["zh-TW", "en-US"]);
+    expect(resolveLocale()).toBe("zh-TW");
+    spy.mockRestore();
+    // Lazy zh-TW catalogue registers and translates chrome + canvas keys while falling back to en.
+    await import("../src/i18n/zh-TW");
+    setLocale("zh-TW");
+    expect(t("toolbar.home")).toBe("常用");
+    expect(t("toolbar.format")).toBe("格式");
+    expect(t("canvas.menu.addChild")).toBe("新增子主題");
+    setLocale("en");
   });
 });
 

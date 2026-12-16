@@ -71,7 +71,7 @@ import { usePasteOutline } from "./hooks/usePasteOutline";
 import { useSheetDrag } from "./hooks/useSheetDrag";
 import { useToast } from "./hooks/useToast";
 import { useVersionHistory } from "./hooks/useVersionHistory";
-import { t } from "./i18n";
+import { type Locale, getLocale, setLocale, t } from "./i18n";
 import { tNodes } from "./i18n/nodes";
 import { MARKER_PALETTE } from "./icons";
 import { fileToAttachment } from "./io/attachment";
@@ -253,8 +253,27 @@ export function App() {
   // View mode (read-only): the canvas blocks every edit but folds (FlowMindMap readOnly). Session-only
   // and app-wide, so it holds while switching maps (like SimpleMind's read-only mode).
   const [viewOnly, setViewOnly] = useState(false);
-  // Docked Format bar (MindManager-style): open by default on desktop, collapsible via Toolbar.
-  const [formatBarOpen, setFormatBarOpen] = useState(() => !isMobile);
+  // MindManager-style Ribbon Format tab: defaults to Home tab (false) so the top stays a clean
+  // 2-row strip; switching to Format replaces Row 2 in-place without stacking a 3rd bar.
+  const [formatBarOpen, setFormatBarOpen] = useState(false);
+  // Active UI locale (`en` | `zh-TW`): zh-TW catalogue loads lazily on demand (0 bytes on first load).
+  const [uiLocale, setUiLocale] = useState<Locale>(() => getLocale());
+  const [, setLocaleRev] = useState(0);
+  useEffect(() => {
+    if (uiLocale !== "zh-TW") return;
+    let alive = true;
+    import("./i18n/zh-TW").then(() => {
+      if (alive) setLocaleRev((n) => n + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [uiLocale]);
+  const toggleUiLocale = useCallback(() => {
+    const next: Locale = uiLocale === "zh-TW" ? "en" : "zh-TW";
+    setLocale(next);
+    setUiLocale(next);
+  }, [uiLocale]);
   const [warnings, setWarnings] = useState<string[]>([]);
   // The import-warnings banner collapses to the first note + "(+N more)"; this reveals the full list.
   const [warningsExpanded, setWarningsExpanded] = useState(false);
@@ -1707,6 +1726,37 @@ export function App() {
     formatBar: {
       open: formatBarOpen,
       toggle: () => setFormatBarOpen((v) => !v),
+      slot: (
+        <Suspense fallback={null}>
+          <FormatBar
+            hasSelection={Boolean(selected)}
+            style={selectedCount > 1 ? undefined : selectedNode?.style}
+            branchColor={selectedNode?.branchColor}
+            onStyle={(patch) => {
+              const ok = mapRef.current?.setSelectedStyle(patch);
+              if (!ok) showHint(t("hint.selectNodeForStyle"));
+            }}
+            onBranchColor={(color) => {
+              const ok = mapRef.current?.setSelectedBranchColor(color);
+              if (!ok) showHint(t("hint.selectNodeForBranchColour"));
+            }}
+            infoOpen={panels.infoOpen}
+            onToggleInfo={() => {
+              if (panels.infoOpen) {
+                panels.setInfoOpen(false);
+                panels.setInfoMinimized(true);
+              } else {
+                panels.setInfoMinimized(false);
+                panels.setInfoOpen(true);
+              }
+            }}
+          />
+        </Suspense>
+      ),
+    },
+    locale: {
+      label: uiLocale === "zh-TW" ? "EN" : "繁中",
+      toggle: toggleUiLocale,
     },
     showHint,
     saveState,
@@ -1819,51 +1869,6 @@ export function App() {
       />
       <div className="mm-editor-main">
         <Toolbar {...toolbarProps} />
-
-        {formatBarOpen && !viewOnly ? (
-          <Suspense fallback={null}>
-            <FormatBar
-              hasSelection={Boolean(selected)}
-              style={selectedCount > 1 ? undefined : selectedNode?.style}
-              branchColor={selectedNode?.branchColor}
-              onStyle={(patch) => {
-                const ok = mapRef.current?.setSelectedStyle(patch);
-                if (!ok) showHint(t("hint.selectNodeForStyle"));
-              }}
-              onBranchColor={(color) => {
-                const ok = mapRef.current?.setSelectedBranchColor(color);
-                if (!ok) showHint(t("hint.selectNodeForBranchColour"));
-              }}
-              infoOpen={panels.infoOpen}
-              onToggleInfo={() => {
-                if (panels.infoOpen) {
-                  panels.setInfoOpen(false);
-                  panels.setInfoMinimized(true);
-                } else {
-                  panels.setInfoMinimized(false);
-                  panels.setInfoOpen(true);
-                }
-              }}
-            />
-          </Suspense>
-        ) : null}
-
-        {openIds.length > 0 && (
-          <DocumentTabs
-            docs={openIds.map((id) => ({
-              id,
-              title:
-                id === doc.id
-                  ? liveDoc.title || doc.title
-                  : (maps.find((m) => m.id === id)?.title ?? ""),
-            }))}
-            activeId={doc.id}
-            onActivate={switchMap}
-            onClose={closeMapTab}
-            onNew={() => load(buildTemplate("blank"))}
-            onReorder={reorder}
-          />
-        )}
 
         {error && (
           <div
@@ -2636,6 +2641,23 @@ export function App() {
             />
           ) : null}
         </div>
+
+        {openIds.length > 0 && (
+          <DocumentTabs
+            docs={openIds.map((id) => ({
+              id,
+              title:
+                id === doc.id
+                  ? liveDoc.title || doc.title
+                  : (maps.find((m) => m.id === id)?.title ?? ""),
+            }))}
+            activeId={doc.id}
+            onActivate={switchMap}
+            onClose={closeMapTab}
+            onNew={() => load(buildTemplate("blank"))}
+            onReorder={reorder}
+          />
+        )}
       </div>
 
       {presentDoc && (

@@ -486,6 +486,7 @@ export const CORE_EN = {
   "toolbar.analysis": "Analysis",
   "toolbar.workflow": "Workflow",
   "toolbar.detailLevel": "Detail level",
+  "toolbar.home": "Home",
   "toolbar.format": "Format",
   "toolbar.arrangeFreeLayout": "Arrange (free layout)",
   "toolbar.display": "Display",

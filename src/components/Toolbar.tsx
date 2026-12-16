@@ -339,8 +339,10 @@ export interface ToolbarProps {
   history: { canUndo: boolean; canRedo: boolean; undo: () => void; redo: () => void };
   /** Screen modes: full-screen editing (chrome hidden) and View mode (read-only). */
   modes: ToolbarModes;
-  /** Toggle for the docked MindManager-style Format strip below the toolbar. */
-  formatBar?: { open: boolean; toggle: () => void };
+  /** Docked MindManager-style Ribbon Format tab (switches Row 2 in-place instead of stacking a 3rd bar). */
+  formatBar?: { open: boolean; toggle: () => void; slot?: ReactNode };
+  /** Quick UI language switcher (e.g. zh-TW ↔ en). */
+  locale?: { label: string; toggle: () => void };
   /** Transient hint toast (used by the group/summary/note/roll-up actions). */
   showHint: (message: string) => void;
   /** Live autosave status → the "Saved locally" badge (so it can't claim "Saved" mid-write or after a
@@ -425,6 +427,7 @@ export function Toolbar({
   history,
   modes,
   formatBar,
+  locale,
   showHint,
   saveState,
 }: ToolbarProps) {
@@ -613,6 +616,18 @@ export function Toolbar({
           </>
         )}
         <span className="mm-grow" />
+        {/* Quick UI language switch (zh-TW ↔ en), when enabled by the host app. */}
+        {locale ? (
+          <button
+            type="button"
+            className="mm-tbtn mm-tbtn-ghost mm-locale-btn"
+            title={t("settings.language")}
+            aria-label={t("settings.language")}
+            onClick={locale.toggle}
+          >
+            {locale.label}
+          </button>
+        ) : null}
         {/* View mode (read-only) — a pressed lock while on; blocks every canvas edit. */}
         <TBtn
           icon="lock"
@@ -822,717 +837,739 @@ export function Toolbar({
         </div>
       </div>
 
-      {/* ── Row 2 — view / edit / canvas ── */}
+      {/* ── Row 2 — MindManager-style tabbed Ribbon strip (Home | Format in-place, no 3rd row) ── */}
       <div className={`mm-topbar-row mm-topbar-row2${isMobile ? "" : " mm-wrap"}`}>
-        <Menu
-          trigger={menuTrigger("layers", t("toolbar.trigger.panels"), isMobile)}
-          triggerTitle={t("toolbar.trigger.panels")}
-          triggerAriaLabel={isMobile ? t("toolbar.trigger.panels") : undefined}
-          sheet={isMobile}
-        >
-          {/* Grouped into Structure / Analysis / Workflow so 12 flat toggles read as three short lists,
+        {formatBar && !modes.viewOnly ? (
+          <div className="mm-ribbon-tabs" role="tablist" aria-label={t("toolbar.format")}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!formatBar.open}
+              className="mm-ribbon-tab"
+              data-active={!formatBar.open || undefined}
+              onClick={() => {
+                if (formatBar.open) formatBar.toggle();
+              }}
+            >
+              {t("toolbar.home")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={formatBar.open}
+              className="mm-ribbon-tab"
+              data-active={formatBar.open || undefined}
+              onClick={() => {
+                if (!formatBar.open) formatBar.toggle();
+              }}
+            >
+              {t("toolbar.format")}
+            </button>
+          </div>
+        ) : null}
+        {formatBar?.open && formatBar.slot && !modes.viewOnly ? (
+          formatBar.slot
+        ) : (
+          <>
+            <Menu
+              trigger={menuTrigger("layers", t("toolbar.trigger.panels"), isMobile)}
+              triggerTitle={t("toolbar.trigger.panels")}
+              triggerAriaLabel={isMobile ? t("toolbar.trigger.panels") : undefined}
+              sheet={isMobile}
+            >
+              {/* Grouped into Structure / Analysis / Workflow so 12 flat toggles read as three short lists,
               and the duplicate leading icons (layers ×2, grid ×2, note ×2) are de-collided to distinct
               glyphs within the menu. */}
-          <MenuLabel>{t("toolbar.structure")}</MenuLabel>
-          <MenuCheckboxItem
-            icon={mi("text")}
-            label={PANEL_LABELS.outline.menu}
-            checked={panels.outlineOpen}
-            trailing={mi("check")}
-            onSelect={() => panels.setOutlineOpen((v) => !v)}
-          />
-          <MenuCheckboxItem
-            icon={mi("layers")}
-            label={PANEL_LABELS.maps.menu}
-            checked={panels.mapsOpen}
-            trailing={mi("check")}
-            onSelect={() => panels.setMapsOpen((v) => !v)}
-          />
-          <MenuCheckboxItem
-            icon={mi("settings")}
-            label={PANEL_LABELS.info.menu}
-            checked={panels.infoOpen || panels.infoMinimized}
-            trailing={mi("check")}
-            onSelect={() => {
-              // One clean toggle: if shown (panel OR minimized strip) close both; else open.
-              const shown = panels.infoOpen || panels.infoMinimized;
-              panels.setInfoMinimized(() => false);
-              panels.setInfoOpen(() => !shown);
-            }}
-          />
-          <MenuCheckboxItem
-            icon={mi("note")}
-            label={PANEL_LABELS.note.menu}
-            checked={panels.noteEditorOpen}
-            trailing={mi("check")}
-            onSelect={() => panels.setNoteEditorOpen((v) => !v)}
-          />
-          <MenuLabel>{t("toolbar.analysis")}</MenuLabel>
-          <MenuCheckboxItem
-            icon={mi("star")}
-            label={PANEL_LABELS.index.menu}
-            checked={panels.indexOpen}
-            trailing={mi("check")}
-            onSelect={() => panels.setIndexOpen((v) => !v)}
-          />
-          <MenuCheckboxItem
-            icon={mi("filter")}
-            label={PANEL_LABELS.filter.menu}
-            checked={panels.filterOpen}
-            trailing={mi("check")}
-            onSelect={panels.toggleFilter}
-          />
-          <MenuCheckboxItem
-            icon={mi("palette")}
-            label={PANEL_LABELS.styles.menu}
-            checked={panels.stylesOpen}
-            trailing={mi("check")}
-            onSelect={() => panels.setStylesOpen((v) => !v)}
-          />
-          <MenuCheckboxItem
-            icon={mi("link")}
-            label={PANEL_LABELS.relationships.menu}
-            checked={panels.relationshipsOpen}
-            trailing={mi("check")}
-            onSelect={() => panels.setRelationshipsOpen((v) => !v)}
-          />
-          <MenuCheckboxItem
-            icon={mi("grid")}
-            label={PANEL_LABELS.stats.menu}
-            checked={panels.statsOpen}
-            trailing={mi("check")}
-            onSelect={() => panels.setStatsOpen((v) => !v)}
-          />
-          <MenuLabel>{t("toolbar.workflow")}</MenuLabel>
-          <MenuCheckboxItem
-            icon={mi("history")}
-            label={PANEL_LABELS.history.menu}
-            checked={panels.historyOpen}
-            trailing={mi("check")}
-            onSelect={() => panels.setHistoryOpen((v) => !v)}
-          />
-          <MenuCheckboxItem
-            icon={mi("calendar")}
-            label={PANEL_LABELS.agenda.menu}
-            checked={panels.agendaOpen}
-            trailing={mi("check")}
-            onSelect={() => panels.setAgendaOpen((v) => !v)}
-          />
-          <MenuCheckboxItem
-            icon={mi("paste")}
-            label={PANEL_LABELS.inbox.menu}
-            checked={panels.inboxOpen}
-            trailing={mi("check")}
-            onSelect={() => panels.setInboxOpen((v) => !v)}
-          />
-          <MenuCheckboxItem
-            icon={mi("board")}
-            label={t("toolbar.boardKanban")}
-            checked={panels.boardOpen}
-            trailing={mi("check")}
-            onSelect={() => panels.setBoardOpen((v) => !v)}
-          />
-          <MenuCheckboxItem
-            icon={mi("present")}
-            label={PANEL_LABELS.deck.menu}
-            checked={panels.deckEditorOpen}
-            trailing={mi("check")}
-            onSelect={() => panels.setDeckEditorOpen((v) => !v)}
-          />
-        </Menu>
-        <span className="mm-vdiv" />
-        {/* View menu — fit / collapse / expand / focus folded into one labelled dropdown so the bar
+              <MenuLabel>{t("toolbar.structure")}</MenuLabel>
+              <MenuCheckboxItem
+                icon={mi("text")}
+                label={PANEL_LABELS.outline.menu}
+                checked={panels.outlineOpen}
+                trailing={mi("check")}
+                onSelect={() => panels.setOutlineOpen((v) => !v)}
+              />
+              <MenuCheckboxItem
+                icon={mi("layers")}
+                label={PANEL_LABELS.maps.menu}
+                checked={panels.mapsOpen}
+                trailing={mi("check")}
+                onSelect={() => panels.setMapsOpen((v) => !v)}
+              />
+              <MenuCheckboxItem
+                icon={mi("settings")}
+                label={PANEL_LABELS.info.menu}
+                checked={panels.infoOpen || panels.infoMinimized}
+                trailing={mi("check")}
+                onSelect={() => {
+                  // One clean toggle: if shown (panel OR minimized strip) close both; else open.
+                  const shown = panels.infoOpen || panels.infoMinimized;
+                  panels.setInfoMinimized(() => false);
+                  panels.setInfoOpen(() => !shown);
+                }}
+              />
+              <MenuCheckboxItem
+                icon={mi("note")}
+                label={PANEL_LABELS.note.menu}
+                checked={panels.noteEditorOpen}
+                trailing={mi("check")}
+                onSelect={() => panels.setNoteEditorOpen((v) => !v)}
+              />
+              <MenuLabel>{t("toolbar.analysis")}</MenuLabel>
+              <MenuCheckboxItem
+                icon={mi("star")}
+                label={PANEL_LABELS.index.menu}
+                checked={panels.indexOpen}
+                trailing={mi("check")}
+                onSelect={() => panels.setIndexOpen((v) => !v)}
+              />
+              <MenuCheckboxItem
+                icon={mi("filter")}
+                label={PANEL_LABELS.filter.menu}
+                checked={panels.filterOpen}
+                trailing={mi("check")}
+                onSelect={panels.toggleFilter}
+              />
+              <MenuCheckboxItem
+                icon={mi("palette")}
+                label={PANEL_LABELS.styles.menu}
+                checked={panels.stylesOpen}
+                trailing={mi("check")}
+                onSelect={() => panels.setStylesOpen((v) => !v)}
+              />
+              <MenuCheckboxItem
+                icon={mi("link")}
+                label={PANEL_LABELS.relationships.menu}
+                checked={panels.relationshipsOpen}
+                trailing={mi("check")}
+                onSelect={() => panels.setRelationshipsOpen((v) => !v)}
+              />
+              <MenuCheckboxItem
+                icon={mi("grid")}
+                label={PANEL_LABELS.stats.menu}
+                checked={panels.statsOpen}
+                trailing={mi("check")}
+                onSelect={() => panels.setStatsOpen((v) => !v)}
+              />
+              <MenuLabel>{t("toolbar.workflow")}</MenuLabel>
+              <MenuCheckboxItem
+                icon={mi("history")}
+                label={PANEL_LABELS.history.menu}
+                checked={panels.historyOpen}
+                trailing={mi("check")}
+                onSelect={() => panels.setHistoryOpen((v) => !v)}
+              />
+              <MenuCheckboxItem
+                icon={mi("calendar")}
+                label={PANEL_LABELS.agenda.menu}
+                checked={panels.agendaOpen}
+                trailing={mi("check")}
+                onSelect={() => panels.setAgendaOpen((v) => !v)}
+              />
+              <MenuCheckboxItem
+                icon={mi("paste")}
+                label={PANEL_LABELS.inbox.menu}
+                checked={panels.inboxOpen}
+                trailing={mi("check")}
+                onSelect={() => panels.setInboxOpen((v) => !v)}
+              />
+              <MenuCheckboxItem
+                icon={mi("board")}
+                label={t("toolbar.boardKanban")}
+                checked={panels.boardOpen}
+                trailing={mi("check")}
+                onSelect={() => panels.setBoardOpen((v) => !v)}
+              />
+              <MenuCheckboxItem
+                icon={mi("present")}
+                label={PANEL_LABELS.deck.menu}
+                checked={panels.deckEditorOpen}
+                trailing={mi("check")}
+                onSelect={() => panels.setDeckEditorOpen((v) => !v)}
+              />
+            </Menu>
+            <span className="mm-vdiv" />
+            {/* View menu — fit / collapse / expand / focus folded into one labelled dropdown so the bar
             reads clearly instead of four ambiguous icons (#4). Mirrored 1:1 in ⌘K (kind "view"). */}
-        <Menu
-          trigger={menuTrigger("fit", t("common.view"), isMobile)}
-          triggerTitle={t("toolbar.trigger.viewActions")}
-          triggerAriaLabel={isMobile ? t("common.view") : undefined}
-          sheet={isMobile}
-        >
-          <MenuItem icon={mi("fit")} label={t("cmd.fit")} onSelect={() => m()?.fit()} />
-          <MenuItem
-            icon={mi("fullscreen")}
-            label={t("toolbar.fullscreen")}
-            onSelect={modes.toggleFullscreen}
-          />
-          <MenuItem
-            icon={mi("balance")}
-            label={t("cmd.balance-map")}
-            disabled={canvas.layout !== "side" || !!liveDoc.meta?.freeform}
-            title={
-              canvas.layout === "side" && !liveDoc.meta?.freeform
-                ? t("toolbar.balanceEnabled")
-                : t("toolbar.balanceDisabled")
-            }
-            onSelect={() => m()?.balanceMap()}
-          />
-          <MenuItem
-            icon={mi("minus")}
-            label={t("cmd.collapse-all")}
-            onSelect={() => m()?.setAllExpanded(false)}
-          />
-          <MenuItem
-            icon={mi("plus")}
-            label={t("cmd.expand-all")}
-            onSelect={() => m()?.setAllExpanded(true)}
-          />
-          <MenuLabel>{t("toolbar.detailLevel")}</MenuLabel>
-          {[1, 2, 3, 4, 5].map((n) => (
-            <MenuItem
-              key={n}
-              icon={mi("layers")}
-              label={t("toolbar.showLevel", { n })}
-              onSelect={() => m()?.setExpandedToLevel(n)}
-            />
-          ))}
-          <MenuItem
-            icon={mi("balance")}
-            label={t("cmd.focus-branch")}
-            disabled={!canvas.selected}
-            onSelect={() =>
-              canvas.selected &&
-              canvas.setFocus({ id: canvas.selected.id, topic: canvas.selected.topic })
-            }
-          />
-          <MenuItem
-            icon={mi("layers")}
-            label={t("cmd.drill-in")}
-            disabled={!canvas.selected}
-            onSelect={() => canvas.drillIn()}
-          />
-          <MenuItem
-            icon={mi("layers")}
-            label={t("cmd.isolate-branch")}
-            disabled={!canvas.selected}
-            title={canvas.selected ? undefined : t("toolbar.isolateDisabled")}
-            onSelect={() => {
-              const ok = canvas.selected?.id ? m()?.isolateBranch(canvas.selected.id) : false;
-              showHint(ok ? t("hint.branchIsolated") : t("hint.selectTopicInBranch"));
-            }}
-          />
-          <MenuItem
-            icon={mi("present")}
-            label={t("toolbar.guidedWalk")}
-            onSelect={() => canvas.startWalk()}
-          />
-          <MenuLabel>{t("toolbar.format")}</MenuLabel>
-          <MenuItem
-            icon={mi("copy")}
-            label={t("cmd.copy-format")}
-            disabled={!canvas.selected}
-            onSelect={() => canvas.copyFormat()}
-          />
-          <MenuItem
-            icon={mi("paste")}
-            label={t("cmd.paste-format")}
-            disabled={!canvas.selected || !canvas.canPasteFormat}
-            onSelect={() => canvas.pasteFormat()}
-          />
-          <MenuItem
-            icon={mi("palette")}
-            label={t("cmd.auto-colour-branches")}
-            onSelect={() => canvas.shuffleBranchColors()}
-          />
-          {/* Arrange tools only apply in free-canvas mode — hide the whole group otherwise instead of
-              showing a block of greyed-out rows the user has to scroll past. */}
-          {canvas.freeform ? (
-            <>
-              <MenuLabel>{t("toolbar.arrangeFreeLayout")}</MenuLabel>
-              {(
-                [
-                  ["left", t("cmd.align.left")],
-                  ["hcenter", t("cmd.align.hcenter")],
-                  ["right", t("cmd.align.right")],
-                  ["top", t("cmd.align.top")],
-                  ["vmiddle", t("cmd.align.vmiddle")],
-                  ["bottom", t("cmd.align.bottom")],
-                ] as const
-              ).map(([mode, label]) => (
+            <Menu
+              trigger={menuTrigger("fit", t("common.view"), isMobile)}
+              triggerTitle={t("toolbar.trigger.viewActions")}
+              triggerAriaLabel={isMobile ? t("common.view") : undefined}
+              sheet={isMobile}
+            >
+              <MenuItem icon={mi("fit")} label={t("cmd.fit")} onSelect={() => m()?.fit()} />
+              <MenuItem
+                icon={mi("fullscreen")}
+                label={t("toolbar.fullscreen")}
+                onSelect={modes.toggleFullscreen}
+              />
+              <MenuItem
+                icon={mi("balance")}
+                label={t("cmd.balance-map")}
+                disabled={canvas.layout !== "side" || !!liveDoc.meta?.freeform}
+                title={
+                  canvas.layout === "side" && !liveDoc.meta?.freeform
+                    ? t("toolbar.balanceEnabled")
+                    : t("toolbar.balanceDisabled")
+                }
+                onSelect={() => m()?.balanceMap()}
+              />
+              <MenuItem
+                icon={mi("minus")}
+                label={t("cmd.collapse-all")}
+                onSelect={() => m()?.setAllExpanded(false)}
+              />
+              <MenuItem
+                icon={mi("plus")}
+                label={t("cmd.expand-all")}
+                onSelect={() => m()?.setAllExpanded(true)}
+              />
+              <MenuLabel>{t("toolbar.detailLevel")}</MenuLabel>
+              {[1, 2, 3, 4, 5].map((n) => (
                 <MenuItem
-                  key={mode}
-                  label={label}
-                  disabled={canvas.selectedCount < 2}
-                  onSelect={() => canvas.alignSelection(mode)}
+                  key={n}
+                  icon={mi("layers")}
+                  label={t("toolbar.showLevel", { n })}
+                  onSelect={() => m()?.setExpandedToLevel(n)}
                 />
               ))}
               <MenuItem
-                label={t("cmd.distribute-h")}
-                disabled={canvas.selectedCount < 3}
-                onSelect={() => canvas.distributeSelection("h")}
+                icon={mi("balance")}
+                label={t("cmd.focus-branch")}
+                disabled={!canvas.selected}
+                onSelect={() =>
+                  canvas.selected &&
+                  canvas.setFocus({ id: canvas.selected.id, topic: canvas.selected.topic })
+                }
               />
               <MenuItem
-                label={t("cmd.distribute-v")}
-                disabled={canvas.selectedCount < 3}
-                onSelect={() => canvas.distributeSelection("v")}
+                icon={mi("layers")}
+                label={t("cmd.drill-in")}
+                disabled={!canvas.selected}
+                onSelect={() => canvas.drillIn()}
               />
-            </>
-          ) : null}
-          {/* Display toggles — labelled here (moved out of the cramped, non-mnemonic Row-2 icon strip).
-              Desktop only: on a phone these live in the dedicated Options overflow menu instead. */}
-          {isMobile ? null : (
-            <>
-              <MenuLabel>{t("toolbar.display")}</MenuLabel>
-              <MenuCheckboxItem
-                label={t("toolbar.outlineNumbering")}
-                checked={panels.numbered}
-                onSelect={() => panels.setNumbered((v) => !v)}
+              <MenuItem
+                icon={mi("layers")}
+                label={t("cmd.isolate-branch")}
+                disabled={!canvas.selected}
+                title={canvas.selected ? undefined : t("toolbar.isolateDisabled")}
+                onSelect={() => {
+                  const ok = canvas.selected?.id ? m()?.isolateBranch(canvas.selected.id) : false;
+                  showHint(ok ? t("hint.branchIsolated") : t("hint.selectTopicInBranch"));
+                }}
               />
-              {panels.numbered ? (
-                <MenuItem
-                  label={
-                    liveDoc.meta?.numberStyle === "outline"
-                      ? t("toolbar.numberingStyle.outline")
-                      : t("toolbar.numberingStyle.decimal")
-                  }
-                  onSelect={() =>
-                    m()?.setNumberStyle(
-                      liveDoc.meta?.numberStyle === "outline" ? "decimal" : "outline",
-                    )
-                  }
-                />
+              <MenuItem
+                icon={mi("present")}
+                label={t("toolbar.guidedWalk")}
+                onSelect={() => canvas.startWalk()}
+              />
+              <MenuLabel>{t("toolbar.format")}</MenuLabel>
+              <MenuItem
+                icon={mi("copy")}
+                label={t("cmd.copy-format")}
+                disabled={!canvas.selected}
+                onSelect={() => canvas.copyFormat()}
+              />
+              <MenuItem
+                icon={mi("paste")}
+                label={t("cmd.paste-format")}
+                disabled={!canvas.selected || !canvas.canPasteFormat}
+                onSelect={() => canvas.pasteFormat()}
+              />
+              <MenuItem
+                icon={mi("palette")}
+                label={t("cmd.auto-colour-branches")}
+                onSelect={() => canvas.shuffleBranchColors()}
+              />
+              {/* Arrange tools only apply in free-canvas mode — hide the whole group otherwise instead of
+              showing a block of greyed-out rows the user has to scroll past. */}
+              {canvas.freeform ? (
+                <>
+                  <MenuLabel>{t("toolbar.arrangeFreeLayout")}</MenuLabel>
+                  {(
+                    [
+                      ["left", t("cmd.align.left")],
+                      ["hcenter", t("cmd.align.hcenter")],
+                      ["right", t("cmd.align.right")],
+                      ["top", t("cmd.align.top")],
+                      ["vmiddle", t("cmd.align.vmiddle")],
+                      ["bottom", t("cmd.align.bottom")],
+                    ] as const
+                  ).map(([mode, label]) => (
+                    <MenuItem
+                      key={mode}
+                      label={label}
+                      disabled={canvas.selectedCount < 2}
+                      onSelect={() => canvas.alignSelection(mode)}
+                    />
+                  ))}
+                  <MenuItem
+                    label={t("cmd.distribute-h")}
+                    disabled={canvas.selectedCount < 3}
+                    onSelect={() => canvas.distributeSelection("h")}
+                  />
+                  <MenuItem
+                    label={t("cmd.distribute-v")}
+                    disabled={canvas.selectedCount < 3}
+                    onSelect={() => canvas.distributeSelection("v")}
+                  />
+                </>
               ) : null}
-              <MenuCheckboxItem
-                label={t("toolbar.lineJumps")}
-                checked={!!liveDoc.meta?.lineJumps}
-                onSelect={() => m()?.setLineJumps(!liveDoc.meta?.lineJumps)}
+              {/* Display toggles — labelled here (moved out of the cramped, non-mnemonic Row-2 icon strip).
+              Desktop only: on a phone these live in the dedicated Options overflow menu instead. */}
+              {isMobile ? null : (
+                <>
+                  <MenuLabel>{t("toolbar.display")}</MenuLabel>
+                  <MenuCheckboxItem
+                    label={t("toolbar.outlineNumbering")}
+                    checked={panels.numbered}
+                    onSelect={() => panels.setNumbered((v) => !v)}
+                  />
+                  {panels.numbered ? (
+                    <MenuItem
+                      label={
+                        liveDoc.meta?.numberStyle === "outline"
+                          ? t("toolbar.numberingStyle.outline")
+                          : t("toolbar.numberingStyle.decimal")
+                      }
+                      onSelect={() =>
+                        m()?.setNumberStyle(
+                          liveDoc.meta?.numberStyle === "outline" ? "decimal" : "outline",
+                        )
+                      }
+                    />
+                  ) : null}
+                  <MenuCheckboxItem
+                    label={t("toolbar.lineJumps")}
+                    checked={!!liveDoc.meta?.lineJumps}
+                    onSelect={() => m()?.setLineJumps(!liveDoc.meta?.lineJumps)}
+                  />
+                  <MenuCheckboxItem
+                    label={t("toolbar.legend")}
+                    checked={!!liveDoc.meta?.legend}
+                    onSelect={() => m()?.setLegend(!liveDoc.meta?.legend)}
+                  />
+                  <MenuCheckboxItem
+                    label={t("toolbar.spellCheck")}
+                    checked={panels.spellcheck}
+                    onSelect={() => panels.setSpellcheck((v) => !v)}
+                  />
+                </>
+              )}
+              <MenuLabel>{t("toolbar.savedViews")}</MenuLabel>
+              <MenuItem
+                icon={mi("star")}
+                label={t("toolbar.saveCurrentView")}
+                onSelect={() => views.onSave()}
               />
-              <MenuCheckboxItem
-                label={t("toolbar.legend")}
-                checked={!!liveDoc.meta?.legend}
-                onSelect={() => m()?.setLegend(!liveDoc.meta?.legend)}
-              />
-              <MenuCheckboxItem
-                label={t("toolbar.spellCheck")}
-                checked={panels.spellcheck}
-                onSelect={() => panels.setSpellcheck((v) => !v)}
-              />
-            </>
-          )}
-          <MenuLabel>{t("toolbar.savedViews")}</MenuLabel>
-          <MenuItem
-            icon={mi("star")}
-            label={t("toolbar.saveCurrentView")}
-            onSelect={() => views.onSave()}
-          />
-          {views.list.map((v) => (
-            <div key={v.id} style={{ display: "flex", alignItems: "center", gap: 2 }}>
-              <button
-                type="button"
-                className="mm-menu-item"
-                style={{ flex: 1 }}
-                onClick={() => views.onApply(v.id)}
-              >
-                {mi("fit")}
-                {v.name}
-              </button>
-              <button
-                type="button"
-                className="mm-menu-item"
-                aria-label={t("toolbar.deleteView", { name: v.name })}
-                title={t("toolbar.deleteView", { name: v.name })}
-                style={{ flex: "0 0 auto" }}
-                onClick={() => views.onDelete(v.id)}
-              >
-                ✕
-              </button>
-            </div>
-          ))}
-        </Menu>
-        {/* The view-only display toggles (numbering / line-jumps / legend / spell-check) used to be a
+              {views.list.map((v) => (
+                <div key={v.id} style={{ display: "flex", alignItems: "center", gap: 2 }}>
+                  <button
+                    type="button"
+                    className="mm-menu-item"
+                    style={{ flex: 1 }}
+                    onClick={() => views.onApply(v.id)}
+                  >
+                    {mi("fit")}
+                    {v.name}
+                  </button>
+                  <button
+                    type="button"
+                    className="mm-menu-item"
+                    aria-label={t("toolbar.deleteView", { name: v.name })}
+                    title={t("toolbar.deleteView", { name: v.name })}
+                    style={{ flex: "0 0 auto" }}
+                    onClick={() => views.onDelete(v.id)}
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </Menu>
+            {/* The view-only display toggles (numbering / line-jumps / legend / spell-check) used to be a
             row of non-mnemonic icon buttons here; they now live as labelled checkboxes in the View menu
             (desktop) and the Options menu (mobile), keeping Row 2 from overflowing. */}
-        <span className="mm-vdiv" />
-        {/* Insert + Canvas menus — content/styling group (hidden in View mode: .mm-edit-chrome). */}
-        <div className="mm-cluster mm-edit-chrome">
-          <Menu
-            trigger={menuTrigger("plus", t("toolbar.trigger.insert"), isMobile)}
-            triggerClassName="mm-tbtn mm-tbtn-accent"
-            triggerTitle={t("toolbar.trigger.insert")}
-            triggerAriaLabel={isMobile ? t("toolbar.trigger.insert") : undefined}
-            sheet={isMobile}
-          >
-            {(close) => (
-              <>
-                <MenuItem
-                  icon={mi("note")}
-                  label={t("toolbar.stickyNote")}
-                  onSelect={() => {
-                    m()?.addStickyNote(loadStickyColor());
-                    showHint(t("hint.stickyAdded"));
-                  }}
-                />
-                {/* Colour set (item 17): pick a colour to add a note of that colour AND remember it as
+            <span className="mm-vdiv" />
+            {/* Insert + Canvas menus — content/styling group (hidden in View mode: .mm-edit-chrome). */}
+            <div className="mm-cluster mm-edit-chrome">
+              <Menu
+                trigger={menuTrigger("plus", t("toolbar.trigger.insert"), isMobile)}
+                triggerClassName="mm-tbtn mm-tbtn-accent"
+                triggerTitle={t("toolbar.trigger.insert")}
+                triggerAriaLabel={isMobile ? t("toolbar.trigger.insert") : undefined}
+                sheet={isMobile}
+              >
+                {(close) => (
+                  <>
+                    <MenuItem
+                      icon={mi("note")}
+                      label={t("toolbar.stickyNote")}
+                      onSelect={() => {
+                        m()?.addStickyNote(loadStickyColor());
+                        showHint(t("hint.stickyAdded"));
+                      }}
+                    />
+                    {/* Colour set (item 17): pick a colour to add a note of that colour AND remember it as
                     the default for the plain "Sticky note" item above. */}
-                <div className="mm-menu-row" style={{ padding: "2px 10px 4px" }}>
-                  {(
-                    Object.entries(STICKY_NOTE_COLORS) as [
-                      keyof typeof STICKY_NOTE_COLORS,
-                      { background: string; border: string },
-                    ][]
-                  ).map(([name, sw]) => (
+                    <div className="mm-menu-row" style={{ padding: "2px 10px 4px" }}>
+                      {(
+                        Object.entries(STICKY_NOTE_COLORS) as [
+                          keyof typeof STICKY_NOTE_COLORS,
+                          { background: string; border: string },
+                        ][]
+                      ).map(([name, sw]) => (
+                        <button
+                          key={name}
+                          type="button"
+                          className="mm-menu-chip"
+                          aria-label={t("toolbar.stickyNoteNamed", { colour: name })}
+                          title={t("toolbar.addStickyNote", { colour: name })}
+                          onClick={() => {
+                            saveStickyColor(name);
+                            m()?.addStickyNote(name);
+                            // Capitalising the colour is done here rather than in the message because the
+                            // message decides where the word goes; a locale that never sentence-cases a
+                            // colour just leaves the placeholder mid-sentence.
+                            showHint(
+                              t("hint.stickyColourAdded", {
+                                colour: `${name[0].toUpperCase()}${name.slice(1)}`,
+                              }),
+                            );
+                            close();
+                          }}
+                          style={{
+                            width: 18,
+                            height: 18,
+                            padding: 0,
+                            borderRadius: 4,
+                            background: sw.background,
+                            border: sw.border,
+                          }}
+                        />
+                      ))}
+                    </div>
+                    <MenuItem
+                      icon={mi("layers")}
+                      label={t("cmd.insert-group")}
+                      disabled={!canvas.selected}
+                      title={canvas.selected ? undefined : t("toolbar.groupBranchDisabled")}
+                      onSelect={() => {
+                        const id = canvas.selected?.id;
+                        const ok = id ? m()?.groupBranch(id) : false;
+                        showHint(ok ? t("hint.branchGrouped") : t("hint.selectNodeToGroup"));
+                      }}
+                    />
+                    <MenuItem
+                      icon={mi("layers")}
+                      label={t("cmd.insert-group-selection")}
+                      disabled={canvas.selectedCount < 2}
+                      title={
+                        canvas.selectedCount < 2 ? t("toolbar.groupSelectionDisabled") : undefined
+                      }
+                      onSelect={() => {
+                        const ok = m()?.groupSelection();
+                        showHint(ok ? t("hint.selectionGrouped") : t("hint.selectTwoTopics"));
+                      }}
+                    />
+                    <MenuItem
+                      icon={mi("balance")}
+                      label={t("cmd.insert-summary")}
+                      disabled={!canvas.selected}
+                      title={canvas.selected ? undefined : t("toolbar.summaryDisabled")}
+                      onSelect={() => {
+                        const id = canvas.selected?.id;
+                        const ok = id ? m()?.groupSummary(id) : false;
+                        showHint(ok ? t("hint.summaryAdded") : t("hint.selectNodeToSummarise"));
+                      }}
+                    />
                     <button
-                      key={name}
                       type="button"
-                      className="mm-menu-chip"
-                      aria-label={t("toolbar.stickyNoteNamed", { colour: name })}
-                      title={t("toolbar.addStickyNote", { colour: name })}
-                      onClick={() => {
-                        saveStickyColor(name);
-                        m()?.addStickyNote(name);
-                        // Capitalising the colour is done here rather than in the message because the
-                        // message decides where the word goes; a locale that never sentence-cases a
-                        // colour just leaves the placeholder mid-sentence.
-                        showHint(
-                          t("hint.stickyColourAdded", {
-                            colour: `${name[0].toUpperCase()}${name.slice(1)}`,
-                          }),
-                        );
+                      role="menuitem"
+                      className="mm-menu-item"
+                      onClick={() => nodeImageInputRef.current?.click()}
+                    >
+                      <EditorIcon name="image" size={15} /> {t("toolbar.imageOnSelectedNode")}
+                    </button>
+                    <input
+                      ref={nodeImageInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        canvas.handleImage(e);
                         close();
                       }}
-                      style={{
-                        width: 18,
-                        height: 18,
-                        padding: 0,
-                        borderRadius: 4,
-                        background: sw.background,
-                        border: sw.border,
-                      }}
+                      style={{ display: "none" }}
                     />
-                  ))}
-                </div>
-                <MenuItem
-                  icon={mi("layers")}
-                  label={t("cmd.insert-group")}
-                  disabled={!canvas.selected}
-                  title={canvas.selected ? undefined : t("toolbar.groupBranchDisabled")}
-                  onSelect={() => {
-                    const id = canvas.selected?.id;
-                    const ok = id ? m()?.groupBranch(id) : false;
-                    showHint(ok ? t("hint.branchGrouped") : t("hint.selectNodeToGroup"));
-                  }}
-                />
-                <MenuItem
-                  icon={mi("layers")}
-                  label={t("cmd.insert-group-selection")}
-                  disabled={canvas.selectedCount < 2}
-                  title={canvas.selectedCount < 2 ? t("toolbar.groupSelectionDisabled") : undefined}
-                  onSelect={() => {
-                    const ok = m()?.groupSelection();
-                    showHint(ok ? t("hint.selectionGrouped") : t("hint.selectTwoTopics"));
-                  }}
-                />
-                <MenuItem
-                  icon={mi("balance")}
-                  label={t("cmd.insert-summary")}
-                  disabled={!canvas.selected}
-                  title={canvas.selected ? undefined : t("toolbar.summaryDisabled")}
-                  onSelect={() => {
-                    const id = canvas.selected?.id;
-                    const ok = id ? m()?.groupSummary(id) : false;
-                    showHint(ok ? t("hint.summaryAdded") : t("hint.selectNodeToSummarise"));
-                  }}
-                />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="mm-menu-item"
-                  onClick={() => nodeImageInputRef.current?.click()}
-                >
-                  <EditorIcon name="image" size={15} /> {t("toolbar.imageOnSelectedNode")}
-                </button>
-                <input
-                  ref={nodeImageInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => {
-                    canvas.handleImage(e);
-                    close();
-                  }}
-                  style={{ display: "none" }}
-                />
-                <MenuSeparator />
-                <MenuSub icon={mi("plus")} label={t("toolbar.mapParts")}>
-                  <MenuLabel>{t("toolbar.mapPartInsertUnderSelected")}</MenuLabel>
-                  {MAP_PARTS.map((p) => (
-                    <MenuItem
-                      key={p.id}
-                      icon={mi("plus")}
-                      label={p.name}
-                      disabled={!canvas.selected}
-                      title={canvas.selected ? undefined : t("toolbar.insertUnderDisabled")}
-                      onSelect={() => {
-                        const part = buildMapPart(p.id);
-                        const ok = part ? m()?.addSubtreeToSelected(part) : false;
-                        showHint(
-                          ok
-                            ? t("hint.mapPartInserted", { name: p.name })
-                            : t("hint.selectTopicFirst"),
-                        );
-                      }}
-                    />
-                  ))}
-                </MenuSub>
-                <MenuSub icon={mi("plus")} label={t("toolbar.templates")}>
-                  <MenuLabel>{t("toolbar.templateInsertStructureUnderSelected")}</MenuLabel>
-                  {/* `tpl`, not `t` — the loop variable shadowed the translation function, so `t("…")`
+                    <MenuSeparator />
+                    <MenuSub icon={mi("plus")} label={t("toolbar.mapParts")}>
+                      <MenuLabel>{t("toolbar.mapPartInsertUnderSelected")}</MenuLabel>
+                      {MAP_PARTS.map((p) => (
+                        <MenuItem
+                          key={p.id}
+                          icon={mi("plus")}
+                          label={p.name}
+                          disabled={!canvas.selected}
+                          title={canvas.selected ? undefined : t("toolbar.insertUnderDisabled")}
+                          onSelect={() => {
+                            const part = buildMapPart(p.id);
+                            const ok = part ? m()?.addSubtreeToSelected(part) : false;
+                            showHint(
+                              ok
+                                ? t("hint.mapPartInserted", { name: p.name })
+                                : t("hint.selectTopicFirst"),
+                            );
+                          }}
+                        />
+                      ))}
+                    </MenuSub>
+                    <MenuSub icon={mi("plus")} label={t("toolbar.templates")}>
+                      <MenuLabel>{t("toolbar.templateInsertStructureUnderSelected")}</MenuLabel>
+                      {/* `tpl`, not `t` — the loop variable shadowed the translation function, so `t("…")`
                       could not be called anywhere inside this item. */}
-                  {insertableTemplates.map((tpl) => (
+                      {insertableTemplates.map((tpl) => (
+                        <MenuItem
+                          key={tpl.id}
+                          icon={mi("plus")}
+                          label={tpl.name}
+                          disabled={!canvas.selected}
+                          title={canvas.selected ? undefined : t("toolbar.insertUnderDisabled")}
+                          onSelect={() => {
+                            const ok = m()?.addSubtreeToSelected(templateSubtree(tpl.id)) ?? false;
+                            showHint(
+                              ok
+                                ? t("hint.structureInserted", { name: tpl.name })
+                                : t("hint.selectTopicFirst"),
+                            );
+                          }}
+                        />
+                      ))}
+                    </MenuSub>
+                    <MenuSub icon={mi("plus")} label={t("toolbar.shapes")}>
+                      <MenuLabel>{t("toolbar.backgroundShapeFreeCanvas")}</MenuLabel>
+                      {SHAPE_ITEMS.map((s) => (
+                        <MenuItem
+                          key={s.kind}
+                          icon={mi("plus")}
+                          label={s.name}
+                          onSelect={() => {
+                            m()?.addShape(s.kind);
+                            showHint(t("hint.shapeAdded", { shape: s.name.toLowerCase() }));
+                          }}
+                        />
+                      ))}
+                    </MenuSub>
+                    <MenuSeparator />
+                    <MenuLabel>{t("toolbar.rollUpMirrorAnotherMap")}</MenuLabel>
+                    <div style={{ padding: "2px 6px" }}>
+                      <select
+                        className="mm-select"
+                        style={{ width: "100%" }}
+                        value=""
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (!v) return;
+                          const ok = canvas.selected?.id
+                            ? m()?.setSelectedRollup(v === "none" ? "" : v)
+                            : false;
+                          showHint(
+                            !ok
+                              ? t("hint.selectNodeToBindRollup")
+                              : v === "none"
+                                ? t("hint.rollupUnbound")
+                                : t("hint.rollupBound"),
+                          );
+                          close();
+                        }}
+                        aria-label={t("toolbar.bindRollUpSource")}
+                      >
+                        <option value="">{t("toolbar.bindSourceMap")}</option>
+                        {map.maps
+                          .filter((mm) => mm.id !== liveDoc.id)
+                          .map((mm) => (
+                            <option key={mm.id} value={mm.id}>
+                              {mm.title || t("common.untitled")}
+                            </option>
+                          ))}
+                        <option value="none">{t("toolbar.unbind")}</option>
+                      </select>
+                    </div>
                     <MenuItem
-                      key={tpl.id}
-                      icon={mi("plus")}
-                      label={tpl.name}
-                      disabled={!canvas.selected}
-                      title={canvas.selected ? undefined : t("toolbar.insertUnderDisabled")}
+                      icon={mi("history")}
+                      label={t("cmd.refresh-rollups")}
+                      onSelect={() => map.refreshRollupsNow()}
+                    />
+                  </>
+                )}
+              </Menu>
+              <Menu
+                trigger={menuTrigger("palette", t("toolbar.trigger.canvas"), isMobile)}
+                triggerTitle={t("toolbar.trigger.canvas")}
+                triggerAriaLabel={isMobile ? t("toolbar.trigger.canvas") : undefined}
+                sheet={isMobile}
+              >
+                {(close) => (
+                  <>
+                    <MenuCheckboxItem
+                      icon={mi("hand")}
+                      label={t("toolbar.freeLayout")}
+                      checked={!!liveDoc.meta?.freeform}
+                      trailing={mi("check")}
+                      onSelect={() => m()?.setFreeform(!liveDoc.meta?.freeform)}
+                    />
+                    <MenuSeparator />
+                    {/* Persistent styling (theme · layout · design presets · background · connectors ·
+                    branch weight · fonts · backdrop) all live in the Map panel — one home instead of
+                    being split across this menu, Settings, and the panel (T5, T3-25). This opens it. */}
+                    <MenuItem
+                      icon={mi("palette")}
+                      label={t("toolbar.themeAndDesign")}
+                      title={t("toolbar.openTheMapPanelTo")}
                       onSelect={() => {
-                        const ok = m()?.addSubtreeToSelected(templateSubtree(tpl.id)) ?? false;
-                        showHint(
-                          ok
-                            ? t("hint.structureInserted", { name: tpl.name })
-                            : t("hint.selectTopicFirst"),
-                        );
+                        canvas.openMapPanel();
+                        close();
                       }}
                     />
-                  ))}
-                </MenuSub>
-                <MenuSub icon={mi("plus")} label={t("toolbar.shapes")}>
-                  <MenuLabel>{t("toolbar.backgroundShapeFreeCanvas")}</MenuLabel>
-                  {SHAPE_ITEMS.map((s) => (
-                    <MenuItem
-                      key={s.kind}
-                      icon={mi("plus")}
-                      label={s.name}
-                      onSelect={() => {
-                        m()?.addShape(s.kind);
-                        showHint(t("hint.shapeAdded", { shape: s.name.toLowerCase() }));
-                      }}
-                    />
-                  ))}
-                </MenuSub>
+                  </>
+                )}
+              </Menu>
+            </div>
+            {/* Phone overflow: the view toggles + Layout that sit inline on desktop live here so the
+            narrow bar keeps Panels / View / Insert / Canvas reachable. Quick-add + Timer are omitted
+            on phone (an input + a widget don't fit a menu, and both are low-value on a small screen). */}
+            {isMobile ? (
+              <Menu
+                trigger={menuTrigger("settings", "Options", true)}
+                triggerTitle={t("toolbar.trigger.viewOptions")}
+                triggerAriaLabel={t("toolbar.trigger.optionsAria")}
+                sheet
+              >
+                <MenuLabel>{t("common.view")}</MenuLabel>
+                <MenuCheckboxItem
+                  icon={mi("check")}
+                  label={t("toolbar.outlineNumbering")}
+                  checked={panels.numbered}
+                  trailing={mi("check")}
+                  onSelect={() => panels.setNumbered((v) => !v)}
+                />
+                {panels.numbered ? (
+                  <MenuCheckboxItem
+                    icon={mi("layers")}
+                    label={
+                      liveDoc.meta?.numberStyle === "outline"
+                        ? t("toolbar.numbering.outline")
+                        : t("toolbar.numbering.decimal")
+                    }
+                    checked={liveDoc.meta?.numberStyle === "outline"}
+                    trailing={mi("check")}
+                    onSelect={() =>
+                      m()?.setNumberStyle(
+                        liveDoc.meta?.numberStyle === "outline" ? "decimal" : "outline",
+                      )
+                    }
+                  />
+                ) : null}
+                <MenuCheckboxItem
+                  icon={mi("link")}
+                  label={t("toolbar.lineJumps")}
+                  checked={!!liveDoc.meta?.lineJumps}
+                  trailing={mi("check")}
+                  onSelect={() => m()?.setLineJumps(!liveDoc.meta?.lineJumps)}
+                />
+                <MenuCheckboxItem
+                  icon={mi("layers")}
+                  label={t("toolbar.legend")}
+                  checked={!!liveDoc.meta?.legend}
+                  trailing={mi("check")}
+                  onSelect={() => m()?.setLegend(!liveDoc.meta?.legend)}
+                />
+                <MenuCheckboxItem
+                  icon={mi("text")}
+                  label={t("toolbar.spellCheck")}
+                  checked={panels.spellcheck}
+                  trailing={mi("check")}
+                  onSelect={() => panels.setSpellcheck((v) => !v)}
+                />
                 <MenuSeparator />
-                <MenuLabel>{t("toolbar.rollUpMirrorAnotherMap")}</MenuLabel>
+                <MenuLabel>{t("toolbar.layout")}</MenuLabel>
                 <div style={{ padding: "2px 6px" }}>
                   <select
                     className="mm-select"
                     style={{ width: "100%" }}
-                    value=""
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      if (!v) return;
-                      const ok = canvas.selected?.id
-                        ? m()?.setSelectedRollup(v === "none" ? "" : v)
-                        : false;
-                      showHint(
-                        !ok
-                          ? t("hint.selectNodeToBindRollup")
-                          : v === "none"
-                            ? t("hint.rollupUnbound")
-                            : t("hint.rollupBound"),
-                      );
-                      close();
-                    }}
-                    aria-label={t("toolbar.bindRollUpSource")}
+                    value={canvas.layout}
+                    onChange={(e) => canvas.changeLayout(e.target.value as LayoutKind)}
+                    aria-label={t("toolbar.layout")}
+                    disabled={!!liveDoc.meta?.freeform}
                   >
-                    <option value="">{t("toolbar.bindSourceMap")}</option>
-                    {map.maps
-                      .filter((mm) => mm.id !== liveDoc.id)
-                      .map((mm) => (
-                        <option key={mm.id} value={mm.id}>
-                          {mm.title || t("common.untitled")}
-                        </option>
-                      ))}
-                    <option value="none">{t("toolbar.unbind")}</option>
+                    <optgroup label={t("toolbar.layoutGroupRadial")}>
+                      <option value="side">{t("cmd.layout.side")}</option>
+                      <option value="right">{t("cmd.layout.right")}</option>
+                      <option value="left">{t("cmd.layout.left")}</option>
+                      <option value="radial">{t("cmd.layout.radial")}</option>
+                    </optgroup>
+                    <optgroup label={t("toolbar.layoutGroupTree")}>
+                      <option value="org-down">{t("toolbar.orgChart")}</option>
+                      <option value="org-up">{t("toolbar.orgChart2")}</option>
+                    </optgroup>
+                    <optgroup label={t("toolbar.layoutGroupDiagram")}>
+                      <option value="timeline">{t("cmd.layout.timeline")}</option>
+                      <option value="fishbone">{t("cmd.layout.fishbone")}</option>
+                      <option value="grid">{t("cmd.layout.grid")}</option>
+                      <option value="swimlane">{t("cmd.layout.swimlane")}</option>
+                      <option value="brace">{t("cmd.layout.brace")}</option>
+                    </optgroup>
                   </select>
                 </div>
-                <MenuItem
-                  icon={mi("history")}
-                  label={t("cmd.refresh-rollups")}
-                  onSelect={() => map.refreshRollupsNow()}
-                />
-              </>
-            )}
-          </Menu>
-          <Menu
-            trigger={menuTrigger("palette", t("toolbar.trigger.canvas"), isMobile)}
-            triggerTitle={t("toolbar.trigger.canvas")}
-            triggerAriaLabel={isMobile ? t("toolbar.trigger.canvas") : undefined}
-            sheet={isMobile}
-          >
-            {(close) => (
-              <>
-                <MenuCheckboxItem
-                  icon={mi("hand")}
-                  label={t("toolbar.freeLayout")}
-                  checked={!!liveDoc.meta?.freeform}
-                  trailing={mi("check")}
-                  onSelect={() => m()?.setFreeform(!liveDoc.meta?.freeform)}
-                />
-                <MenuSeparator />
-                {/* Persistent styling (theme · layout · design presets · background · connectors ·
-                    branch weight · fonts · backdrop) all live in the Map panel — one home instead of
-                    being split across this menu, Settings, and the panel (T5, T3-25). This opens it. */}
-                <MenuItem
-                  icon={mi("palette")}
-                  label={t("toolbar.themeAndDesign")}
-                  title={t("toolbar.openTheMapPanelTo")}
-                  onSelect={() => {
-                    canvas.openMapPanel();
-                    close();
-                  }}
-                />
-              </>
-            )}
-          </Menu>
-          {formatBar ? (
-            <button
-              type="button"
-              className="mm-btn"
-              aria-pressed={formatBar.open}
-              data-active={formatBar.open || undefined}
-              title={t("toolbar.format")}
-              aria-label={isMobile ? t("toolbar.format") : undefined}
-              onClick={formatBar.toggle}
-            >
-              <EditorIcon name="text" size={14} />
-              {isMobile ? null : <span>{t("toolbar.format")}</span>}
-            </button>
-          ) : null}
-        </div>
-        {/* Phone overflow: the view toggles + Layout that sit inline on desktop live here so the
-            narrow bar keeps Panels / View / Insert / Canvas reachable. Quick-add + Timer are omitted
-            on phone (an input + a widget don't fit a menu, and both are low-value on a small screen). */}
-        {isMobile ? (
-          <Menu
-            trigger={menuTrigger("settings", "Options", true)}
-            triggerTitle={t("toolbar.trigger.viewOptions")}
-            triggerAriaLabel={t("toolbar.trigger.optionsAria")}
-            sheet
-          >
-            <MenuLabel>{t("common.view")}</MenuLabel>
-            <MenuCheckboxItem
-              icon={mi("check")}
-              label={t("toolbar.outlineNumbering")}
-              checked={panels.numbered}
-              trailing={mi("check")}
-              onSelect={() => panels.setNumbered((v) => !v)}
-            />
-            {panels.numbered ? (
-              <MenuCheckboxItem
-                icon={mi("layers")}
-                label={
-                  liveDoc.meta?.numberStyle === "outline"
-                    ? t("toolbar.numbering.outline")
-                    : t("toolbar.numbering.decimal")
-                }
-                checked={liveDoc.meta?.numberStyle === "outline"}
-                trailing={mi("check")}
-                onSelect={() =>
-                  m()?.setNumberStyle(
-                    liveDoc.meta?.numberStyle === "outline" ? "decimal" : "outline",
-                  )
-                }
-              />
+              </Menu>
             ) : null}
-            <MenuCheckboxItem
-              icon={mi("link")}
-              label={t("toolbar.lineJumps")}
-              checked={!!liveDoc.meta?.lineJumps}
-              trailing={mi("check")}
-              onSelect={() => m()?.setLineJumps(!liveDoc.meta?.lineJumps)}
-            />
-            <MenuCheckboxItem
-              icon={mi("layers")}
-              label={t("toolbar.legend")}
-              checked={!!liveDoc.meta?.legend}
-              trailing={mi("check")}
-              onSelect={() => m()?.setLegend(!liveDoc.meta?.legend)}
-            />
-            <MenuCheckboxItem
-              icon={mi("text")}
-              label={t("toolbar.spellCheck")}
-              checked={panels.spellcheck}
-              trailing={mi("check")}
-              onSelect={() => panels.setSpellcheck((v) => !v)}
-            />
-            <MenuSeparator />
-            <MenuLabel>{t("toolbar.layout")}</MenuLabel>
-            <div style={{ padding: "2px 6px" }}>
-              <select
-                className="mm-select"
-                style={{ width: "100%" }}
-                value={canvas.layout}
-                onChange={(e) => canvas.changeLayout(e.target.value as LayoutKind)}
-                aria-label={t("toolbar.layout")}
-                disabled={!!liveDoc.meta?.freeform}
-              >
-                <optgroup label={t("toolbar.layoutGroupRadial")}>
-                  <option value="side">{t("cmd.layout.side")}</option>
-                  <option value="right">{t("cmd.layout.right")}</option>
-                  <option value="left">{t("cmd.layout.left")}</option>
-                  <option value="radial">{t("cmd.layout.radial")}</option>
-                </optgroup>
-                <optgroup label={t("toolbar.layoutGroupTree")}>
-                  <option value="org-down">{t("toolbar.orgChart")}</option>
-                  <option value="org-up">{t("toolbar.orgChart2")}</option>
-                </optgroup>
-                <optgroup label={t("toolbar.layoutGroupDiagram")}>
-                  <option value="timeline">{t("cmd.layout.timeline")}</option>
-                  <option value="fishbone">{t("cmd.layout.fishbone")}</option>
-                  <option value="grid">{t("cmd.layout.grid")}</option>
-                  <option value="swimlane">{t("cmd.layout.swimlane")}</option>
-                  <option value="brace">{t("cmd.layout.brace")}</option>
-                </optgroup>
-              </select>
-            </div>
-          </Menu>
-        ) : null}
-        <span className="mm-grow" />
-        {isMobile ? null : (
-          <>
-            <span className="mm-eyebrow">{t("toolbar.layout")}</span>
-            <select
-              className="mm-select"
-              value={canvas.layout}
-              onChange={(e) => canvas.changeLayout(e.target.value as LayoutKind)}
-              aria-label={t("toolbar.layout")}
-              title={liveDoc.meta?.freeform ? t("toolbar.layoutPaused") : t("toolbar.layout")}
-              disabled={!!liveDoc.meta?.freeform}
-            >
-              <optgroup label={t("toolbar.layoutGroupRadial")}>
-                <option value="side">{t("cmd.layout.side")}</option>
-                <option value="right">{t("cmd.layout.right")}</option>
-                <option value="left">{t("cmd.layout.left")}</option>
-                <option value="radial">{t("cmd.layout.radial")}</option>
-              </optgroup>
-              <optgroup label={t("toolbar.layoutGroupTree")}>
-                <option value="org-down">{t("toolbar.orgChart")}</option>
-                <option value="org-up">{t("toolbar.orgChart2")}</option>
-              </optgroup>
-              <optgroup label={t("toolbar.layoutGroupDiagram")}>
-                <option value="timeline">{t("cmd.layout.timeline")}</option>
-                <option value="fishbone">{t("cmd.layout.fishbone")}</option>
-                <option value="grid">{t("cmd.layout.grid")}</option>
-                <option value="swimlane">{t("cmd.layout.swimlane")}</option>
-                <option value="brace">{t("cmd.layout.brace")}</option>
-              </optgroup>
-            </select>
-            <span className="mm-vdiv" />
-            <input
-              className="mm-input mm-edit-chrome"
-              placeholder={t("toolbar.quickAdd")}
-              aria-label={t("toolbar.quickAddTopic")}
-              title={t("toolbar.typeATopicAndPress")}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  const v = e.currentTarget.value.trim();
-                  if (v) {
-                    m()?.quickAdd(v);
-                    e.currentTarget.value = "";
-                  }
-                }
-              }}
-              style={{ width: 130 }}
-            />
-            <BrainstormTimer />
+            <span className="mm-grow" />
+            {isMobile ? null : (
+              <>
+                <span className="mm-eyebrow">{t("toolbar.layout")}</span>
+                <select
+                  className="mm-select"
+                  value={canvas.layout}
+                  onChange={(e) => canvas.changeLayout(e.target.value as LayoutKind)}
+                  aria-label={t("toolbar.layout")}
+                  title={liveDoc.meta?.freeform ? t("toolbar.layoutPaused") : t("toolbar.layout")}
+                  disabled={!!liveDoc.meta?.freeform}
+                >
+                  <optgroup label={t("toolbar.layoutGroupRadial")}>
+                    <option value="side">{t("cmd.layout.side")}</option>
+                    <option value="right">{t("cmd.layout.right")}</option>
+                    <option value="left">{t("cmd.layout.left")}</option>
+                    <option value="radial">{t("cmd.layout.radial")}</option>
+                  </optgroup>
+                  <optgroup label={t("toolbar.layoutGroupTree")}>
+                    <option value="org-down">{t("toolbar.orgChart")}</option>
+                    <option value="org-up">{t("toolbar.orgChart2")}</option>
+                  </optgroup>
+                  <optgroup label={t("toolbar.layoutGroupDiagram")}>
+                    <option value="timeline">{t("cmd.layout.timeline")}</option>
+                    <option value="fishbone">{t("cmd.layout.fishbone")}</option>
+                    <option value="grid">{t("cmd.layout.grid")}</option>
+                    <option value="swimlane">{t("cmd.layout.swimlane")}</option>
+                    <option value="brace">{t("cmd.layout.brace")}</option>
+                  </optgroup>
+                </select>
+                <span className="mm-vdiv" />
+                <input
+                  className="mm-input mm-edit-chrome"
+                  placeholder={t("toolbar.quickAdd")}
+                  aria-label={t("toolbar.quickAddTopic")}
+                  title={t("toolbar.typeATopicAndPress")}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      const v = e.currentTarget.value.trim();
+                      if (v) {
+                        m()?.quickAdd(v);
+                        e.currentTarget.value = "";
+                      }
+                    }
+                  }}
+                  style={{ width: 130 }}
+                />
+                <BrainstormTimer />
+              </>
+            )}
           </>
         )}
       </div>
