@@ -36,4 +36,22 @@ describe("estimateSizeOf — per-topic wrap width", () => {
   it("ignores a non-numeric / absent maxWidth (unchanged estimate)", () => {
     expect(sizeOfA({ maxWidth: "" }).width).toBe(sizeOfA().width);
   });
+
+  it("keeps short single-line CJK topics on one estimated line (no inflated vertical gap)", () => {
+    const cjkDoc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "cjk",
+      title: "中心主題",
+      root: {
+        id: "r",
+        topic: "中心主題",
+        children: [{ id: "a", topic: "主要主題", children: [] }],
+      },
+    };
+    const proj = project(cjkDoc, PALETTE, false, "side");
+    const s = estimateSizeOf(proj.nodes)("a");
+    // Single line at level-1 font (~15px): height should be ~35px, never double-line (~54px).
+    expect(s.height).toBeLessThan(42);
+    expect(s.width).toBeGreaterThanOrEqual(90);
+  });
 });

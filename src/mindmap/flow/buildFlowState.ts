@@ -70,7 +70,11 @@ export function buildFlowState(args: BuildFlowStateArgs): {
       ...n,
       position: pos.get(n.id) ?? { x: 0, y: 0 },
       ...(hasMeasured
-        ? { initialWidth: m?.measured?.width, initialHeight: m?.measured?.height }
+        ? {
+            initialWidth: m?.measured?.width,
+            initialHeight: m?.measured?.height,
+            measured: { width: m?.measured?.width, height: m?.measured?.height },
+          }
         : {}),
       selected: selectedIds.has(n.id),
       ...(hideUnmatched && litIds && !litIds.has(n.id) ? { hidden: true } : {}),

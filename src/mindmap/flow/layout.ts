@@ -52,7 +52,7 @@ export function estimateSizeOf(nodes: TopicNode[]): SizeOf {
     const cap = d.style?.maxWidth ? Number.parseFloat(d.style.maxWidth) : undefined;
     let width = Math.min(
       320,
-      Math.max(64, longest * fs * 0.46 + 30, (d.icons?.length ?? 0) * 16 + 12),
+      Math.max(64, Math.ceil((longest + 1) * fs * 0.55) + 30, (d.icons?.length ?? 0) * 16 + 12),
     );
     if (cap && Number.isFinite(cap)) width = Math.min(width, Math.max(64, cap));
     // Reserve height for the WRAPPED line count (the box wraps at ~width), not just the explicit

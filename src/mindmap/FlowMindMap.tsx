@@ -378,21 +378,6 @@ function FlowInner({
     // direction included so a fresh mount honours it; live changes handled by the effect below.
   }, [projected, direction]);
   const [nodes, setNodes, onNodesChange] = useNodesState<TopicNodeT>(initialNodes);
-  // In tree mode (MindManager-style drag), real nodes and all their branch lines stay completely
-  // anchored in place while dragging; only a lightweight DragGhost chip follows the cursor, and
-  // the actual tree mutation runs on drop. Free-canvas mode still drags real nodes directly.
-  const handleNodesChange = useCallback(
-    (changes: NodeChange<TopicNodeT>[]) => {
-      if (!docRef.current.meta?.freeform) {
-        const filtered = changes.filter((c) => c.type !== "position");
-        if (filtered.length === 0) return;
-        onNodesChange(filtered);
-        return;
-      }
-      onNodesChange(changes);
-    },
-    [onNodesChange],
-  );
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(projected.edges);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Multi-selection: this set drives the canvas selection flags; `selectedId` is the anchor (the
@@ -496,6 +481,7 @@ function FlowInner({
   const {
     fitView,
     getNodes,
+    getEdges,
     setCenter,
     getViewport,
     setViewport,
@@ -568,13 +554,17 @@ function FlowInner({
   // Layout-transition tween bookkeeping (#16): the in-flight rAF id + the loop's start timestamp.
   const layoutRaf = useRef<number | null>(null);
   const layoutStart = useRef<number | null>(null);
-  // Last-measured DOM sizes keyed by node id: survives collapse → expand so re-expanded branches
-  // lay out and render edges at their exact measured dimensions on Frame 0 (zero jump/flicker).
+  // Coalesced single-frame re-layout when ResizeObserver reports a node's DOM size changed (e.g.,
+  // after renaming a topic or adding a note/tag icon).
+  const dimSyncRaf = useRef<number | null>(null);
+  // Last-measured DOM sizes keyed by node id: survives collapse → expand AND consecutive sync()
+  // passes so nodes never silently regress to estimated sizes.
   const measuredCacheRef = useRef<Map<string, { width: number; height: number }>>(new Map());
-  // Cancel a running tween if the canvas unmounts mid-animation.
+  // Cancel any running tween or pending resize re-layout if the canvas unmounts.
   useEffect(
     () => () => {
       if (layoutRaf.current != null) cancelAnimationFrame(layoutRaf.current);
+      if (dimSyncRaf.current != null) cancelAnimationFrame(dimSyncRaf.current);
     },
     [],
   );
@@ -582,10 +572,14 @@ function FlowInner({
   // Re-project + re-layout from a doc (with measured sizes when available, else estimated).
   const sync = useCallback(
     (newDoc: MindMapDoc, nextSelected?: string | null, animate = false) => {
-      // Cancel any in-flight layout tween — a fresh sync supersedes it (whether it animates or not).
+      // Cancel any in-flight layout tween or queued resize sync — a fresh sync supersedes both.
       if (layoutRaf.current != null) {
         cancelAnimationFrame(layoutRaf.current);
         layoutRaf.current = null;
+      }
+      if (dimSyncRaf.current != null) {
+        cancelAnimationFrame(dimSyncRaf.current);
+        dimSyncRaf.current = null;
       }
       docRef.current = newDoc;
       // The view is re-rooted when drilled (pure transform); docRef stays the FULL doc so every edit,
@@ -601,26 +595,32 @@ function FlowInner({
       // Free-canvas mode overrides the picked layout: nodes sit at their own `pos`. The kind also
       // drives project()'s org-chart elbow stamping, so compute it before projecting.
       const kind = newDoc.meta?.freeform ? "freeform" : directionRef.current;
-      // Snapshot live nodes and refresh the measured-size cache before projecting so collapsed
-      // subtrees remember their true DOM dimensions when expanded again.
+      // Snapshot live nodes and merge with measuredCacheRef so EVERY node — live or previously
+      // collapsed — keeps its true DOM size across consecutive sync() passes instead of falling
+      // back to text-width estimates when React Flow hasn't re-emitted dimensions for unchanged boxes.
       const liveNodes = getNodes();
       const cache = measuredCacheRef.current;
-      const liveIds = new Set<string>();
+      const measured: { id: string; measured?: { width?: number; height?: number } | null }[] = [];
+      const seen = new Set<string>();
       for (const n of liveNodes) {
-        liveIds.add(n.id);
-        if (n.measured?.width && n.measured?.height) {
-          cache.set(n.id, { width: n.measured.width, height: n.measured.height });
+        seen.add(n.id);
+        const w = n.measured?.width;
+        const h = n.measured?.height;
+        if (w && h) {
+          cache.set(n.id, { width: w, height: h });
+          measured.push({ id: n.id, measured: { width: w, height: h } });
+        } else {
+          const fallback =
+            cache.get(n.id) ??
+            (n.initialWidth && n.initialHeight
+              ? { width: n.initialWidth, height: n.initialHeight }
+              : undefined);
+          measured.push(fallback ? { id: n.id, measured: fallback } : n);
         }
       }
-      const measured =
-        cache.size > liveIds.size
-          ? [
-              ...liveNodes,
-              ...[...cache.entries()]
-                .filter(([id]) => !liveIds.has(id))
-                .map(([id, size]) => ({ id, measured: size })),
-            ]
-          : liveNodes;
+      for (const [id, size] of cache) {
+        if (!seen.has(id)) measured.push({ id, measured: size });
+      }
       // The whole model→canvas transform (project → layout → attachSide/attachBow → selection/dimming
       // flags) is the pure, unit-tested buildFlowState(); sync() only owns the React side effects.
       const { nodes, edges } = buildFlowState({
@@ -689,6 +689,82 @@ function FlowInner({
       layoutRaf.current = requestAnimationFrame(tick);
     },
     [getNodes, setNodes, setEdges],
+  );
+
+  // In tree mode (MindManager-style drag), real nodes and all their branch lines stay completely
+  // anchored in place while dragging; only a lightweight DragGhost chip follows the cursor, and
+  // the actual tree mutation runs on drop. Free-canvas mode still drags real nodes directly.
+  // Also monitors React Flow's ResizeObserver `dimensions` updates so renaming a topic or toggling
+  // icons/tags re-runs layout once at the true DOM size (keeping elbow buses & sibling gaps aligned).
+  const handleNodesChange = useCallback(
+    (changes: NodeChange<TopicNodeT>[]) => {
+      let resized = false;
+      const cache = measuredCacheRef.current;
+      for (const c of changes) {
+        if (c.type === "dimensions" && c.dimensions?.width && c.dimensions?.height) {
+          const prev = cache.get(c.id);
+          const nextW = c.dimensions.width;
+          const nextH = c.dimensions.height;
+          if (
+            !prev ||
+            Math.abs(nextW - prev.width) >= 1.5 ||
+            Math.abs(nextH - prev.height) >= 1.5
+          ) {
+            cache.set(c.id, { width: nextW, height: nextH });
+            if (prev) resized = true;
+          }
+        }
+      }
+      if (!docRef.current.meta?.freeform) {
+        const filtered = changes.filter((c) => c.type !== "position");
+        if (filtered.length > 0) onNodesChange(filtered);
+      } else {
+        onNodesChange(changes);
+      }
+      if (
+        resized &&
+        !docRef.current.meta?.freeform &&
+        layoutRaf.current == null &&
+        dimSyncRaf.current == null
+      ) {
+        dimSyncRaf.current = requestAnimationFrame(() => {
+          dimSyncRaf.current = null;
+          if (editingRef.current) {
+            // Live position-only re-layout while typing: child/sibling branches smoothly glide out
+            // of the way as the edited topic grows or wraps, while keeping every node's `data`
+            // identity untouched so the contentEditable caret and IME composition are never disturbed.
+            const live = getNodes() as TopicNodeT[];
+            const est = estimateSizeOf(live);
+            const byId = new Map(live.map((m) => [m.id, m]));
+            const sizeOf = (id: string) => {
+              const cached = cache.get(id);
+              if (cached) return cached;
+              const n = byId.get(id);
+              if (n?.measured?.width && n?.measured?.height) {
+                return { width: n.measured.width, height: n.measured.height };
+              }
+              return est(id);
+            };
+            const pos = computeLayout(live, getEdges() as FlowEdge[], sizeOf, directionRef.current);
+            setNodes((prev) =>
+              prev.map((n) => {
+                const p = pos.get(n.id);
+                if (
+                  !p ||
+                  (Math.abs(p.x - n.position.x) < 0.5 && Math.abs(p.y - n.position.y) < 0.5)
+                ) {
+                  return n;
+                }
+                return { ...n, position: p };
+              }),
+            );
+          } else {
+            sync(docRef.current);
+          }
+        });
+      }
+    },
+    [onNodesChange, sync, getNodes, getEdges, setNodes],
   );
 
   // Re-project + refit when the drill target changes (enter / exit / switch). Skips the initial mount
