@@ -1890,4 +1890,62 @@ describe("FlowMindMap canvas", () => {
       afterCutPaste.root.children[1].callouts?.[0].dy ?? 0,
     );
   });
+
+  it("exposes MindManager Expand Levels in topic context menu and via Shift+Alt+0..9 / . / ,", () => {
+    const deep: MindMapDoc = {
+      schemaVersion: 1,
+      id: "lvl",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        children: [
+          {
+            id: "a",
+            topic: "Branch",
+            children: [
+              {
+                id: "a1",
+                topic: "Sub",
+                children: [{ id: "a1i", topic: "Deep", children: [] }],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const { container, onChange } = mount(deep);
+
+    // Right-click Branch → Expand levels (2 subtopics) strip appears with L1 / L2 / Show all / Next / Collapse branch.
+    run(() => fireEvent.contextMenu(nodeEl(container, "a")));
+    const menu = openMenu() as HTMLElement;
+    expect(menu.textContent).toContain("Expand levels (2 subtopics)");
+
+    // Click L1 → Branch open, Sub collapsed.
+    run(() => fireEvent.click(within(menu).getByText("L1")));
+    const afterL1 = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(Boolean(afterL1.root.children[0].collapsed)).toBe(false);
+    expect(afterL1.root.children[0].children[0].collapsed).toBe(true);
+
+    // Click Show all levels → both Branch and Sub expanded.
+    run(() => fireEvent.click(within(menu).getByText("Show all levels")));
+    const afterAll = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterAll.root.children[0].children[0].collapsed).toBe(false);
+
+    // Keyboard Shift+Alt+1 on selected Branch collapses Sub cleanly.
+    run(() => fireEvent.click(nodeEl(container, "a")));
+    run(() =>
+      fireEvent.keyDown(document, { key: "!", code: "Digit1", shiftKey: true, altKey: true }),
+    );
+    const afterKeyL1 = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterKeyL1.root.children[0].children[0].collapsed).toBe(true);
+
+    // Keyboard Shift+Alt+, collapses entire branch deeply.
+    run(() =>
+      fireEvent.keyDown(document, { key: "<", code: "Comma", shiftKey: true, altKey: true }),
+    );
+    const afterDeep = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterDeep.root.children[0].collapsed).toBe(true);
+    expect(afterDeep.root.children[0].children[0].collapsed).toBe(true);
+  });
 });

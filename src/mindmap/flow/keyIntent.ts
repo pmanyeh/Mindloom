@@ -28,6 +28,8 @@ export type KeyIntent =
   | { kind: "completeLink"; id: string }
   | { kind: "nudge"; id: string; dir: "up" | "down" | "left" | "right" }
   | { kind: "setPriority"; id: string; level: number }
+  | { kind: "expandLevel"; id: string; levels: number }
+  | { kind: "collapseBranch"; id: string }
   | { kind: "zoomIn" }
   | { kind: "zoomOut" }
   | { kind: "zoomReset" }
@@ -51,6 +53,7 @@ export interface KeyState {
 /** The minimal event shape keyIntent reads (a real KeyboardEvent satisfies it; tests pass a literal). */
 export interface KeyEventLike {
   key: string;
+  code?: string;
   ctrlKey: boolean;
   metaKey: boolean;
   shiftKey: boolean;
@@ -100,6 +103,15 @@ export function keyIntent(e: KeyEventLike, state: KeyState): KeyIntent {
     return { kind: "moveDown", id };
   if (e.altKey && e.shiftKey && e.key === "ArrowLeft") return { kind: "outdent", id };
   if (e.altKey && e.shiftKey && e.key === "ArrowRight") return { kind: "indent", id };
+  // MindManager Expand Levels: Shift+Alt+0..9 shows 0..9 levels below the selected topic;
+  // Shift+Alt+. shows all levels; Shift+Alt+, collapses the whole branch deeply.
+  if (e.shiftKey && e.altKey && !e.ctrlKey && !e.metaKey) {
+    const digit = e.code?.match(/^Digit([0-9])$/)?.[1] ?? (/^[0-9]$/.test(e.key) ? e.key : null);
+    if (digit !== null) return { kind: "expandLevel", id, levels: Number(digit) };
+    if (e.code === "Period" || e.key === "." || e.key === ">")
+      return { kind: "expandLevel", id, levels: Number.POSITIVE_INFINITY };
+    if (e.code === "Comma" || e.key === "," || e.key === "<") return { kind: "collapseBranch", id };
+  }
   // Branch clipboard: cut (Ctrl/⌘+X), copy (Ctrl/⌘+C), duplicate-as-sibling (Ctrl/⌘+D), and
   // force-paste (Ctrl/⌘+Shift+V). Plain Ctrl/⌘+V flows to the window paste handler so it seamlessly
   // pastes copied/cut branches, images, or external outlines in one gesture.

@@ -299,4 +299,42 @@ describe("keyIntent", () => {
     });
     expect(keyIntent(ev({ key: "ArrowUp" }), st({ selectedId: null }))).toBeNull();
   });
+
+  it("maps MindManager Expand Levels shortcuts (Shift+Alt+0..9, Shift+Alt+., Shift+Alt+,)", () => {
+    expect(keyIntent(ev({ key: ")", code: "Digit0", shiftKey: true, altKey: true }), st())).toEqual(
+      { kind: "expandLevel", id: "n1", levels: 0 },
+    );
+    expect(keyIntent(ev({ key: "!", code: "Digit1", shiftKey: true, altKey: true }), st())).toEqual(
+      { kind: "expandLevel", id: "n1", levels: 1 },
+    );
+    expect(keyIntent(ev({ key: "@", code: "Digit2", shiftKey: true, altKey: true }), st())).toEqual(
+      { kind: "expandLevel", id: "n1", levels: 2 },
+    );
+    expect(keyIntent(ev({ key: ">", code: "Period", shiftKey: true, altKey: true }), st())).toEqual(
+      { kind: "expandLevel", id: "n1", levels: Number.POSITIVE_INFINITY },
+    );
+    expect(keyIntent(ev({ key: "<", code: "Comma", shiftKey: true, altKey: true }), st())).toEqual({
+      kind: "collapseBranch",
+      id: "n1",
+    });
+  });
+
+  it("maps MindManager Expand Levels shortcuts (Shift+Alt+0..9, Shift+Alt+., Shift+Alt+,)", () => {
+    expect(keyIntent(ev({ key: ")", code: "Digit0", shiftKey: true, altKey: true }), st())).toEqual(
+      { kind: "expandLevel", id: "n1", levels: 0 },
+    );
+    expect(keyIntent(ev({ key: "!", code: "Digit1", shiftKey: true, altKey: true }), st())).toEqual(
+      { kind: "expandLevel", id: "n1", levels: 1 },
+    );
+    expect(keyIntent(ev({ key: "@", code: "Digit2", shiftKey: true, altKey: true }), st())).toEqual(
+      { kind: "expandLevel", id: "n1", levels: 2 },
+    );
+    expect(keyIntent(ev({ key: ">", code: "Period", shiftKey: true, altKey: true }), st())).toEqual(
+      { kind: "expandLevel", id: "n1", levels: Number.POSITIVE_INFINITY },
+    );
+    expect(keyIntent(ev({ key: "<", code: "Comma", shiftKey: true, altKey: true }), st())).toEqual({
+      kind: "collapseBranch",
+      id: "n1",
+    });
+  });
 });

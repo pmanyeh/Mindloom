@@ -16,6 +16,8 @@ const VIEW_INTENTS: ReadonlySet<NonNullable<KeyIntent>["kind"]> = new Set([
   "zoomIn",
   "zoomOut",
   "zoomReset",
+  "expandLevel",
+  "collapseBranch",
 ]);
 
 export function isViewIntent(kind: NonNullable<KeyIntent>["kind"]): boolean {

@@ -89,6 +89,12 @@ import {
 } from "./flow/calloutClipboard";
 import { resolveDropTarget } from "./flow/dropTarget";
 import { EditingContext } from "./flow/editing";
+import {
+  branchDepthInfo,
+  collapseBranchDeep,
+  expandBranchToLevel,
+  expandNextLevel,
+} from "./flow/expandLevels";
 import { type NodeRect, buildFlowSvg } from "./flow/exportSvg";
 import { nodeAtPoint } from "./flow/floating";
 import {
@@ -1869,7 +1875,14 @@ function FlowInner({
       // Fit-to-view shortcuts: Shift+1 = fit all, Shift+2 = fit the current selection. Keyed on e.code
       // (Digit1/Digit2) so they're keyboard-layout robust — e.key would be "!"/"@" with Shift held, and
       // would otherwise fall through to type-to-edit. Skipped while inline-editing or focused in a field.
-      if (e.shiftKey && (e.code === "Digit1" || e.code === "Digit2") && !editingRef.current) {
+      if (
+        e.shiftKey &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.code === "Digit1" || e.code === "Digit2") &&
+        !editingRef.current
+      ) {
         const inField = isEditableElement(e.target);
         if (!inField) {
           e.preventDefault();
@@ -1894,6 +1907,7 @@ function FlowInner({
       const intent = keyIntent(
         {
           key: e.key,
+          code: e.code,
           ctrlKey: e.ctrlKey,
           metaKey: e.metaKey,
           shiftKey: e.shiftKey,
@@ -2141,6 +2155,12 @@ function FlowInner({
           onHintRef.current?.(t("canvas.hint.branchPasted", { n: clips.length }));
           break;
         }
+        case "expandLevel":
+          apply(expandBranchToLevel(docRef.current, intent.id, intent.levels));
+          break;
+        case "collapseBranch":
+          apply(collapseBranchDeep(docRef.current, intent.id));
+          break;
       }
     };
     document.addEventListener("keydown", onKey);
@@ -3533,6 +3553,78 @@ function FlowInner({
                           ))}
                         </Fragment>
                       ))}
+                      {node && node.children.length > 0
+                        ? (() => {
+                            const { maxDepth, descendants } = branchDepthInfo(node);
+                            const maxChip = Math.min(maxDepth, 5);
+                            const levels = Array.from({ length: maxChip }, (_, i) => i + 1);
+                            return (
+                              <>
+                                <MenuSeparator />
+                                <MenuLabel>
+                                  {t("canvas.menu.expandLevels", { n: descendants })}
+                                </MenuLabel>
+                                <div className="mm-menu-row">
+                                  <button
+                                    type="button"
+                                    className="mm-menu-chip"
+                                    title={t("canvas.menu.collapseTopicTitle")}
+                                    onClick={() =>
+                                      apply(expandBranchToLevel(docRef.current, id, 0))
+                                    }
+                                  >
+                                    {t("canvas.menu.collapseTopic")}
+                                  </button>
+                                  {levels.map((lvl) => (
+                                    <button
+                                      key={lvl}
+                                      type="button"
+                                      className="mm-menu-chip"
+                                      title={t("canvas.menu.showLevel", { n: lvl })}
+                                      onClick={() =>
+                                        apply(expandBranchToLevel(docRef.current, id, lvl))
+                                      }
+                                    >
+                                      {t("canvas.menu.levelChip", { n: lvl })}
+                                    </button>
+                                  ))}
+                                  <button
+                                    type="button"
+                                    className="mm-menu-chip"
+                                    title={t("canvas.menu.showAllLevelsTitle")}
+                                    onClick={() =>
+                                      apply(
+                                        expandBranchToLevel(
+                                          docRef.current,
+                                          id,
+                                          Number.POSITIVE_INFINITY,
+                                        ),
+                                      )
+                                    }
+                                  >
+                                    {t("canvas.menu.showAllLevels")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mm-menu-chip"
+                                    title={t("canvas.menu.nextLevel")}
+                                    onClick={() => apply(expandNextLevel(docRef.current, id))}
+                                  >
+                                    {t("canvas.menu.nextLevel")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mm-menu-chip"
+                                    title={t("canvas.menu.collapseBranchTitle")}
+                                    onClick={() => apply(collapseBranchDeep(docRef.current, id))}
+                                  >
+                                    {t("canvas.menu.collapseBranch")}
+                                  </button>
+                                </div>
+                              </>
+                            );
+                          })()
+                        : null}
                       <MenuSeparator />
                       {/* Inline marker quick-setter (the "Set marker" submenu): toggle several without
                       closing, mirroring the inspector's MarkerBar but reachable in one right-click. */}
