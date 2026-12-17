@@ -881,26 +881,34 @@ describe("FlowMindMap canvas", () => {
     reopen();
     const menu = openMenu();
     expect(menu).toBeTruthy();
-    // The items builder produced the full set.
+    // The items builder produced the full grouped set, including Add parent topic & shortcut chips.
     for (const label of [
       "Add child",
       "Add sibling",
+      "Add parent topic",
       "Rename",
+      "Cut branch",
+      "Copy branch",
       "Link to…",
       "Add callout",
       "Group in boundary",
       "Summarize branch",
-      "Copy branch",
       "Collapse / expand",
       "Delete",
     ]) {
       expect(within(menu as HTMLElement).getByText(label)).toBeTruthy();
     }
+    for (const shortcut of ["Insert", "Enter", "F2", "Ctrl/⌘+X", "Ctrl/⌘+C", "Del"]) {
+      expect(within(menu as HTMLElement).getByText(shortcut)).toBeTruthy();
+    }
+    expect((menu as HTMLElement).querySelectorAll(".mm-menu-sep").length).toBeGreaterThanOrEqual(5);
 
     const clickItem = (label: string) => {
       const m = openMenu();
       if (m) run(() => fireEvent.click(within(m).getByText(label)));
     };
+    clickItem("Add parent topic");
+    reopen();
     clickItem("Add callout");
     reopen();
     clickItem("Group in boundary");
@@ -1760,5 +1768,62 @@ describe("FlowMindMap canvas", () => {
       fireEvent.contextMenu(nodeEl(container, "r1"), { button: 2, clientX: 101, clientY: 100 }),
     );
     expect(openMenu()).toBeTruthy();
+  });
+
+  it("P3-B3: Add note focuses .mm-note-editor, and Callout bubbles accept pointer events, drag-move, edit & delete", async () => {
+    const onOpenNote = vi.fn();
+    const onSelectOverlay = vi.fn();
+    const noteBox = document.createElement("div");
+    noteBox.className = "mm-note-editor";
+    noteBox.tabIndex = 0;
+    document.body.appendChild(noteBox);
+    try {
+      const { container, onChange } = mount(baseDoc(), { onOpenNote, onSelectOverlay });
+      // Right-click "a" → Add note → opens note panel AND focuses `.mm-note-editor`.
+      run(() => fireEvent.contextMenu(nodeEl(container, "a")));
+      run(() => fireEvent.click(within(openMenu() as HTMLElement).getByText("Add note")));
+      expect(onOpenNote).toHaveBeenCalledTimes(1);
+      // Two rAF ticks settle the deferred focus into `.mm-note-editor`.
+      await waitFor(() => expect(document.activeElement).toBe(noteBox));
+
+      // Right-click "a" → Add callout → bubble opts back into pointer-events, enters edit, drags & deletes.
+      run(() => fireEvent.contextMenu(nodeEl(container, "a")));
+      run(() => fireEvent.click(within(openMenu() as HTMLElement).getByText("Add callout")));
+      const docWithCallout = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+      const cid = docWithCallout.root.children[0].callouts?.[0]?.id ?? "";
+      expect(cid).not.toBe("");
+      const bubble = container.querySelector(`[data-mm-callout="${cid}"]`) as HTMLElement;
+      expect(bubble).toBeTruthy();
+      expect(bubble.style.pointerEvents).toBe("auto");
+
+      // Commit the auto-opened editor with custom text.
+      const ta = bubble.querySelector("textarea") as HTMLTextAreaElement;
+      expect(ta).toBeTruthy();
+      run(() => {
+        ta.value = "Updated callout";
+        fireEvent.keyDown(ta, { key: "Enter" });
+      });
+      expect(
+        (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].callouts?.[0]?.text,
+      ).toBe("Updated callout");
+
+      // Drag the bubble to move its (dx, dy) offset.
+      const before = (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].callouts?.[0];
+      run(() => fireEvent.mouseDown(bubble, { button: 0, clientX: 100, clientY: 100 }));
+      run(() => fireEvent.mouseMove(window, { clientX: 160, clientY: 140 }));
+      run(() => fireEvent.mouseUp(window, { clientX: 160, clientY: 140 }));
+      const moved = (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].callouts?.[0];
+      expect(moved?.dx).toBeGreaterThan((before?.dx ?? 0) + 40);
+      expect(moved?.dy).toBeGreaterThan((before?.dy ?? 0) + 25);
+
+      // Click × deletes the callout cleanly.
+      const delBtn = within(bubble).getByTitle("Delete callout");
+      run(() => fireEvent.click(delBtn));
+      expect(
+        (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].callouts,
+      ).toBeUndefined();
+    } finally {
+      noteBox.remove();
+    }
   });
 });

@@ -14,6 +14,7 @@ import {
 } from "@xyflow/react";
 import {
   type CSSProperties,
+  Fragment,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -284,18 +285,6 @@ const OVERLAY_OPS: Record<
 const EMPTY_BOUNDARIES: readonly Boundary[] = Object.freeze([]);
 const EMPTY_SUMMARIES: readonly Summary[] = Object.freeze([]);
 const EMPTY_SHAPES: CanvasShape[] = [];
-
-// Keyboard hints shown right-aligned on the matching right-click menu rows (#2) — kept in step with
-// the canvas keydown handler + the cheat-sheet (src/shortcuts.ts).
-const MENU_SHORTCUT: Record<string, string> = {
-  "Add child": "Insert",
-  "Add sibling": "Enter",
-  Rename: "F2",
-  Delete: "Del",
-  "Copy branch": "Ctrl/⌘+C",
-  "Paste branch here": "Ctrl/⌘+Shift+V",
-  "Link to…": "Ctrl/⌘+Shift+L",
-};
 
 function themeVars(theme: MindMapProps["theme"]): CSSProperties {
   const v = (theme ?? mindManagerTheme).cssVar;
@@ -749,6 +738,33 @@ function FlowInner({
     setSelectedId(id);
     setSelectedIds(id ? new Set([id]) : new Set());
   }, []);
+
+  // Select a topic, open the inspector Notes tab, and move keyboard focus straight into the
+  // `.mm-note-editor` contentEditable so the user can start typing immediately (even if the panel
+  // was already open on Notes).
+  const openAndFocusNote = useCallback(
+    (id: string) => {
+      selectOnly(id);
+      fireSelect(id);
+      onOpenNoteRef.current?.();
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const editor = document.querySelector<HTMLElement>(".mm-note-editor");
+          if (!editor) return;
+          editor.focus();
+          const sel = window.getSelection();
+          if (sel) {
+            const range = document.createRange();
+            range.selectNodeContents(editor);
+            range.collapse(false);
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        }),
+      );
+    },
+    [selectOnly, fireSelect],
+  );
 
   // Per-canvas focus history for Backspace navigation (observed MindManager 20.1.231, MM-BEH-002).
   // Records every distinct focused topic id; Backspace steps back to the previous surviving topic.
@@ -1440,12 +1456,8 @@ function FlowInner({
             `priority:${id}`,
           );
       },
-      // Click the node's 📝 indicator → select it and ask the app to open the Notes tab.
-      openNote: (id: string) => {
-        selectOnly(id);
-        fireSelect(id);
-        onOpenNoteRef.current?.();
-      },
+      // Click the node's 📝 indicator → select it, open Notes tab, and focus the note editor.
+      openNote: (id: string) => openAndFocusNote(id),
       // Drop a marker dragged from the palette onto a node — toggles it on that topic.
       dropMarker: (id: string, marker: string) => apply(toggleIcon(docRef.current, id, marker)),
       // Slash `/` command menu: the "/query" lives only in the uncommitted editor buffer, so leave edit
@@ -1489,10 +1501,8 @@ function FlowInner({
             apply(toggleIcon(d, id, "⭐"));
             return;
           case "note":
-            // No doc mutation — just select the node and open the inspector's Notes tab.
-            selectOnly(id);
-            fireSelect(id);
-            onOpenNoteRef.current?.();
+            // No doc mutation — select the node, open Notes tab, and focus the note editor.
+            openAndFocusNote(id);
             return;
           default:
             break; // unknown id: nothing to do (the "/query" buffer is discarded on unmount)
@@ -1554,8 +1564,7 @@ function FlowInner({
     startLiveEdit,
     apply,
     focusNodeById,
-    selectOnly,
-    fireSelect,
+    openAndFocusNote,
     spellcheck,
     discardJustAdded,
   ]);
@@ -1619,6 +1628,19 @@ function FlowInner({
           ? setSummaryLabel(docRef.current, sid, next)
           : deleteSummary(docRef.current, sid),
       );
+    },
+    [apply],
+  );
+  const [editingCalloutId, setEditingCalloutId] = useState<string | null>(null);
+  const handleMoveCallout = useCallback(
+    (nid: string, cid: string, dx: number, dy: number) => {
+      const next = structuredClone(docRef.current);
+      const node = findAnyNode(next, nid);
+      const c = node?.callouts?.find((x) => x.id === cid);
+      if (!node || !c) return;
+      c.dx = dx;
+      c.dy = dy;
+      apply({ doc: next });
     },
     [apply],
   );
@@ -2255,6 +2277,7 @@ function FlowInner({
       overlay: { kind: SelectedOverlay["kind"]; id: string; nodeId?: string },
     ) => {
       e.preventDefault();
+      e.stopPropagation();
       selectOverlay(overlay);
       setOverlayMenu({ x: e.clientX, y: e.clientY, overlay });
     },
@@ -2272,6 +2295,18 @@ function FlowInner({
     (nodeId: string, calloutId: string) =>
       selectOverlay({ kind: "callout", id: calloutId, nodeId }),
     [selectOverlay],
+  );
+  const handleAddCallout = useCallback(
+    (id: string) => {
+      const r = addCallout(docRef.current, id);
+      apply(r);
+      const added = findAnyNode(r.doc, id)?.callouts?.at(-1);
+      if (added) {
+        selectOverlay({ kind: "callout", id: added.id, nodeId: id });
+        setEditingCalloutId(added.id);
+      }
+    },
+    [apply, selectOverlay],
   );
 
   useImperativeHandle(
@@ -2767,969 +2802,1037 @@ function FlowInner({
           {relationshipsSr}
           <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
             <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            onNodesChange={handleNodesChange}
-            onEdgesChange={onEdgesChange}
-            nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
-            // While space-pan is held, nodes are made pointer-inert by the `.mm-space-pan` class on the
-            // wrapper (pointer-events:none in editor.css), so a left drag falls through to the pane and
-            // pans even over a topic; `nodesDraggable={!spacePan}` keeps RF's drag state in agreement. (A1)
-            nodesDraggable={!spacePan && !readOnly}
-            // Drag-to-relate: pulling from a topic's hover handle onto another topic draws a cross-link
-            // (loose mode lets the drag end anywhere on the target node, not just its anchor handle).
-            nodesConnectable
-            connectionMode={ConnectionMode.Loose}
-            onConnect={(c) => {
-              // Drag-to-relate drops onto a target node: draw the relationship immediately (no modal)
-              // and open its label for INLINE editing on the line — type to label it, Escape/click-away
-              // keeps it unlabelled. MindManager's frictionless-linking behaviour.
-              if (c.source && c.target && c.source !== c.target) {
-                const r = addLink(docRef.current, c.source, c.target, "");
-                if (r.doc !== docRef.current) {
-                  apply(r);
-                  const created = (r.doc.links ?? []).find(
-                    (l) => l.from === c.source && l.to === c.target,
-                  );
-                  if (created) setEditingLinkId(created.id);
-                }
-              }
-            }}
-            deleteKeyCode={null}
-            // Keyboard is owned end-to-end by the app's custom keymap (keyIntent.ts on a document
-            // listener): Tab=add-child, Enter=add-sibling, arrows=move selection, F2=rename, Delete,
-            // reorder, undo/redo. React Flow's built-in node-keyboard a11y (Tab-to-node + arrow-move)
-            // would otherwise fire alongside it and double-handle those keys — so disable RF's model
-            // outright and make our keymap the single source of truth. The accessible tree lives in the
-            // Outline panel (role="tree"); canvas nodes carry names/roles but aren't RF tab stops. (UI-5)
-            disableKeyboardA11y
-            nodesFocusable={false}
-            edgesFocusable={false}
-            zoomOnDoubleClick={false}
-            colorMode={(theme ?? mindManagerTheme).type}
-            proOptions={{ hideAttribution: true }}
-            minZoom={0.2}
-            maxZoom={3}
-            // Big-map virtualisation: above a node-count threshold, let React Flow cull off-screen
-            // nodes/edges from the DOM so pan/zoom/edit stays fluid (nodes carry measured sizes, which
-            // RF needs to compute visibility). Off on smaller maps to avoid pop-in + per-frame overhead.
-            onlyRenderVisibleElements={shouldVirtualize(nodes.length)}
-            // Restore a saved viewport (lossless tab switch) when present; else fit to view on mount.
-            // Read from the mount-captured session so a later re-render (after App clears the one-shot
-            // cache) can't flip fitView back on and re-fit away the restored viewport.
-            fitView={!mountSession.current?.viewport}
-            fitViewOptions={FIT_VIEW_OPTIONS}
-            defaultViewport={mountSession.current?.viewport}
-            // MindManager-aligned canvas navigation & selection (MM-BEH-002 D-1..D-3):
-            // Left-drag on empty canvas rubber-bands a partial-intersection marquee selection;
-            // Right-drag (or middle-drag, or Space+left-drag) pans the canvas. Scroll zooms.
-            panOnDrag={spacePan ? true : [1, 2]}
-            onMove={() => {
-              if (rightDragRef.current) rightDragRef.current.panned = true;
-            }}
-            selectionOnDrag={!spacePan}
-            selectionMode={SelectionMode.Partial}
-            onSelectionStart={() => {
-              marqueeActiveRef.current = true;
-              pendingMarqueeRef.current = null;
-            }}
-            onSelectionEnd={() => {
-              marqueeActiveRef.current = false;
-              marqueeEndAtRef.current = Date.now();
-              // React Flow sets nodesSelectionActive=true right after onSelectionEnd; clear it
-              // immediately so the dashed bounding box disappears on mouse-up (MindManager feel).
-              queueMicrotask(() => rfStore.setState({ nodesSelectionActive: false }));
-              const pending = pendingMarqueeRef.current;
-              pendingMarqueeRef.current = null;
-              if (pending !== null) commitSelectionNodes(pending);
-            }}
-            multiSelectionKeyCode={["Shift", "Meta", "Control"]}
-            onSelectionChange={onSelectionChange}
-            onNodeClick={(ev, node) => {
-              // In "Link to…" mode, the next click on a *different* node completes the relationship —
-              // silently (no modal), then opens the new line's label for inline editing.
-              if (linkingFrom && node.id !== linkingFrom) {
-                const from = linkingFrom;
-                setLinkingFrom(null);
-                const r = addLink(docRef.current, from, node.id, "");
-                if (r.doc !== docRef.current) {
-                  apply(r);
-                  const created = (r.doc.links ?? []).find(
-                    (l) => l.from === from && l.to === node.id,
-                  );
-                  if (created) setEditingLinkId(created.id);
-                }
-                return;
-              }
-              setLinkingFrom(null);
-              setMenu(null);
-              clearEdgeSelection();
-              clearOverlaySelection();
-              // Shift+Click selects a contiguous sibling range from the anchor (MM-BEH-002 D-2).
-              if (ev.shiftKey && !ev.metaKey && !ev.ctrlKey) {
-                const anchor = selectedRef.current;
-                if (anchor) {
-                  const kind = docRef.current.meta?.freeform ? "freeform" : directionRef.current;
-                  const range = siblingRangeIds(docRef.current, anchor, node.id, kind);
-                  if (range && range.length > 0) {
-                    const nextSet = new Set(range);
-                    setSelectedIds(nextSet);
-                    setNodes((nds) =>
-                      nds.map((n) =>
-                        n.selected === nextSet.has(n.id)
-                          ? n
-                          : { ...n, selected: nextSet.has(n.id) },
-                      ),
+              nodes={nodes}
+              edges={edges}
+              onNodesChange={handleNodesChange}
+              onEdgesChange={onEdgesChange}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              // While space-pan is held, nodes are made pointer-inert by the `.mm-space-pan` class on the
+              // wrapper (pointer-events:none in editor.css), so a left drag falls through to the pane and
+              // pans even over a topic; `nodesDraggable={!spacePan}` keeps RF's drag state in agreement. (A1)
+              nodesDraggable={!spacePan && !readOnly}
+              // Drag-to-relate: pulling from a topic's hover handle onto another topic draws a cross-link
+              // (loose mode lets the drag end anywhere on the target node, not just its anchor handle).
+              nodesConnectable
+              connectionMode={ConnectionMode.Loose}
+              onConnect={(c) => {
+                // Drag-to-relate drops onto a target node: draw the relationship immediately (no modal)
+                // and open its label for INLINE editing on the line — type to label it, Escape/click-away
+                // keeps it unlabelled. MindManager's frictionless-linking behaviour.
+                if (c.source && c.target && c.source !== c.target) {
+                  const r = addLink(docRef.current, c.source, c.target, "");
+                  if (r.doc !== docRef.current) {
+                    apply(r);
+                    const created = (r.doc.links ?? []).find(
+                      (l) => l.from === c.source && l.to === c.target,
                     );
-                    return;
+                    if (created) setEditingLinkId(created.id);
                   }
                 }
-                return;
-              }
-              // Ctrl/Cmd-click toggles a single node — React Flow updates selection and we mirror it.
-              if (ev.metaKey || ev.ctrlKey) return;
-              selectOnly(node.id);
-              fireSelect(node.id);
-            }}
-            onEdgeClick={(_, edge) => {
-              // Selecting a relationship opens the EdgeInspector; clear node + overlay (mutually
-              // exclusive), and the menu / link-draw gesture.
-              if (edge.type !== "crosslink") return;
-              setMenu(null);
-              setLinkingFrom(null);
-              selectOnly(null);
-              fireSelect(null);
-              clearOverlaySelection();
-              setSelectedShapeId(null);
-              setSelectedEdgeId(edge.id);
-              fireSelectEdge(edge.id);
-            }}
-            onEdgeDoubleClick={(_, edge) => {
-              // Inline-edit a relationship's label right on the canvas (double-click the line).
-              if (edge.type === "crosslink") setEditingLinkId(edge.id);
-            }}
-            onPaneClick={() => {
-              setLinkingFrom(null);
-              selectOnly(null);
-              fireSelect(null);
-              clearEdgeSelection();
-              clearOverlaySelection();
-              setSelectedShapeId(null);
-              setMenu(null);
-            }}
-            onNodeContextMenu={(e, node) => {
-              e.preventDefault();
-              clearEdgeSelection();
-              clearOverlaySelection();
-              setSelectedShapeId(null);
-              // Keep an existing multi-selection when right-clicking one of its members — so the menu
-              // can offer bulk actions instead of collapsing to a single node (the natural mouse path
-              // for batch work). Otherwise select just this node.
-              const sel = selectedIdsRef.current;
-              if (!(sel.size > 1 && sel.has(node.id))) {
+              }}
+              deleteKeyCode={null}
+              // Keyboard is owned end-to-end by the app's custom keymap (keyIntent.ts on a document
+              // listener): Tab=add-child, Enter=add-sibling, arrows=move selection, F2=rename, Delete,
+              // reorder, undo/redo. React Flow's built-in node-keyboard a11y (Tab-to-node + arrow-move)
+              // would otherwise fire alongside it and double-handle those keys — so disable RF's model
+              // outright and make our keymap the single source of truth. The accessible tree lives in the
+              // Outline panel (role="tree"); canvas nodes carry names/roles but aren't RF tab stops. (UI-5)
+              disableKeyboardA11y
+              nodesFocusable={false}
+              edgesFocusable={false}
+              zoomOnDoubleClick={false}
+              colorMode={(theme ?? mindManagerTheme).type}
+              proOptions={{ hideAttribution: true }}
+              minZoom={0.2}
+              maxZoom={3}
+              // Big-map virtualisation: above a node-count threshold, let React Flow cull off-screen
+              // nodes/edges from the DOM so pan/zoom/edit stays fluid (nodes carry measured sizes, which
+              // RF needs to compute visibility). Off on smaller maps to avoid pop-in + per-frame overhead.
+              onlyRenderVisibleElements={shouldVirtualize(nodes.length)}
+              // Restore a saved viewport (lossless tab switch) when present; else fit to view on mount.
+              // Read from the mount-captured session so a later re-render (after App clears the one-shot
+              // cache) can't flip fitView back on and re-fit away the restored viewport.
+              fitView={!mountSession.current?.viewport}
+              fitViewOptions={FIT_VIEW_OPTIONS}
+              defaultViewport={mountSession.current?.viewport}
+              // MindManager-aligned canvas navigation & selection (MM-BEH-002 D-1..D-3):
+              // Left-drag on empty canvas rubber-bands a partial-intersection marquee selection;
+              // Right-drag (or middle-drag, or Space+left-drag) pans the canvas. Scroll zooms.
+              panOnDrag={spacePan ? true : [1, 2]}
+              onMove={() => {
+                if (rightDragRef.current) rightDragRef.current.panned = true;
+              }}
+              selectionOnDrag={!spacePan}
+              selectionMode={SelectionMode.Partial}
+              onSelectionStart={() => {
+                marqueeActiveRef.current = true;
+                pendingMarqueeRef.current = null;
+              }}
+              onSelectionEnd={() => {
+                marqueeActiveRef.current = false;
+                marqueeEndAtRef.current = Date.now();
+                // React Flow sets nodesSelectionActive=true right after onSelectionEnd; clear it
+                // immediately so the dashed bounding box disappears on mouse-up (MindManager feel).
+                queueMicrotask(() => rfStore.setState({ nodesSelectionActive: false }));
+                const pending = pendingMarqueeRef.current;
+                pendingMarqueeRef.current = null;
+                if (pending !== null) commitSelectionNodes(pending);
+              }}
+              multiSelectionKeyCode={["Shift", "Meta", "Control"]}
+              onSelectionChange={onSelectionChange}
+              onNodeClick={(ev, node) => {
+                // In "Link to…" mode, the next click on a *different* node completes the relationship —
+                // silently (no modal), then opens the new line's label for inline editing.
+                if (linkingFrom && node.id !== linkingFrom) {
+                  const from = linkingFrom;
+                  setLinkingFrom(null);
+                  const r = addLink(docRef.current, from, node.id, "");
+                  if (r.doc !== docRef.current) {
+                    apply(r);
+                    const created = (r.doc.links ?? []).find(
+                      (l) => l.from === from && l.to === node.id,
+                    );
+                    if (created) setEditingLinkId(created.id);
+                  }
+                  return;
+                }
+                setLinkingFrom(null);
+                setMenu(null);
+                clearEdgeSelection();
+                clearOverlaySelection();
+                // Shift+Click selects a contiguous sibling range from the anchor (MM-BEH-002 D-2).
+                if (ev.shiftKey && !ev.metaKey && !ev.ctrlKey) {
+                  const anchor = selectedRef.current;
+                  if (anchor) {
+                    const kind = docRef.current.meta?.freeform ? "freeform" : directionRef.current;
+                    const range = siblingRangeIds(docRef.current, anchor, node.id, kind);
+                    if (range && range.length > 0) {
+                      const nextSet = new Set(range);
+                      setSelectedIds(nextSet);
+                      setNodes((nds) =>
+                        nds.map((n) =>
+                          n.selected === nextSet.has(n.id)
+                            ? n
+                            : { ...n, selected: nextSet.has(n.id) },
+                        ),
+                      );
+                      return;
+                    }
+                  }
+                  return;
+                }
+                // Ctrl/Cmd-click toggles a single node — React Flow updates selection and we mirror it.
+                if (ev.metaKey || ev.ctrlKey) return;
                 selectOnly(node.id);
                 fireSelect(node.id);
-              }
-              setMenu({ x: e.clientX, y: e.clientY, id: node.id });
-            }}
-            onNodeDrag={(_, node) => handleDrag(node.id, node.position)}
-            onNodeDragStop={(e, node) =>
-              handleDragStop(node.id, node.position, {
-                shift: e.shiftKey,
-                ctrl: e.ctrlKey || e.metaKey,
-              })
-            }
-            onSelectionDrag={(_, ns) => {
-              if (ns[0]) handleDrag(ns[0].id, ns[0].position);
-            }}
-            onSelectionDragStop={(e, ns) => {
-              if (ns[0]) {
-                handleDragStop(ns[0].id, ns[0].position, {
+              }}
+              onEdgeClick={(_, edge) => {
+                // Selecting a relationship opens the EdgeInspector; clear node + overlay (mutually
+                // exclusive), and the menu / link-draw gesture.
+                if (edge.type !== "crosslink") return;
+                setMenu(null);
+                setLinkingFrom(null);
+                selectOnly(null);
+                fireSelect(null);
+                clearOverlaySelection();
+                setSelectedShapeId(null);
+                setSelectedEdgeId(edge.id);
+                fireSelectEdge(edge.id);
+              }}
+              onEdgeDoubleClick={(_, edge) => {
+                // Inline-edit a relationship's label right on the canvas (double-click the line).
+                if (edge.type === "crosslink") setEditingLinkId(edge.id);
+              }}
+              onPaneClick={() => {
+                setLinkingFrom(null);
+                selectOnly(null);
+                fireSelect(null);
+                clearEdgeSelection();
+                clearOverlaySelection();
+                setSelectedShapeId(null);
+                setMenu(null);
+              }}
+              onNodeContextMenu={(e, node) => {
+                e.preventDefault();
+                clearEdgeSelection();
+                clearOverlaySelection();
+                setSelectedShapeId(null);
+                // Keep an existing multi-selection when right-clicking one of its members — so the menu
+                // can offer bulk actions instead of collapsing to a single node (the natural mouse path
+                // for batch work). Otherwise select just this node.
+                const sel = selectedIdsRef.current;
+                if (!(sel.size > 1 && sel.has(node.id))) {
+                  selectOnly(node.id);
+                  fireSelect(node.id);
+                }
+                setMenu({ x: e.clientX, y: e.clientY, id: node.id });
+              }}
+              onNodeDrag={(_, node) => handleDrag(node.id, node.position)}
+              onNodeDragStop={(e, node) =>
+                handleDragStop(node.id, node.position, {
                   shift: e.shiftKey,
                   ctrl: e.ctrlKey || e.metaKey,
-                });
+                })
               }
-            }}
-            onEdgeContextMenu={(e, edge) => {
-              e.preventDefault();
-              if (edge.type !== "crosslink") return;
-              // Select the edge (so the EdgeInspector reflects it, mirroring onEdgeClick) and open
-              // the relationship context menu — no more jump-straight-to-delete confirm.
-              setMenu(null);
-              setLinkingFrom(null);
-              selectOnly(null);
-              fireSelect(null);
-              clearOverlaySelection();
-              setSelectedShapeId(null);
-              setSelectedEdgeId(edge.id);
-              fireSelectEdge(edge.id);
-              setEdgeMenu({ x: e.clientX, y: e.clientY, id: edge.id });
-            }}
-          >
-            <BackgroundImage url={renderDoc.meta?.backgroundImage} />
-            <DiagramBackdrop backdrop={renderDoc.backdrop} />
-            <ShapeLayer
-              shapes={renderDoc.shapes ?? EMPTY_SHAPES}
-              selectedId={selectedShapeId}
-              onSelect={selectShape}
-              onMove={(id, x, y) => {
-                // A container carries the topics inside it; a plain shape just moves. One undo step.
-                const rects = getNodes().map((n) => ({
-                  id: n.id,
-                  x: n.position.x,
-                  y: n.position.y,
-                  w: n.measured?.width ?? 0,
-                  h: n.measured?.height ?? 0,
-                }));
-                apply(moveShapeAndCapture(docRef.current, id, x, y, rects));
+              onSelectionDrag={(_, ns) => {
+                if (ns[0]) handleDrag(ns[0].id, ns[0].position);
               }}
-              onResize={(id, x, y, w, h) => apply(setShapeRect(docRef.current, id, x, y, w, h))}
-              onColor={(id, c) => apply(setShapeColor(docRef.current, id, c))}
-              onKind={(id, k) => apply(setShapeKind(docRef.current, id, k))}
-              onDelete={(id) => {
-                apply(deleteShape(docRef.current, id));
-                setSelectedShapeId(null);
-              }}
-            />
-            <BraceConnectors braces={braces} />
-            <Boundaries
-              boundaries={boundaries}
-              selectedId={selectedOverlay?.kind === "boundary" ? selectedOverlay.id : null}
-              onSelect={handleSelectBoundary}
-              onContextMenu={(e, id) => openOverlayMenu(e, { kind: "boundary", id })}
-              accent={renderDoc.meta?.accentColor}
-            />
-            <Summaries
-              summaries={summaries}
-              onCommitLabel={handleCommitSummaryLabel}
-              selectedId={selectedOverlay?.kind === "summary" ? selectedOverlay.id : null}
-              onSelect={handleSelectSummaryOverlay}
-              onContextMenu={(e, id) => openOverlayMenu(e, { kind: "summary", id })}
-            />
-            <Callouts
-              items={calloutItems}
-              onCommit={handleCommitCallout}
-              onDelete={handleDeleteCallout}
-              selectedId={selectedOverlay?.kind === "callout" ? selectedOverlay.id : null}
-              onSelect={handleSelectCallout}
-              onContextMenu={(e, nodeId, calloutId) =>
-                openOverlayMenu(e, { kind: "callout", id: calloutId, nodeId })
-              }
-            />
-            <CoachMark show={showCoach} rootId={renderDoc.root.id} touch={isMobile} />
-            <DropPreview preview={dropPreview} nodes={nodes} />
-            <DragGhost ghost={dragGhost} />
-            {renderDoc.meta?.legend ? <LegendPanel doc={renderDoc} /> : null}
-            {guides.length > 0 ? (
-              <ViewportPortal>
-                {guides.map((g, i) => (
-                  <div
-                    key={`${g.axis}:${g.pos}:${i}`}
-                    style={{
-                      position: "absolute",
-                      background: "#f5a623",
-                      pointerEvents: "none",
-                      ...(g.axis === "x"
-                        ? { left: g.pos, top: g.start, width: 1, height: g.end - g.start }
-                        : { left: g.start, top: g.pos, height: 1, width: g.end - g.start }),
-                    }}
-                  />
-                ))}
-              </ViewportPortal>
-            ) : null}
-            <AffordanceScale />
-            <MinimapPanel open={minimapOpen} />
-          </ReactFlow>
-          {edgeMenu && !readOnly ? (
-            <ContextMenu
-              x={edgeMenu.x}
-              y={edgeMenu.y}
-              onClose={() => setEdgeMenu(null)}
-              menuAriaLabel={t("canvas.menu.relationshipActions")}
-              sheet={isMobile}
-            >
-              {(() => {
-                const id = edgeMenu.id;
-                const link = (docRef.current.links ?? []).find((l) => l.id === id);
-                const patch = (p: Parameters<typeof setLinkStyle>[2]) =>
-                  apply(setLinkStyle(docRef.current, id, p));
-                return (
-                  <>
-                    <MenuItem
-                      label={t("canvas.link.editLabel")}
-                      onSelect={() => {
-                        setEditingLinkId(id);
-                        setEdgeMenu(null);
-                      }}
-                    />
-                    <MenuSeparator />
-                    <MenuLabel>{t("canvas.link.arrowheads")}</MenuLabel>
-                    <div className="mm-menu-row">
-                      {(
-                        [
-                          ["to", "→"],
-                          ["from", "←"],
-                          ["both", "↔"],
-                          ["none", "—"],
-                        ] as const
-                      ).map(([arrow, glyph]) => (
-                        <button
-                          key={arrow}
-                          type="button"
-                          className="mm-menu-chip"
-                          aria-label={t("canvas.arrowheadsNamed", { arrow })}
-                          aria-pressed={(link?.arrow ?? "to") === arrow}
-                          data-on={(link?.arrow ?? "to") === arrow || undefined}
-                          onClick={() => patch({ arrow })}
-                        >
-                          {glyph}
-                        </button>
-                      ))}
-                    </div>
-                    <MenuLabel>{t("canvas.link.line")}</MenuLabel>
-                    <div className="mm-menu-row">
-                      {(["dashed", "solid", "dotted"] as const).map((dash) => (
-                        <button
-                          key={dash}
-                          type="button"
-                          className="mm-menu-chip"
-                          aria-label={t("canvas.link.lineStyle", { style: dash })}
-                          aria-pressed={(link?.dash ?? "dashed") === dash}
-                          data-on={(link?.dash ?? "dashed") === dash || undefined}
-                          onClick={() => patch({ dash })}
-                        >
-                          {dash}
-                        </button>
-                      ))}
-                    </div>
-                    <MenuLabel>{t("panel.type")}</MenuLabel>
-                    <div className="mm-menu-row">
-                      {(["relates-to", "depends-on", "causes", "supports", "blocks"] as const).map(
-                        // `kind`, not `t` — the loop variable shadowed the translation function, which
-                        // is why the aria-label below stayed hardcoded through the first canvas pass.
-                        (kind) => (
-                          <button
-                            key={kind}
-                            type="button"
-                            className="mm-menu-chip"
-                            aria-label={t("canvas.link.typeNamed", { type: kind })}
-                            aria-pressed={(link?.type ?? "relates-to") === kind}
-                            data-on={(link?.type ?? "relates-to") === kind || undefined}
-                            onClick={() => patch({ type: kind })}
-                          >
-                            {kind}
-                          </button>
-                        ),
-                      )}
-                    </div>
-                    <MenuSeparator />
-                    <MenuItem
-                      label={t("panel.deleteRelationship")}
-                      danger
-                      onSelect={() => {
-                        apply(deleteLink(docRef.current, id));
-                        setEdgeMenu(null);
-                      }}
-                    />
-                  </>
-                );
-              })()}
-            </ContextMenu>
-          ) : null}
-          {menu && !readOnly ? (
-            <ContextMenu
-              x={menu.x}
-              y={menu.y}
-              onClose={() => setMenu(null)}
-              menuAriaLabel={t("canvas.menu.topicActions")}
-              sheet={isMobile}
-            >
-              {(() => {
-                const id = menu.id;
-                // Bulk menu: when the right-clicked node is part of a multi-selection, operate on the
-                // whole set (the natural mouse path for batch work — was previously impossible because
-                // right-click collapsed the selection). Reuses the existing bulk ops.
-                const selSet = selectedIdsRef.current;
-                if (selSet.size > 1 && selSet.has(id)) {
-                  const selIds = [...selSet];
-                  return (
-                    <BulkNodeMenu
-                      ids={selIds}
-                      getDoc={() => docRef.current}
-                      apply={apply}
-                      onDelete={() => deleteSelectionWithUndo()}
-                      onCopy={() => {
-                        const copyIds = maximalBranchIds(docRef.current, selIds);
-                        const copied = copyIds
-                          .map((cid) => findAnyNode(docRef.current, cid))
-                          .filter((n): n is MapNode => Boolean(n))
-                          .map((n) => structuredClone(n));
-                        if (copied.length > 0) {
-                          setBranches(copied);
-                          onHintRef.current?.(t("canvas.hint.branchCopied", { n: copied.length }));
-                        }
-                      }}
-                      onCut={() => {
-                        const cutIds = maximalBranchIds(docRef.current, selIds).filter(
-                          (cid) => cid !== docRef.current.root.id,
-                        );
-                        if (cutIds.length === 0) {
-                          onHintRef.current?.(t("canvas.hint.cannotCutRoot"));
-                          return;
-                        }
-                        const cutNodes = cutIds
-                          .map((cid) => findAnyNode(docRef.current, cid))
-                          .filter((n): n is MapNode => Boolean(n))
-                          .map((n) => structuredClone(n));
-                        if (cutNodes.length === 0) return;
-                        setBranches(cutNodes);
-                        const r =
-                          cutIds.length > 1
-                            ? deleteNodes(docRef.current, cutIds)
-                            : deleteNode(docRef.current, cutIds[0]);
-                        if (r.doc !== docRef.current) apply(r);
-                        onHintRef.current?.(t("canvas.hint.branchCut", { n: cutNodes.length }));
-                      }}
-                    />
-                  );
+              onSelectionDragStop={(e, ns) => {
+                if (ns[0]) {
+                  handleDragStop(ns[0].id, ns[0].position, {
+                    shift: e.shiftKey,
+                    ctrl: e.ctrlKey || e.metaKey,
+                  });
                 }
-                const items: [string, () => void, boolean?][] = [
-                  [
-                    t("canvas.menu.addChild"),
-                    () => {
-                      const d = docRef.current;
-                      apply(
-                        addChild(
-                          d,
-                          id,
-                          id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub"),
-                        ),
-                        true,
-                      );
-                    },
-                  ],
-                  [
-                    t("canvas.menu.addSibling"),
-                    () => {
-                      const d = docRef.current;
-                      const isMain = id === d.root.id || findParent(d, id)?.id === d.root.id;
-                      apply(
-                        addSibling(d, id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")),
-                        true,
-                      );
-                    },
-                  ],
-                  [t("common.rename"), () => startEdit(id)],
-                  [
-                    t("canvas.menu.addNote"),
-                    () => {
-                      selectOnly(id);
-                      fireSelect(id);
-                      onOpenNoteRef.current?.();
-                    },
-                  ],
-                  [
-                    t("panel.topicInfo"),
-                    () => {
-                      selectOnly(id);
-                      fireSelect(id);
-                      onOpenInfoRef.current?.();
-                    },
-                  ],
-                  [
-                    t("canvas.menu.linkTo"),
-                    () => {
-                      setLinkingFrom(id);
-                      onHintRef.current?.(t("canvas.hint.linkingPointer"));
-                    },
-                  ],
-                  [t("canvas.menu.addCallout"), () => apply(addCallout(docRef.current, id))],
-                  [t("canvas.menu.groupInBoundary"), () => apply(groupBranch(docRef.current, id))],
-                  [t("canvas.menu.summarizeBranch"), () => apply(groupSummary(docRef.current, id))],
-                  ...(id !== docRef.current.root.id
-                    ? ([
-                        [
-                          t("canvas.menu.cutBranch"),
-                          () => {
-                            const n = findAnyNode(docRef.current, id);
-                            if (!n) return;
-                            setBranches([structuredClone(n)]);
-                            apply(deleteNode(docRef.current, id));
-                            onHintRef.current?.(t("canvas.hint.branchCut", { n: 1 }));
-                          },
-                        ],
-                      ] as [string, () => void, boolean?][])
-                    : []),
-                  [
-                    t("canvas.menu.copyBranch"),
-                    () => {
-                      const n = findAnyNode(docRef.current, id);
-                      if (n) {
-                        setBranches([structuredClone(n)]);
-                        onHintRef.current?.(t("canvas.hint.branchCopied", { n: 1 }));
-                      }
-                    },
-                  ],
-                ];
-                // Export this branch (B4): scoped export of the subtree, only for a non-leaf node
-                // (a lone topic has nothing to scope — the whole-map export already covers it).
-                if ((findAnyNode(docRef.current, id)?.children.length ?? 0) > 0)
-                  items.push([
-                    t("canvas.menu.exportBranch"),
-                    () => onExportBranchRef.current?.(id),
-                  ]);
-                // Cross-map paste: show only when the branch clipboard has something (it persists in
-                // localStorage, so branches copied in another map show up here too).
-                const clips = getBranches();
-                if (clips.length)
-                  items.push([
-                    t("canvas.menu.pasteBranches", { n: clips.length }),
-                    () => apply(addSubtree(docRef.current, id, clips)),
-                  ]);
-                items.push([
-                  t("canvas.menu.collapseExpand"),
-                  () => apply(toggleCollapse(docRef.current, id)),
-                ]);
-                items.push([
-                  findAnyNode(docRef.current, id)?.locked
-                    ? t("canvas.menu.unlockPosition")
-                    : t("canvas.menu.lockPosition"),
-                  () => apply(toggleLocked(docRef.current, id)),
-                ]);
-                // Detach a central-tree branch out to a floating topic; re-attach a floating one to
-                // the centre. (Either way you can also just drag it.)
-                const isFloatingTop = (docRef.current.floatingTopics ?? []).some(
-                  (f) => f.id === id,
-                );
-                if (isFloatingTop)
-                  items.push([
-                    t("canvas.menu.reattach"),
-                    () => apply(reparent(docRef.current, id, docRef.current.root.id)),
-                  ]);
-                else if (id !== docRef.current.root.id)
-                  items.push([
-                    t("canvas.menu.detach"),
-                    () => apply(detachBranch(docRef.current, id)),
-                  ]);
-                items.push([t("common.delete"), () => deleteNodeWithUndo(id), true]);
-                // Live marker/priority state so the quick-setters reflect the node (and toggle off).
-                const node = findAnyNode(docRef.current, id);
-                const activeMarkers = node?.icons ?? [];
-                const curPriority = node?.task?.priority;
-                return (
-                  <>
-                    {items.map(([label, fn, danger]) => (
+              }}
+              onEdgeContextMenu={(e, edge) => {
+                e.preventDefault();
+                if (edge.type !== "crosslink") return;
+                // Select the edge (so the EdgeInspector reflects it, mirroring onEdgeClick) and open
+                // the relationship context menu — no more jump-straight-to-delete confirm.
+                setMenu(null);
+                setLinkingFrom(null);
+                selectOnly(null);
+                fireSelect(null);
+                clearOverlaySelection();
+                setSelectedShapeId(null);
+                setSelectedEdgeId(edge.id);
+                fireSelectEdge(edge.id);
+                setEdgeMenu({ x: e.clientX, y: e.clientY, id: edge.id });
+              }}
+            >
+              <BackgroundImage url={renderDoc.meta?.backgroundImage} />
+              <DiagramBackdrop backdrop={renderDoc.backdrop} />
+              <ShapeLayer
+                shapes={renderDoc.shapes ?? EMPTY_SHAPES}
+                selectedId={selectedShapeId}
+                onSelect={selectShape}
+                onMove={(id, x, y) => {
+                  // A container carries the topics inside it; a plain shape just moves. One undo step.
+                  const rects = getNodes().map((n) => ({
+                    id: n.id,
+                    x: n.position.x,
+                    y: n.position.y,
+                    w: n.measured?.width ?? 0,
+                    h: n.measured?.height ?? 0,
+                  }));
+                  apply(moveShapeAndCapture(docRef.current, id, x, y, rects));
+                }}
+                onResize={(id, x, y, w, h) => apply(setShapeRect(docRef.current, id, x, y, w, h))}
+                onColor={(id, c) => apply(setShapeColor(docRef.current, id, c))}
+                onKind={(id, k) => apply(setShapeKind(docRef.current, id, k))}
+                onDelete={(id) => {
+                  apply(deleteShape(docRef.current, id));
+                  setSelectedShapeId(null);
+                }}
+              />
+              <BraceConnectors braces={braces} />
+              <Boundaries
+                boundaries={boundaries}
+                selectedId={selectedOverlay?.kind === "boundary" ? selectedOverlay.id : null}
+                onSelect={handleSelectBoundary}
+                onContextMenu={(e, id) => openOverlayMenu(e, { kind: "boundary", id })}
+                accent={renderDoc.meta?.accentColor}
+              />
+              <Summaries
+                summaries={summaries}
+                onCommitLabel={handleCommitSummaryLabel}
+                selectedId={selectedOverlay?.kind === "summary" ? selectedOverlay.id : null}
+                onSelect={handleSelectSummaryOverlay}
+                onContextMenu={(e, id) => openOverlayMenu(e, { kind: "summary", id })}
+              />
+              <Callouts
+                items={calloutItems}
+                onCommit={handleCommitCallout}
+                onDelete={handleDeleteCallout}
+                onMove={handleMoveCallout}
+                autoEditId={editingCalloutId}
+                onAutoEditConsumed={() => setEditingCalloutId(null)}
+                selectedId={selectedOverlay?.kind === "callout" ? selectedOverlay.id : null}
+                onSelect={handleSelectCallout}
+                onContextMenu={(e, nodeId, calloutId) =>
+                  openOverlayMenu(e, { kind: "callout", id: calloutId, nodeId })
+                }
+              />
+              <CoachMark show={showCoach} rootId={renderDoc.root.id} touch={isMobile} />
+              <DropPreview preview={dropPreview} nodes={nodes} />
+              <DragGhost ghost={dragGhost} />
+              {renderDoc.meta?.legend ? <LegendPanel doc={renderDoc} /> : null}
+              {guides.length > 0 ? (
+                <ViewportPortal>
+                  {guides.map((g, i) => (
+                    <div
+                      key={`${g.axis}:${g.pos}:${i}`}
+                      style={{
+                        position: "absolute",
+                        background: "#f5a623",
+                        pointerEvents: "none",
+                        ...(g.axis === "x"
+                          ? { left: g.pos, top: g.start, width: 1, height: g.end - g.start }
+                          : { left: g.start, top: g.pos, height: 1, width: g.end - g.start }),
+                      }}
+                    />
+                  ))}
+                </ViewportPortal>
+              ) : null}
+              <AffordanceScale />
+              <MinimapPanel open={minimapOpen} />
+            </ReactFlow>
+            {edgeMenu && !readOnly ? (
+              <ContextMenu
+                x={edgeMenu.x}
+                y={edgeMenu.y}
+                onClose={() => setEdgeMenu(null)}
+                menuAriaLabel={t("canvas.menu.relationshipActions")}
+                sheet={isMobile}
+              >
+                {(() => {
+                  const id = edgeMenu.id;
+                  const link = (docRef.current.links ?? []).find((l) => l.id === id);
+                  const patch = (p: Parameters<typeof setLinkStyle>[2]) =>
+                    apply(setLinkStyle(docRef.current, id, p));
+                  return (
+                    <>
                       <MenuItem
-                        key={label}
-                        label={label}
-                        danger={danger}
-                        shortcut={MENU_SHORTCUT[label]}
-                        onSelect={fn}
+                        label={t("canvas.link.editLabel")}
+                        onSelect={() => {
+                          setEditingLinkId(id);
+                          setEdgeMenu(null);
+                        }}
                       />
-                    ))}
-                    <MenuSeparator />
-                    {/* Inline marker quick-setter (the "Set marker" submenu): toggle several without
-                      closing, mirroring the inspector's MarkerBar but reachable in one right-click. */}
-                    <MenuLabel>{t("common.markers")}</MenuLabel>
-                    <div className="mm-menu-row">
-                      {MARKER_PALETTE.map((m) => {
-                        const on = activeMarkers.includes(m);
-                        return (
+                      <MenuSeparator />
+                      <MenuLabel>{t("canvas.link.arrowheads")}</MenuLabel>
+                      <div className="mm-menu-row">
+                        {(
+                          [
+                            ["to", "→"],
+                            ["from", "←"],
+                            ["both", "↔"],
+                            ["none", "—"],
+                          ] as const
+                        ).map(([arrow, glyph]) => (
                           <button
-                            key={m}
+                            key={arrow}
                             type="button"
                             className="mm-menu-chip"
-                            aria-pressed={on}
-                            aria-label={
-                              on
-                                ? t("canvas.removeMarkerNamed", { marker: m })
-                                : t("canvas.addMarkerNamed", { marker: m })
-                            }
-                            data-on={on || undefined}
-                            onClick={() => apply(toggleIcon(docRef.current, id, m))}
+                            aria-label={t("canvas.arrowheadsNamed", { arrow })}
+                            aria-pressed={(link?.arrow ?? "to") === arrow}
+                            data-on={(link?.arrow ?? "to") === arrow || undefined}
+                            onClick={() => patch({ arrow })}
                           >
-                            {markerImage(m) ? (
-                              <img src={markerImage(m) as string} alt={m} width={16} height={16} />
-                            ) : (
-                              m
-                            )}
+                            {glyph}
                           </button>
-                        );
-                      })}
-                    </div>
-                    {/* Inline priority quick-setter (the "Set priority" submenu). */}
-                    <MenuLabel>{t("common.priority")}</MenuLabel>
-                    <div className="mm-menu-row">
-                      {PRIORITY_LEVELS.map((p) => (
+                        ))}
+                      </div>
+                      <MenuLabel>{t("canvas.link.line")}</MenuLabel>
+                      <div className="mm-menu-row">
+                        {(["dashed", "solid", "dotted"] as const).map((dash) => (
+                          <button
+                            key={dash}
+                            type="button"
+                            className="mm-menu-chip"
+                            aria-label={t("canvas.link.lineStyle", { style: dash })}
+                            aria-pressed={(link?.dash ?? "dashed") === dash}
+                            data-on={(link?.dash ?? "dashed") === dash || undefined}
+                            onClick={() => patch({ dash })}
+                          >
+                            {dash}
+                          </button>
+                        ))}
+                      </div>
+                      <MenuLabel>{t("panel.type")}</MenuLabel>
+                      <div className="mm-menu-row">
+                        {(
+                          ["relates-to", "depends-on", "causes", "supports", "blocks"] as const
+                        ).map(
+                          // `kind`, not `t` — the loop variable shadowed the translation function, which
+                          // is why the aria-label below stayed hardcoded through the first canvas pass.
+                          (kind) => (
+                            <button
+                              key={kind}
+                              type="button"
+                              className="mm-menu-chip"
+                              aria-label={t("canvas.link.typeNamed", { type: kind })}
+                              aria-pressed={(link?.type ?? "relates-to") === kind}
+                              data-on={(link?.type ?? "relates-to") === kind || undefined}
+                              onClick={() => patch({ type: kind })}
+                            >
+                              {kind}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                      <MenuSeparator />
+                      <MenuItem
+                        label={t("panel.deleteRelationship")}
+                        danger
+                        onSelect={() => {
+                          apply(deleteLink(docRef.current, id));
+                          setEdgeMenu(null);
+                        }}
+                      />
+                    </>
+                  );
+                })()}
+              </ContextMenu>
+            ) : null}
+            {menu && !readOnly ? (
+              <ContextMenu
+                x={menu.x}
+                y={menu.y}
+                onClose={() => setMenu(null)}
+                menuAriaLabel={t("canvas.menu.topicActions")}
+                sheet={isMobile}
+              >
+                {(() => {
+                  const id = menu.id;
+                  // Bulk menu: when the right-clicked node is part of a multi-selection, operate on the
+                  // whole set (the natural mouse path for batch work — was previously impossible because
+                  // right-click collapsed the selection). Reuses the existing bulk ops.
+                  const selSet = selectedIdsRef.current;
+                  if (selSet.size > 1 && selSet.has(id)) {
+                    const selIds = [...selSet];
+                    return (
+                      <BulkNodeMenu
+                        ids={selIds}
+                        getDoc={() => docRef.current}
+                        apply={apply}
+                        onDelete={() => deleteSelectionWithUndo()}
+                        onCopy={() => {
+                          const copyIds = maximalBranchIds(docRef.current, selIds);
+                          const copied = copyIds
+                            .map((cid) => findAnyNode(docRef.current, cid))
+                            .filter((n): n is MapNode => Boolean(n))
+                            .map((n) => structuredClone(n));
+                          if (copied.length > 0) {
+                            setBranches(copied);
+                            onHintRef.current?.(
+                              t("canvas.hint.branchCopied", { n: copied.length }),
+                            );
+                          }
+                        }}
+                        onCut={() => {
+                          const cutIds = maximalBranchIds(docRef.current, selIds).filter(
+                            (cid) => cid !== docRef.current.root.id,
+                          );
+                          if (cutIds.length === 0) {
+                            onHintRef.current?.(t("canvas.hint.cannotCutRoot"));
+                            return;
+                          }
+                          const cutNodes = cutIds
+                            .map((cid) => findAnyNode(docRef.current, cid))
+                            .filter((n): n is MapNode => Boolean(n))
+                            .map((n) => structuredClone(n));
+                          if (cutNodes.length === 0) return;
+                          setBranches(cutNodes);
+                          const r =
+                            cutIds.length > 1
+                              ? deleteNodes(docRef.current, cutIds)
+                              : deleteNode(docRef.current, cutIds[0]);
+                          if (r.doc !== docRef.current) apply(r);
+                          onHintRef.current?.(t("canvas.hint.branchCut", { n: cutNodes.length }));
+                        }}
+                      />
+                    );
+                  }
+                  type TopicMenuItem = [
+                    label: string,
+                    fn: () => void,
+                    shortcut?: string,
+                    danger?: boolean,
+                  ];
+                  const node = findAnyNode(docRef.current, id);
+                  const isRoot = id === docRef.current.root.id;
+                  const clips = getBranches();
+                  const isFloatingTop = (docRef.current.floatingTopics ?? []).some(
+                    (f) => f.id === id,
+                  );
+                  // MindManager-style grouped topic context menu:
+                  // 1) Create & edit, 2) Clipboard, 3) Content & structure, 4) Branch & arrange, 5) Delete.
+                  // Shortcuts travel with each row so they remain visible across every locale (en / zh-TW).
+                  const rawGroups: TopicMenuItem[][] = [
+                    [
+                      [
+                        t("canvas.menu.addChild"),
+                        () => {
+                          const d = docRef.current;
+                          apply(
+                            addChild(
+                              d,
+                              id,
+                              id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub"),
+                            ),
+                            true,
+                          );
+                        },
+                        "Insert",
+                      ],
+                      [
+                        t("canvas.menu.addSibling"),
+                        () => {
+                          const d = docRef.current;
+                          const isMain = id === d.root.id || findParent(d, id)?.id === d.root.id;
+                          apply(
+                            addSibling(
+                              d,
+                              id,
+                              isMain ? t("canvas.topic.main") : t("canvas.topic.sub"),
+                            ),
+                            true,
+                          );
+                        },
+                        "Enter",
+                      ],
+                      ...(!isRoot
+                        ? ([
+                            [
+                              t("canvas.node.addParent"),
+                              () => {
+                                const d = docRef.current;
+                                const isMain = findParent(d, id)?.id === d.root.id;
+                                apply(
+                                  insertParent(
+                                    d,
+                                    id,
+                                    isMain ? t("canvas.topic.main") : t("canvas.topic.sub"),
+                                  ),
+                                  true,
+                                );
+                              },
+                            ],
+                          ] as TopicMenuItem[])
+                        : []),
+                      [t("common.rename"), () => startEdit(id), "F2"],
+                    ],
+                    [
+                      ...(!isRoot
+                        ? ([
+                            [
+                              t("canvas.menu.cutBranch"),
+                              () => {
+                                const n = findAnyNode(docRef.current, id);
+                                if (!n) return;
+                                setBranches([structuredClone(n)]);
+                                apply(deleteNode(docRef.current, id));
+                                onHintRef.current?.(t("canvas.hint.branchCut", { n: 1 }));
+                              },
+                              "Ctrl/⌘+X",
+                            ],
+                          ] as TopicMenuItem[])
+                        : []),
+                      [
+                        t("canvas.menu.copyBranch"),
+                        () => {
+                          const n = findAnyNode(docRef.current, id);
+                          if (n) {
+                            setBranches([structuredClone(n)]);
+                            onHintRef.current?.(t("canvas.hint.branchCopied", { n: 1 }));
+                          }
+                        },
+                        "Ctrl/⌘+C",
+                      ],
+                      ...(clips.length
+                        ? ([
+                            [
+                              t("canvas.menu.pasteBranches", { n: clips.length }),
+                              () => apply(addSubtree(docRef.current, id, clips)),
+                              "Ctrl/⌘+V",
+                            ],
+                          ] as TopicMenuItem[])
+                        : []),
+                    ],
+                    [
+                      [t("canvas.menu.addNote"), () => openAndFocusNote(id)],
+                      [
+                        t("panel.topicInfo"),
+                        () => {
+                          selectOnly(id);
+                          fireSelect(id);
+                          onOpenInfoRef.current?.();
+                        },
+                      ],
+                      [
+                        t("canvas.menu.linkTo"),
+                        () => {
+                          setLinkingFrom(id);
+                          onHintRef.current?.(t("canvas.hint.linkingPointer"));
+                        },
+                        "Ctrl/⌘+Shift+L",
+                      ],
+                      [t("canvas.menu.addCallout"), () => handleAddCallout(id)],
+                      [
+                        t("canvas.menu.groupInBoundary"),
+                        () => apply(groupBranch(docRef.current, id)),
+                      ],
+                      [
+                        t("canvas.menu.summarizeBranch"),
+                        () => apply(groupSummary(docRef.current, id)),
+                      ],
+                    ],
+                    [
+                      [
+                        t("canvas.menu.collapseExpand"),
+                        () => apply(toggleCollapse(docRef.current, id)),
+                      ],
+                      ...((node?.children.length ?? 0) > 0
+                        ? ([
+                            [t("canvas.menu.exportBranch"), () => onExportBranchRef.current?.(id)],
+                          ] as TopicMenuItem[])
+                        : []),
+                      [
+                        node?.locked
+                          ? t("canvas.menu.unlockPosition")
+                          : t("canvas.menu.lockPosition"),
+                        () => apply(toggleLocked(docRef.current, id)),
+                      ],
+                      ...(isFloatingTop
+                        ? ([
+                            [
+                              t("canvas.menu.reattach"),
+                              () => apply(reparent(docRef.current, id, docRef.current.root.id)),
+                            ],
+                          ] as TopicMenuItem[])
+                        : !isRoot
+                          ? ([
+                              [
+                                t("canvas.menu.detach"),
+                                () => apply(detachBranch(docRef.current, id)),
+                              ],
+                            ] as TopicMenuItem[])
+                          : []),
+                    ],
+                    [[t("common.delete"), () => deleteNodeWithUndo(id), "Del", true]],
+                  ];
+                  const groups = rawGroups.filter((g) => g.length > 0);
+                  // Live marker/priority state so the quick-setters reflect the node (and toggle off).
+                  const activeMarkers = node?.icons ?? [];
+                  const curPriority = node?.task?.priority;
+                  return (
+                    <>
+                      {groups.map((group, gi) => (
+                        <Fragment key={group[0][0]}>
+                          {gi > 0 && <MenuSeparator />}
+                          {group.map(([label, fn, shortcut, danger]) => (
+                            <MenuItem
+                              key={label}
+                              label={label}
+                              danger={danger}
+                              shortcut={shortcut}
+                              onSelect={fn}
+                            />
+                          ))}
+                        </Fragment>
+                      ))}
+                      <MenuSeparator />
+                      {/* Inline marker quick-setter (the "Set marker" submenu): toggle several without
+                      closing, mirroring the inspector's MarkerBar but reachable in one right-click. */}
+                      <MenuLabel>{t("common.markers")}</MenuLabel>
+                      <div className="mm-menu-row">
+                        {MARKER_PALETTE.map((m) => {
+                          const on = activeMarkers.includes(m);
+                          return (
+                            <button
+                              key={m}
+                              type="button"
+                              className="mm-menu-chip"
+                              aria-pressed={on}
+                              aria-label={
+                                on
+                                  ? t("canvas.removeMarkerNamed", { marker: m })
+                                  : t("canvas.addMarkerNamed", { marker: m })
+                              }
+                              data-on={on || undefined}
+                              onClick={() => apply(toggleIcon(docRef.current, id, m))}
+                            >
+                              {markerImage(m) ? (
+                                <img
+                                  src={markerImage(m) as string}
+                                  alt={m}
+                                  width={16}
+                                  height={16}
+                                />
+                              ) : (
+                                m
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {/* Inline priority quick-setter (the "Set priority" submenu). */}
+                      <MenuLabel>{t("common.priority")}</MenuLabel>
+                      <div className="mm-menu-row">
+                        {PRIORITY_LEVELS.map((p) => (
+                          <button
+                            key={p}
+                            type="button"
+                            className="mm-menu-chip"
+                            aria-pressed={curPriority === p}
+                            data-on={curPriority === p || undefined}
+                            onClick={() =>
+                              apply(
+                                setPriority(docRef.current, id, curPriority === p ? undefined : p),
+                              )
+                            }
+                          >
+                            {priorityLabel(p)}
+                          </button>
+                        ))}
                         <button
-                          key={p}
                           type="button"
                           className="mm-menu-chip"
-                          aria-pressed={curPriority === p}
-                          data-on={curPriority === p || undefined}
-                          onClick={() =>
-                            apply(
-                              setPriority(docRef.current, id, curPriority === p ? undefined : p),
-                            )
-                          }
+                          aria-pressed={!curPriority}
+                          data-on={!curPriority || undefined}
+                          onClick={() => apply(setPriority(docRef.current, id, undefined))}
                         >
-                          {priorityLabel(p)}
+                          {t("common.none")}
                         </button>
-                      ))}
-                      <button
-                        type="button"
-                        className="mm-menu-chip"
-                        aria-pressed={!curPriority}
-                        data-on={!curPriority || undefined}
-                        onClick={() => apply(setPriority(docRef.current, id, undefined))}
-                      >
-                        {t("common.none")}
-                      </button>
-                    </div>
-                    {/* "Move project" (item 14): shift every task date in THIS branch by a preset,
+                      </div>
+                      {/* "Move project" (item 14): shift every task date in THIS branch by a preset,
                         preserving relative offsets. Shown only when the branch actually has dated
                         tasks. The shiftDates op is a no-op when nothing's dated, so this stays honest. */}
-                    {(() => {
-                      let hasDated = false;
-                      const scope = findAnyNode(docRef.current, id);
-                      if (scope)
-                        walkNodeTree(scope, (n) => {
-                          if (n.task?.start || n.task?.due) hasDated = true;
-                        });
-                      if (!hasDated) return null;
-                      return (
-                        <>
-                          <MenuLabel>{t("canvas.menu.shiftDates")}</MenuLabel>
-                          <div className="mm-menu-row">
-                            {(
-                              [
-                                [t("canvas.menu.shiftMinus1w"), -7],
-                                [t("canvas.menu.shiftMinus1d"), -1],
-                                [t("canvas.menu.shift1d"), 1],
-                                [t("canvas.menu.shift1w"), 7],
-                                [t("canvas.menu.shift1mo"), 30],
-                              ] as const
-                            ).map(([label, days]) => (
-                              <button
-                                key={label}
-                                type="button"
-                                className="mm-menu-chip"
-                                aria-label={t("canvas.menu.shiftDatesBy", { n: days })}
-                                onClick={() => apply(shiftDates(docRef.current, days, id))}
-                              >
-                                {label}
-                              </button>
-                            ))}
-                          </div>
-                        </>
-                      );
-                    })()}
-                    <MenuSeparator />
-                    <label
-                      className="mm-menu-label"
-                      style={{ display: "block", textTransform: "none", letterSpacing: 0 }}
-                    >
-                      {t("canvas.menu.branchLayout")}
-                      <select
-                        className="mm-select"
-                        defaultValue={findNode(docRef.current, menu.id)?.layout ?? ""}
-                        onChange={(e) => {
-                          apply(
-                            setNodeLayout(docRef.current, menu.id, e.target.value || undefined),
-                          );
-                          setMenu(null);
-                        }}
-                        style={{ width: "100%", marginTop: 4 }}
-                      >
-                        <option value="">{t("canvas.branchLayout.default")}</option>
-                        <option value="org-down">{t("toolbar.orgChart")}</option>
-                        <option value="org-up">{t("toolbar.orgChart2")}</option>
-                        <option value="right">{t("cmd.layout.right")}</option>
-                        <option value="left">{t("cmd.layout.left")}</option>
-                        <option value="radial">{t("canvas.branchLayout.radial")}</option>
-                        <option value="timeline">{t("cmd.layout.timeline")}</option>
-                        <option value="fishbone">{t("cmd.layout.fishbone")}</option>
-                        <option value="grid">{t("common.grid")}</option>
-                        <option value="brace">{t("canvas.branchLayout.brace")}</option>
-                      </select>
-                    </label>
-                    {/* Map side — pin a main branch to a half of the two-sided map (else auto-balance).
-                      Only meaningful for a root child in the "side" layout. */}
-                    {direction === "side" &&
-                    !renderDoc.meta?.freeform &&
-                    renderDoc.root.children.some((c) => c.id === menu.id) ? (
+                      {(() => {
+                        let hasDated = false;
+                        const scope = findAnyNode(docRef.current, id);
+                        if (scope)
+                          walkNodeTree(scope, (n) => {
+                            if (n.task?.start || n.task?.due) hasDated = true;
+                          });
+                        if (!hasDated) return null;
+                        return (
+                          <>
+                            <MenuLabel>{t("canvas.menu.shiftDates")}</MenuLabel>
+                            <div className="mm-menu-row">
+                              {(
+                                [
+                                  [t("canvas.menu.shiftMinus1w"), -7],
+                                  [t("canvas.menu.shiftMinus1d"), -1],
+                                  [t("canvas.menu.shift1d"), 1],
+                                  [t("canvas.menu.shift1w"), 7],
+                                  [t("canvas.menu.shift1mo"), 30],
+                                ] as const
+                              ).map(([label, days]) => (
+                                <button
+                                  key={label}
+                                  type="button"
+                                  className="mm-menu-chip"
+                                  aria-label={t("canvas.menu.shiftDatesBy", { n: days })}
+                                  onClick={() => apply(shiftDates(docRef.current, days, id))}
+                                >
+                                  {label}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        );
+                      })()}
+                      <MenuSeparator />
                       <label
                         className="mm-menu-label"
                         style={{ display: "block", textTransform: "none", letterSpacing: 0 }}
                       >
-                        {t("canvas.menu.mapSide")}
+                        {t("canvas.menu.branchLayout")}
                         <select
                           className="mm-select"
-                          defaultValue={findNode(docRef.current, menu.id)?.side ?? ""}
+                          defaultValue={findNode(docRef.current, menu.id)?.layout ?? ""}
                           onChange={(e) => {
-                            const v = e.target.value;
                             apply(
-                              setNodeSide(
-                                docRef.current,
-                                menu.id,
-                                v === "left" || v === "right" ? v : undefined,
-                              ),
+                              setNodeLayout(docRef.current, menu.id, e.target.value || undefined),
                             );
                             setMenu(null);
                           }}
                           style={{ width: "100%", marginTop: 4 }}
                         >
-                          <option value="">{t("canvas.branchSide.auto")}</option>
-                          <option value="left">{t("canvas.branchSide.left")}</option>
-                          <option value="right">{t("canvas.branchSide.right")}</option>
+                          <option value="">{t("canvas.branchLayout.default")}</option>
+                          <option value="org-down">{t("toolbar.orgChart")}</option>
+                          <option value="org-up">{t("toolbar.orgChart2")}</option>
+                          <option value="right">{t("cmd.layout.right")}</option>
+                          <option value="left">{t("cmd.layout.left")}</option>
+                          <option value="radial">{t("canvas.branchLayout.radial")}</option>
+                          <option value="timeline">{t("cmd.layout.timeline")}</option>
+                          <option value="fishbone">{t("cmd.layout.fishbone")}</option>
+                          <option value="grid">{t("common.grid")}</option>
+                          <option value="brace">{t("canvas.branchLayout.brace")}</option>
                         </select>
                       </label>
-                    ) : null}
-                    <MenuLabel>{t("common.branchColour")}</MenuLabel>
-                    <div className="mm-menu-row">
-                      {["#c2701a", "#3f6fb0", "#1b8a5e", "#b23b6a", "#8a6d2f", "#6a5acd"].map(
-                        (c) => {
-                          const on = findNode(docRef.current, id)?.branchColor === c;
-                          return (
-                            <button
-                              key={c}
-                              type="button"
-                              className="mm-menu-chip"
-                              aria-label={t("canvas.menu.branchColourNamed", { colour: c })}
-                              aria-pressed={on}
-                              data-on={on || undefined}
-                              onClick={() => apply(setBranchColor(docRef.current, id, on ? "" : c))}
-                              style={{ background: c, width: 18, height: 18, padding: 0 }}
-                            />
-                          );
-                        },
-                      )}
-                      <button
-                        type="button"
-                        className="mm-menu-chip"
-                        onClick={() => apply(setBranchColor(docRef.current, id, ""))}
-                      >
-                        {t("panel.default")}
-                      </button>
-                    </div>
-                    <MenuLabel>{t("canvas.menu.branchLine")}</MenuLabel>
-                    <div className="mm-menu-row">
-                      {(["solid", "dashed", "dotted"] as const).map((d) => {
-                        const on = (findNode(docRef.current, id)?.lineDash ?? "solid") === d;
-                        return (
-                          <button
-                            key={d}
-                            type="button"
-                            className="mm-menu-chip"
-                            aria-pressed={on}
-                            data-on={on || undefined}
-                            onClick={() => apply(setLineDash(docRef.current, id, d))}
-                          >
-                            {d}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {/* Roll-up (mirror another map) — bind this topic to a source map so its children
-                        mirror that map; shown only when the library has other maps (I11). */}
-                    {libraryMaps.length > 0 ? (
-                      <>
-                        <MenuLabel>{t("toolbar.rollUpMirrorAnotherMap")}</MenuLabel>
-                        <div style={{ padding: "2px 6px" }}>
+                      {/* Map side — pin a main branch to a half of the two-sided map (else auto-balance).
+                      Only meaningful for a root child in the "side" layout. */}
+                      {direction === "side" &&
+                      !renderDoc.meta?.freeform &&
+                      renderDoc.root.children.some((c) => c.id === menu.id) ? (
+                        <label
+                          className="mm-menu-label"
+                          style={{ display: "block", textTransform: "none", letterSpacing: 0 }}
+                        >
+                          {t("canvas.menu.mapSide")}
                           <select
                             className="mm-select"
-                            style={{ width: "100%" }}
-                            value={findNode(docRef.current, id)?.rollup ?? ""}
+                            defaultValue={findNode(docRef.current, menu.id)?.side ?? ""}
                             onChange={(e) => {
-                              apply(setRollup(docRef.current, id, e.target.value || undefined));
+                              const v = e.target.value;
+                              apply(
+                                setNodeSide(
+                                  docRef.current,
+                                  menu.id,
+                                  v === "left" || v === "right" ? v : undefined,
+                                ),
+                              );
                               setMenu(null);
                             }}
-                            aria-label={t("toolbar.bindRollUpSource")}
+                            style={{ width: "100%", marginTop: 4 }}
                           >
-                            {findNode(docRef.current, id)?.rollup ? (
-                              <option value="">{t("toolbar.unbind")}</option>
-                            ) : (
-                              <option value="">{t("toolbar.bindSourceMap")}</option>
-                            )}
-                            {libraryMaps
-                              .filter((mm) => mm.id !== docRef.current.id)
-                              .map((mm) => (
-                                <option key={mm.id} value={mm.id}>
-                                  {mm.title || t("common.untitled")}
-                                </option>
-                              ))}
+                            <option value="">{t("canvas.branchSide.auto")}</option>
+                            <option value="left">{t("canvas.branchSide.left")}</option>
+                            <option value="right">{t("canvas.branchSide.right")}</option>
                           </select>
-                        </div>
-                      </>
-                    ) : null}
-                  </>
-                );
-              })()}
-            </ContextMenu>
-          ) : null}
-          {/* Empty-pane right-click menu — the one canvas surface that did nothing on right-click. */}
-          {paneMenu && !readOnly ? (
-            <ContextMenu
-              x={paneMenu.x}
-              y={paneMenu.y}
-              onClose={() => setPaneMenu(null)}
-              menuAriaLabel={t("canvas.menu.canvasActions")}
-              sheet={isMobile}
-            >
-              <MenuItem
-                label={t("canvas.pane.addTopic")}
-                onSelect={() => apply(addFloatingTopic(docRef.current, ""), true)}
-              />
-              {getBranches().length ? (
-                <MenuItem
-                  label={t("canvas.menu.pasteBranches", { n: getBranches().length })}
-                  onSelect={() => {
-                    const clips = getBranches();
-                    if (clips.length === 0) return;
-                    // Drop each copied branch in as a floating topic, folded into one undo step.
-                    let doc = docRef.current;
-                    for (const c of clips) doc = pasteBranch(doc, null, c).doc;
-                    apply({ doc });
-                  }}
-                />
-              ) : null}
-              <MenuSeparator />
-              <MenuItem
-                label={t("canvas.pane.fitToView")}
-                onSelect={() =>
-                  fitView({
-                    duration: reducedMotionRef.current ? 0 : motion.dur.fit,
-                    maxZoom: FIT_MAX_ZOOM,
-                  })
-                }
-              />
-              <MenuItem
-                label={t("canvas.pane.resetZoom")}
-                onSelect={() =>
-                  zoomTo(1, { duration: reducedMotionRef.current ? 0 : motion.dur.viewport })
-                }
-              />
-            </ContextMenu>
-          ) : null}
-          {/* Right-click menu for a boundary / summary / callout overlay (recolour · shape · delete).
-              The overlay was selected on open, so the selection-based ops target it. */}
-          {overlayMenu && !readOnly ? (
-            <ContextMenu
-              x={overlayMenu.x}
-              y={overlayMenu.y}
-              onClose={() => setOverlayMenu(null)}
-              menuAriaLabel={t("canvas.menu.overlayActions")}
-              sheet={isMobile}
-            >
-              {(() => {
-                const ov = overlayMenu.overlay;
-                const recolour = (c: string) => {
-                  withSelectedOverlay((s) => OVERLAY_OPS[s.kind].color(docRef.current, s, c));
-                  fireSelectOverlay(ov);
-                  setOverlayMenu(null);
-                };
-                const SHAPES = [
-                  ["roundRect", "Rounded"],
-                  ["rect", "Square"],
-                  ["ellipse", "Ellipse"],
-                  ["cloud", "Cloud"],
-                  ["polygon", "Polygon"],
-                ] as const;
-                return (
-                  <>
-                    <MenuLabel>{t("canvas.shape.recolour")}</MenuLabel>
-                    <div className="mm-menu-row">
-                      {colors.strokeSwatches.map((c) => (
+                        </label>
+                      ) : null}
+                      <MenuLabel>{t("common.branchColour")}</MenuLabel>
+                      <div className="mm-menu-row">
+                        {["#c2701a", "#3f6fb0", "#1b8a5e", "#b23b6a", "#8a6d2f", "#6a5acd"].map(
+                          (c) => {
+                            const on = findNode(docRef.current, id)?.branchColor === c;
+                            return (
+                              <button
+                                key={c}
+                                type="button"
+                                className="mm-menu-chip"
+                                aria-label={t("canvas.menu.branchColourNamed", { colour: c })}
+                                aria-pressed={on}
+                                data-on={on || undefined}
+                                onClick={() =>
+                                  apply(setBranchColor(docRef.current, id, on ? "" : c))
+                                }
+                                style={{ background: c, width: 18, height: 18, padding: 0 }}
+                              />
+                            );
+                          },
+                        )}
                         <button
-                          key={c}
                           type="button"
                           className="mm-menu-chip"
-                          aria-label={t("common.colourNamed", { colour: c })}
-                          style={{ background: c }}
-                          onClick={() => recolour(c)}
-                        />
-                      ))}
-                      <button type="button" className="mm-menu-chip" onClick={() => recolour("")}>
-                        {t("panel.default")}
-                      </button>
-                    </div>
-                    {ov.kind === "boundary" ? (
-                      <>
-                        <MenuLabel>{t("panel.shape")}</MenuLabel>
-                        <div className="mm-menu-row">
-                          {SHAPES.map(([sh, lbl]) => (
-                            <button
-                              key={sh}
-                              type="button"
-                              className="mm-menu-chip"
-                              onClick={() => {
-                                withSelectedOverlay((s) =>
-                                  setBoundaryShape(docRef.current, s.id, sh),
-                                );
-                                fireSelectOverlay(ov);
-                                setOverlayMenu(null);
-                              }}
-                            >
-                              {lbl}
-                            </button>
-                          ))}
-                        </div>
-                        <MenuLabel>{t("panel.outline")}</MenuLabel>
-                        <div className="mm-menu-row">
-                          {(["solid", "dashed", "dotted"] as const).map((d) => (
+                          onClick={() => apply(setBranchColor(docRef.current, id, ""))}
+                        >
+                          {t("panel.default")}
+                        </button>
+                      </div>
+                      <MenuLabel>{t("canvas.menu.branchLine")}</MenuLabel>
+                      <div className="mm-menu-row">
+                        {(["solid", "dashed", "dotted"] as const).map((d) => {
+                          const on = (findNode(docRef.current, id)?.lineDash ?? "solid") === d;
+                          return (
                             <button
                               key={d}
                               type="button"
                               className="mm-menu-chip"
-                              onClick={() => {
-                                withSelectedOverlay((s) =>
-                                  setBoundaryDash(docRef.current, s.id, d),
-                                );
-                                fireSelectOverlay(ov);
-                                setOverlayMenu(null);
-                              }}
+                              aria-pressed={on}
+                              data-on={on || undefined}
+                              onClick={() => apply(setLineDash(docRef.current, id, d))}
                             >
                               {d}
                             </button>
-                          ))}
-                        </div>
-                      </>
-                    ) : null}
-                    <MenuSeparator />
-                    <MenuItem
-                      label={t("common.delete")}
-                      danger
-                      onSelect={() => {
-                        deleteSelectedOverlay();
-                        setOverlayMenu(null);
-                      }}
-                    />
-                  </>
-                );
-              })()}
-            </ContextMenu>
-          ) : null}
-          {linkingFrom ? (
-            <div
-              style={{
-                position: "absolute",
-                top: 8,
-                left: "50%",
-                transform: "translateX(-50%)",
-                zIndex: 20,
-                padding: "5px 12px",
-                background: `var(--mm-root-bg, ${colors.menu.linkBg})`,
-                color: `var(--mm-root-color, ${colors.menu.linkColor})`,
-                borderRadius: 8,
-                font: "13px system-ui, sans-serif",
-                boxShadow: "0 2px 10px #0004",
-                pointerEvents: "none",
-              }}
-            >
-              {t("canvas.hint.clickTargetToLink")}
-            </div>
-          ) : null}
+                          );
+                        })}
+                      </div>
+                      {/* Roll-up (mirror another map) — bind this topic to a source map so its children
+                        mirror that map; shown only when the library has other maps (I11). */}
+                      {libraryMaps.length > 0 ? (
+                        <>
+                          <MenuLabel>{t("toolbar.rollUpMirrorAnotherMap")}</MenuLabel>
+                          <div style={{ padding: "2px 6px" }}>
+                            <select
+                              className="mm-select"
+                              style={{ width: "100%" }}
+                              value={findNode(docRef.current, id)?.rollup ?? ""}
+                              onChange={(e) => {
+                                apply(setRollup(docRef.current, id, e.target.value || undefined));
+                                setMenu(null);
+                              }}
+                              aria-label={t("toolbar.bindRollUpSource")}
+                            >
+                              {findNode(docRef.current, id)?.rollup ? (
+                                <option value="">{t("toolbar.unbind")}</option>
+                              ) : (
+                                <option value="">{t("toolbar.bindSourceMap")}</option>
+                              )}
+                              {libraryMaps
+                                .filter((mm) => mm.id !== docRef.current.id)
+                                .map((mm) => (
+                                  <option key={mm.id} value={mm.id}>
+                                    {mm.title || t("common.untitled")}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+                        </>
+                      ) : null}
+                    </>
+                  );
+                })()}
+              </ContextMenu>
+            ) : null}
+            {/* Empty-pane right-click menu — the one canvas surface that did nothing on right-click. */}
+            {paneMenu && !readOnly ? (
+              <ContextMenu
+                x={paneMenu.x}
+                y={paneMenu.y}
+                onClose={() => setPaneMenu(null)}
+                menuAriaLabel={t("canvas.menu.canvasActions")}
+                sheet={isMobile}
+              >
+                <MenuItem
+                  label={t("canvas.pane.addTopic")}
+                  onSelect={() => apply(addFloatingTopic(docRef.current, ""), true)}
+                />
+                {getBranches().length ? (
+                  <MenuItem
+                    label={t("canvas.menu.pasteBranches", { n: getBranches().length })}
+                    onSelect={() => {
+                      const clips = getBranches();
+                      if (clips.length === 0) return;
+                      // Drop each copied branch in as a floating topic, folded into one undo step.
+                      let doc = docRef.current;
+                      for (const c of clips) doc = pasteBranch(doc, null, c).doc;
+                      apply({ doc });
+                    }}
+                  />
+                ) : null}
+                <MenuSeparator />
+                <MenuItem
+                  label={t("canvas.pane.fitToView")}
+                  onSelect={() =>
+                    fitView({
+                      duration: reducedMotionRef.current ? 0 : motion.dur.fit,
+                      maxZoom: FIT_MAX_ZOOM,
+                    })
+                  }
+                />
+                <MenuItem
+                  label={t("canvas.pane.resetZoom")}
+                  onSelect={() =>
+                    zoomTo(1, { duration: reducedMotionRef.current ? 0 : motion.dur.viewport })
+                  }
+                />
+              </ContextMenu>
+            ) : null}
+            {/* Right-click menu for a boundary / summary / callout overlay (recolour · shape · delete).
+              The overlay was selected on open, so the selection-based ops target it. */}
+            {overlayMenu && !readOnly ? (
+              <ContextMenu
+                x={overlayMenu.x}
+                y={overlayMenu.y}
+                onClose={() => setOverlayMenu(null)}
+                menuAriaLabel={t("canvas.menu.overlayActions")}
+                sheet={isMobile}
+              >
+                {(() => {
+                  const ov = overlayMenu.overlay;
+                  const recolour = (c: string) => {
+                    withSelectedOverlay((s) => OVERLAY_OPS[s.kind].color(docRef.current, s, c));
+                    fireSelectOverlay(ov);
+                    setOverlayMenu(null);
+                  };
+                  const SHAPES = [
+                    ["roundRect", "Rounded"],
+                    ["rect", "Square"],
+                    ["ellipse", "Ellipse"],
+                    ["cloud", "Cloud"],
+                    ["polygon", "Polygon"],
+                  ] as const;
+                  return (
+                    <>
+                      <MenuLabel>{t("canvas.shape.recolour")}</MenuLabel>
+                      <div className="mm-menu-row">
+                        {colors.strokeSwatches.map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            className="mm-menu-chip"
+                            aria-label={t("common.colourNamed", { colour: c })}
+                            style={{ background: c }}
+                            onClick={() => recolour(c)}
+                          />
+                        ))}
+                        <button type="button" className="mm-menu-chip" onClick={() => recolour("")}>
+                          {t("panel.default")}
+                        </button>
+                      </div>
+                      {ov.kind === "boundary" ? (
+                        <>
+                          <MenuLabel>{t("panel.shape")}</MenuLabel>
+                          <div className="mm-menu-row">
+                            {SHAPES.map(([sh, lbl]) => (
+                              <button
+                                key={sh}
+                                type="button"
+                                className="mm-menu-chip"
+                                onClick={() => {
+                                  withSelectedOverlay((s) =>
+                                    setBoundaryShape(docRef.current, s.id, sh),
+                                  );
+                                  fireSelectOverlay(ov);
+                                  setOverlayMenu(null);
+                                }}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                          <MenuLabel>{t("panel.outline")}</MenuLabel>
+                          <div className="mm-menu-row">
+                            {(["solid", "dashed", "dotted"] as const).map((d) => (
+                              <button
+                                key={d}
+                                type="button"
+                                className="mm-menu-chip"
+                                onClick={() => {
+                                  withSelectedOverlay((s) =>
+                                    setBoundaryDash(docRef.current, s.id, d),
+                                  );
+                                  fireSelectOverlay(ov);
+                                  setOverlayMenu(null);
+                                }}
+                              >
+                                {d}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      ) : null}
+                      <MenuSeparator />
+                      <MenuItem
+                        label={t("common.delete")}
+                        danger
+                        onSelect={() => {
+                          deleteSelectedOverlay();
+                          setOverlayMenu(null);
+                        }}
+                      />
+                    </>
+                  );
+                })()}
+              </ContextMenu>
+            ) : null}
+            {linkingFrom ? (
+              <div
+                style={{
+                  position: "absolute",
+                  top: 8,
+                  left: "50%",
+                  transform: "translateX(-50%)",
+                  zIndex: 20,
+                  padding: "5px 12px",
+                  background: `var(--mm-root-bg, ${colors.menu.linkBg})`,
+                  color: `var(--mm-root-color, ${colors.menu.linkColor})`,
+                  borderRadius: 8,
+                  font: "13px system-ui, sans-serif",
+                  boxShadow: "0 2px 10px #0004",
+                  pointerEvents: "none",
+                }}
+              >
+                {t("canvas.hint.clickTargetToLink")}
+              </div>
+            ) : null}
           </div>
           <StatusBar
             topics={nodes.length}

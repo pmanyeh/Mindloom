@@ -1,4 +1,4 @@
-import { ViewportPortal, useNodes } from "@xyflow/react";
+import { ViewportPortal, useNodes, useStore } from "@xyflow/react";
 import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Callout } from "../../model/types";
 import { resolveCalloutStyle } from "./style";
@@ -6,9 +6,9 @@ import { resolveCalloutStyle } from "./style";
 // Anchored callout bubbles (MindManager-style sticky annotations), rendered in flow space via
 // ViewportPortal so they pan/zoom with the map. Each bubble sits at its node's right edge plus
 // the callout's (dx,dy) offset, joined by a short dashed connector. Text is inline-editable
-// (double-click); a × removes it. Model-first: edits call back to FlowInner, which runs the
-// pure callout ops — so the bubbles also travel into the SVG export and the .json. Colours come
-// from ./style (per-callout override) so the export draws an identical bubble.
+// (double-click); bubbles can be dragged to reposition (dx,dy), clicked to select, right-clicked
+// for colour/delete, or removed via ×. Because React Flow's `.react-flow__viewport` sets
+// `pointer-events: none`, each bubble explicitly opts back in with `pointerEvents: "auto"`.
 
 export interface CalloutAnchor {
   nodeId: string;
@@ -26,6 +26,7 @@ const BUBBLE_BASE: CSSProperties = {
   lineHeight: 1.3,
   boxShadow: "0 1px 3px rgba(0,0,0,0.15)",
   whiteSpace: "pre-wrap",
+  pointerEvents: "auto",
 };
 
 /** A callout resolved to its anchored position in flow space. */
@@ -36,9 +37,9 @@ interface PlacedCallout {
   top: number;
 }
 
-/** The inline editor for a callout bubble. Split out so a mount-time `useEffect` can focus the
- *  textarea (the bubble the user just opened) without an `autoFocus` attribute — same UX, no a11y
- *  lint suppression. It mounts only while that bubble is being edited. */
+/** The inline editor for a callout bubble. Split out so a mount-time `useEffect` can focus and
+ *  select the textarea (the bubble the user just opened) without an `autoFocus` attribute — same
+ *  UX, no a11y lint suppression. It mounts only while that bubble is being edited. */
 function CalloutEditor({
   initialText,
   onCommit,
@@ -50,7 +51,10 @@ function CalloutEditor({
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    ref.current?.focus();
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    el.select();
   }, []);
   return (
     <textarea
@@ -66,7 +70,9 @@ function CalloutEditor({
         font: "inherit",
         color: "inherit",
       }}
+      onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
+        e.stopPropagation();
         if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
           onCommit((e.target as HTMLTextAreaElement).value);
@@ -84,6 +90,9 @@ function Callouts({
   items,
   onCommit,
   onDelete,
+  onMove,
+  autoEditId,
+  onAutoEditConsumed,
   selectedId,
   onSelect,
   onContextMenu,
@@ -91,13 +100,28 @@ function Callouts({
   items: CalloutAnchor[];
   onCommit: (nodeId: string, calloutId: string, text: string) => void;
   onDelete: (nodeId: string, calloutId: string) => void;
+  /** Reposition a callout bubble in flow units relative to its anchor node. */
+  onMove?: (nodeId: string, calloutId: string, dx: number, dy: number) => void;
+  /** Optional callout id to immediately open in inline edit mode (e.g. freshly created). */
+  autoEditId?: string | null;
+  onAutoEditConsumed?: () => void;
   selectedId?: string | null;
   onSelect?: (nodeId: string, calloutId: string) => void;
   /** Right-click a callout → open its context menu (recolour / delete). */
   onContextMenu?: (e: React.MouseEvent, nodeId: string, calloutId: string) => void;
 }) {
   const nodes = useNodes();
+  const zoom = useStore((s) => s.transform[2]) || 1;
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
+  const draggedRef = useRef(false);
+  useEffect(() => {
+    if (!autoEditId) return;
+    if (items.some((it) => it.callout.id === autoEditId)) {
+      setEditingId(autoEditId);
+      onAutoEditConsumed?.();
+    }
+  }, [autoEditId, items, onAutoEditConsumed]);
   // Resolve each callout's anchor once per node/item change, not on every parent re-render (and not
   // when only `editingId` flips). `nodes` is a fresh reference whenever an anchor node moves, so the
   // bubbles still follow drags live — identical placement, just no redundant per-render math.
@@ -127,12 +151,22 @@ function Callouts({
       {placed.map(({ nodeId, callout, left, top }) => {
         const editing = editingId === callout.id;
         const selected = callout.id === selectedId;
+        const dragging = drag?.id === callout.id;
+        const offX = dragging ? drag.dx : 0;
+        const offY = dragging ? drag.dy : 0;
+        const curDx = callout.dx + offX;
+        const curDy = callout.dy + offY;
         const style = resolveCalloutStyle(callout.color);
         return (
           <div
             key={callout.id}
             className="nodrag nopan"
-            style={{ position: "absolute", left, top }}
+            style={{
+              position: "absolute",
+              left: left + offX,
+              top: top + offY,
+              zIndex: selected || editing || dragging ? 10 : 5,
+            }}
           >
             {/* dashed connector from the node's right-centre to the bubble */}
             {/* biome-ignore lint/a11y/noSvgWithoutTitle: purely decorative connector (aria-hidden) */}
@@ -143,8 +177,8 @@ function Callouts({
               aria-hidden
             >
               <line
-                x1={-callout.dx}
-                y1={-callout.dy}
+                x1={-curDx}
+                y1={-curDy}
                 x2={0}
                 y2={10}
                 stroke={style.connector}
@@ -155,17 +189,63 @@ function Callouts({
             {/* biome-ignore lint/a11y/useKeyWithClickEvents: a click selects the bubble; keyboard
                 access to overlays is out of scope (canvas affordance, mirrors node selection). */}
             <div
+              data-mm-callout={callout.id}
               style={{
                 ...BUBBLE_BASE,
                 background: style.bg,
                 color: style.text,
                 border: `1px solid ${style.stroke}`,
+                cursor: editing ? "text" : dragging ? "grabbing" : "grab",
+                userSelect: editing ? "text" : "none",
                 boxShadow: selected
                   ? `0 0 0 2px ${style.stroke}, ${BUBBLE_BASE.boxShadow}`
                   : BUBBLE_BASE.boxShadow,
               }}
-              onClick={() => onSelect?.(nodeId, callout.id)}
-              onContextMenu={(e) => onContextMenu?.(e, nodeId, callout.id)}
+              onMouseDown={(e) => {
+                if (editing || e.button !== 0) return;
+                if ((e.target as HTMLElement).closest("button")) return;
+                e.stopPropagation();
+                draggedRef.current = false;
+                const startX = e.clientX;
+                const startY = e.clientY;
+                const onMoveWin = (ev: MouseEvent) => {
+                  const dx = (ev.clientX - startX) / zoom;
+                  const dy = (ev.clientY - startY) / zoom;
+                  if (
+                    !draggedRef.current &&
+                    Math.hypot(ev.clientX - startX, ev.clientY - startY) < 4
+                  ) {
+                    return;
+                  }
+                  draggedRef.current = true;
+                  setDrag({ id: callout.id, dx, dy });
+                };
+                const onUpWin = (ev: MouseEvent) => {
+                  window.removeEventListener("mousemove", onMoveWin);
+                  window.removeEventListener("mouseup", onUpWin);
+                  setDrag(null);
+                  if (draggedRef.current) {
+                    const dx = Math.round(callout.dx + (ev.clientX - startX) / zoom);
+                    const dy = Math.round(callout.dy + (ev.clientY - startY) / zoom);
+                    onMove?.(nodeId, callout.id, dx, dy);
+                  }
+                };
+                window.addEventListener("mousemove", onMoveWin);
+                window.addEventListener("mouseup", onUpWin);
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!draggedRef.current) onSelect?.(nodeId, callout.id);
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                setEditingId(callout.id);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onContextMenu?.(e, nodeId, callout.id);
+              }}
             >
               {editing ? (
                 <CalloutEditor
@@ -181,6 +261,7 @@ function Callouts({
                   <button
                     type="button"
                     title="Delete callout"
+                    onMouseDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
                       onDelete(nodeId, callout.id);
@@ -199,7 +280,7 @@ function Callouts({
                   >
                     ×
                   </button>
-                  <span onDoubleClick={() => setEditingId(callout.id)}>{callout.text || "…"}</span>
+                  <span>{callout.text || "…"}</span>
                 </>
               )}
             </div>

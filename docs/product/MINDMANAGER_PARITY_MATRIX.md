@@ -1,6 +1,6 @@
 # MindManager Product Parity Matrix
 
-日期：2026-12-16；v2.0 Phase 2 規劃基線＋Phase 4（P4-B1／P4-B2）觀測與實作更新（`MM-BEH-001`、`MM-BEH-002`）。已觀測參考環境：**MindManager 20.1.231 (64-bit, 2020-01-24) / Windows 11 / zh-CN UI（`MM-BEH-001`, `MM-BEH-002`, 單次 trial T1，repeatability 尚待 T2 複測，依 protocol 不標 `VERIFIED`）**；其餘未涵蓋項目仍維持 `UNKNOWN`。
+日期：2026-12-17；v2.0 Phase 2 規劃基線＋Phase 4（P4-B1／P4-B2）與 Phase 3（P3-B1／P3-B2／P3-B3）觀測與實作更新（`MM-BEH-001`、`MM-BEH-002`）。已觀測參考環境：**MindManager 20.1.231 (64-bit, 2020-01-24) / Windows 11 / zh-CN UI（`MM-BEH-001`, `MM-BEH-002`, 單次 trial T1，repeatability 尚待 T2 複測，依 protocol 不標 `VERIFIED`）**；其餘未涵蓋項目仍維持 `UNKNOWN`。
 
 Evidence 中 E00–E14 指向 [能力基線的 source／test 索引](MINDMAP_STUDIO_CAPABILITY_BASELINE.md)，`MM-BEH-001` 指向 [MM-BEH-001 觀測紀錄](../../research/mindmanager/MM-BEH-001-topic-create/observations.md)，`MM-BEH-002` 指向 [MM-BEH-002 觀測紀錄](../../research/mindmanager/MM-BEH-002-nav-delete-selection/observations.md)。未經實機觀測的項目不作跨產品推定。
 
@@ -24,15 +24,15 @@ P0＝資料安全／授權前置；P1＝高頻編輯、選取、焦點、檔案�
 
 | Area | Feature | MindManager Reference | MindMap Studio Current | Mindloom Target | Evidence | Gap | Priority | Status |
 |---|---|---|---|---|---|---|---|---|
-| A | Top command surface | UNKNOWN | Toolbar、command registry、palette | 易找到熟悉的命令群組 | E01 | 參考群組與層級未觀測 | P2 | BASELINE_EXISTS |
-| A | Ribbon／toolbar behavior | UNKNOWN | Menus、submenus、快捷鍵提示 | 依觀測對齊展開／停用／focus | E01、E04 | 未確認需要何種 ribbon 表面；不先重寫 | P2 | BASELINE_EXISTS |
-| A | Tabs | UNKNOWN | PanelDock 面板 tabs、map selector | 區分面板與文件切換 | E01、E02 | 未確認 document tabs 的需求／目前等價性 | P2 | PARTIAL |
-| A | Side panels | UNKNOWN | Notes／Outline／Info／Style 等 dock | 上下文切換與選取同步 | E02 | 參考面板次序／預設／停駐未知 | P2 | BASELINE_EXISTS |
-| A | Status bar | UNKNOWN | Canvas 底部狀態／zoom 區 | 適量狀態與可用命令 | E01、E03 | 不假設等同原生 status bar | P2 | BASELINE_EXISTS |
-| A | Canvas | UNKNOWN | React Flow pan／zoom、model projection | 保留 renderer、對齊操作 | E03、E09 | 尺度與互動參考未知 | P1 | BASELINE_EXISTS |
+| A | Top command surface | 20.1.231 截圖與使用回饋：頂部精簡分頁工具列（常用／格式）＋不遮擋節點 | 2-row MindManager 風格分頁 Ribbon（`Home \| Format`，~76px）、EN／繁中 lazy 切換、command palette（P3-B1） | 易找到熟悉的命令群組且最大化畫布高度 | E01 | 進階分頁與細部停用條件待後續觀測 | P2 | IMPLEMENTED |
+| A | Ribbon／toolbar behavior | 20.1.231 使用回饋：就地切換分頁不導致畫布上下跳動 | Row 2 依 `Home \| Format` 就地切換（零高度抖動）、既有 Menu／submenu、mobile sheet（P3-B1） | 依觀測對齊展開／停用／focus | E01、E04 | 參考 contextual tabs／overflow 行為待後續 | P2 | IMPLEMENTED |
+| A | Tabs | 20.1.231 截圖對照：底部多檔工作簿分頁列（與側邊面板分頁分離） | 底部 32px Workbook `DocumentTabs`（P3-B1）＋左側 PanelDock 面板分頁 | 清楚區分面板切換與多文件工作簿分頁 | E01、E02 | 頁籤拖曳排序／關閉確認待後續 | P2 | IMPLEMENTED |
+| A | Side panels | 20.1.231 使用回饋：精簡側邊功能條＋可收合屬性面板＋繁中一致標籤 | 44px 精簡左側 Rail＋PanelDock＋右側 Inspector（完整 `zh-TW` 分頁與區段標籤，P3-B3） | 上下文切換、選取同步與畫布空間平衡 | E02 | 參考停駐／浮動面板次序待後續 | P2 | IMPLEMENTED |
+| A | Status bar | 20.1.231 截圖對照：底部停駐常駐狀態列（不浮在畫布上遮擋節點） | 28px 底部停駐 `<footer class="mm-statusbar">`（視圖切換、主題／選取計數、縮放列，P3-B2） | 適量狀態與常用檢視控制，不遮擋畫布 | E01、E03 | 細部狀態指標待後續補充 | P2 | IMPLEMENTED |
+| A | Canvas | 20.1.231 (T1): 左鍵拖曳框選、右鍵拖曳平移、5 區段右鍵選單 | React Flow 畫布＋5 區段分組 Topic Context Menu（含 `Add parent topic` 與跨語系快捷鍵提示，P3-B3） | 保留 renderer、對齊操作與右鍵命令發現性 | E03、E09 | 尺度與細部子選單參考待後續 | P1 | IMPLEMENTED |
 | A | File commands | UNKNOWN | Open／native Save／Save As／Export | 清楚區分原生保存與有損匯出 | E12、E14 | MMAP 儲存安全限制仍在 | P0 | BASELINE_EXISTS |
 | A | Recent files | UNKNOWN | 本機 library recent／pinned | 快速重開、失敗回饋清楚 | E01、E12 | Recent maps 不等於 OS recent files | P2 | BASELINE_EXISTS |
-| A | Zoom | UNKNOWN | Fit、selection fit、百分比／reset、minimap | 依觀測對齊錨點與focus | E03、E04 | 參考步長／操作區未知 | P2 | BASELINE_EXISTS |
+| A | Zoom | 20.1.231 截圖對照：狀態列右側 Fit、`−`、即時滑桿、`+`、百分比與縮覽圖 | 底部狀態列整合 `⊡` Fit、`−`、20–300% 即時縮放滑桿、`+` 與百分比／縮覽圖選單（P3-B2） | 依觀測對齊縮放操作區與錨點 | E03、E04 | 參考滑鼠滾輪步長／錨點細節待後續 | P2 | IMPLEMENTED |
 | A | View modes | UNKNOWN | Outline、presentation、focus、view-only、board | 模式切換保留使用者狀態 | E01、E10、E11 | 參考模式集合／切換語義未知 | P2 | BASELINE_EXISTS |
 
 ## B. Topic editing
@@ -103,7 +103,7 @@ P0＝資料安全／授權前置；P1＝高頻編輯、選取、焦點、檔案�
 | F | Relationship | UNKNOWN | CrossLink、label、arrow、curve、grip、keyboard | endpoint／snap／label workflow | E07 | 參考 snap／路由未知 | P2 | BASELINE_EXISTS |
 | F | Boundary | UNKNOWN | nodeIds 邊界、label、style | 覆蓋範圍與巢狀契約 | E07 | 參考 range 不明 | P2 | BASELINE_EXISTS |
 | F | Summary | UNKNOWN | 已有 Summary model／括號／label UI | 先觀測產品覆蓋規則 | E00、E07、E14 | MMAP encoding 仍 pending；本次不研究 | P2 | BASELINE_EXISTS |
-| F | Callout | UNKNOWN | 主題 anchored annotation／offset／edit | 錨定與選取契約 | E07 | 參考parent／移動規則未知 | P2 | BASELINE_EXISTS |
+| F | Callout | 20.1.231 截圖對照：依附於節點的獨立標註主題，可再長出子節點與巢狀標註 | 單層可拖曳／雙擊編輯／選取／刪除／右鍵換色之標註氣泡（已修 pointer-events 互動阻擋） | 短期確保氣泡完整互動；Phase 6 升級為可掛子主題之完整標註分支 | E07 | 尚未支援標註下長子主題與巢狀標註（列為 Phase 6 結構物件目標） | P2 | PARTIAL |
 | F | Floating Topic | UNKNOWN | 獨立 floating tree | 單獨巡覽與移動規則 | E03、E07 | 不能與 callout 合併規格 | P2 | BASELINE_EXISTS |
 
 ## G. Topic content
