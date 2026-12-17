@@ -79,6 +79,14 @@ import { TopicNode } from "./flow/TopicNode";
 import { LAYOUT_ANIM_MS, easeInOutCubic, lerp, prefersReducedMotion } from "./flow/animateLayout";
 import { type BraceGroup, computeBraces } from "./flow/brace";
 import { buildFlowState } from "./flow/buildFlowState";
+import {
+  getCopiedCallout,
+  invalidateCalloutPaste,
+  isCalloutClipboardFresh,
+  markCalloutClipboardStale,
+  setCopiedCallout,
+  shouldPasteCallout,
+} from "./flow/calloutClipboard";
 import { resolveDropTarget } from "./flow/dropTarget";
 import { EditingContext } from "./flow/editing";
 import { type NodeRect, buildFlowSvg } from "./flow/exportSvg";
@@ -2085,6 +2093,7 @@ function FlowInner({
             .filter((n): n is MapNode => Boolean(n))
             .map((n) => structuredClone(n));
           if (nodes.length === 0) break;
+          invalidateCalloutPaste();
           setBranches(nodes);
           const r =
             ids.length > 1 ? deleteNodes(docRef.current, ids) : deleteNode(docRef.current, ids[0]);
@@ -2102,6 +2111,7 @@ function FlowInner({
             .filter((n): n is MapNode => Boolean(n))
             .map((n) => structuredClone(n));
           if (nodes.length === 0) break;
+          invalidateCalloutPaste();
           setBranches(nodes);
           // One plural message, not a hand-written `=== 1` ternary: English needs two forms here but
           // Slavic languages need four, and `Intl.PluralRules` picks the arm from `n`.
@@ -2244,20 +2254,6 @@ function FlowInner({
     return ok;
   }, [withSelectedOverlay, clearOverlaySelection]);
 
-  // Keyboard delete for overlays. keyIntent only fires for node selections (and node selection is
-  // cleared while an overlay is selected), so a boundary/summary/callout needs its own Delete listener.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Delete" && e.key !== "Backspace") return;
-      if (!selectedOverlayRef.current || editingRef.current) return;
-      if (isEditableElement(e.target)) return;
-      e.preventDefault();
-      deleteSelectedOverlay();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [deleteSelectedOverlay]);
-
   // Select an overlay (clears node + edge first — mutually exclusive), then resolve + fire.
   const selectOverlay = useCallback(
     (sel: { kind: SelectedOverlay["kind"]; id: string; nodeId?: string }) => {
@@ -2308,6 +2304,104 @@ function FlowInner({
     },
     [apply, selectOverlay],
   );
+  const handleCopyCallout = useCallback((nodeId: string, calloutId: string): boolean => {
+    const c = findAnyNode(docRef.current, nodeId)?.callouts?.find((x) => x.id === calloutId);
+    if (!c) return false;
+    setCopiedCallout(c);
+    onHintRef.current?.(t("canvas.hint.calloutCopied"));
+    return true;
+  }, []);
+  const handleCutCallout = useCallback(
+    (nodeId: string, calloutId: string): boolean => {
+      if (readOnlyRef.current) return false;
+      const c = findAnyNode(docRef.current, nodeId)?.callouts?.find((x) => x.id === calloutId);
+      if (!c) return false;
+      setCopiedCallout(c);
+      apply(deleteCallout(docRef.current, nodeId, calloutId));
+      clearOverlaySelection();
+      onHintRef.current?.(t("canvas.hint.calloutCut"));
+      return true;
+    },
+    [apply, clearOverlaySelection],
+  );
+  const handlePasteCallout = useCallback(
+    (targetNodeId: string): boolean => {
+      if (readOnlyRef.current) return false;
+      const clip = getCopiedCallout();
+      if (!clip) return false;
+      const r = addCallout(docRef.current, targetNodeId);
+      if (r.doc === docRef.current) return false;
+      const added = findAnyNode(r.doc, targetNodeId)?.callouts?.at(-1);
+      if (!added) return false;
+      added.text = clip.text;
+      if (clip.color) added.color = clip.color;
+      apply(r);
+      selectOverlay({ kind: "callout", id: added.id, nodeId: targetNodeId });
+      onHintRef.current?.(t("canvas.hint.calloutPasted"));
+      return true;
+    },
+    [apply, selectOverlay],
+  );
+
+  // Keyboard Delete / Cut / Copy for overlays. keyIntent only fires for node selections (and node
+  // selection is cleared while an overlay is selected), so overlays handle these shortcuts here.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const sel = selectedOverlayRef.current;
+      if (!sel || editingRef.current) return;
+      if (isEditableElement(e.target)) return;
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        deleteSelectedOverlay();
+        return;
+      }
+      if (
+        sel.kind === "callout" &&
+        sel.nodeId &&
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey
+      ) {
+        const k = e.key.toLowerCase();
+        if (k === "c") {
+          e.preventDefault();
+          handleCopyCallout(sel.nodeId, sel.id);
+        } else if (k === "x") {
+          e.preventDefault();
+          handleCutCallout(sel.nodeId, sel.id);
+        }
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [deleteSelectedOverlay, handleCopyCallout, handleCutCallout]);
+
+  // Capture-phase paste for copied/cut callouts (runs before window's bubble-phase branch/text
+  // paste handler so Ctrl/⌘+V pastes the callout onto the selected topic without touching the eager
+  // clipboard hook). Yields to images, text editors, newer branch copies, and external text.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (readOnlyRef.current || editingRef.current) return;
+      if (isEditableElement(document.activeElement)) return;
+      const items = e.clipboardData?.items;
+      if (items && [...items].some((i) => i.type.startsWith("image/"))) return;
+      const text = e.clipboardData?.getData("text/plain") ?? "";
+      if (!shouldPasteCallout(text)) return;
+      const selOv = selectedOverlayRef.current;
+      const targetId =
+        selectedRef.current ?? (selOv?.kind === "callout" ? (selOv.nodeId ?? null) : null);
+      if (!targetId) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      handlePasteCallout(targetId);
+    };
+    window.addEventListener("paste", onPaste, true);
+    window.addEventListener("blur", markCalloutClipboardStale);
+    return () => {
+      window.removeEventListener("paste", onPaste, true);
+      window.removeEventListener("blur", markCalloutClipboardStale);
+    };
+  }, [handlePasteCallout]);
 
   useImperativeHandle(
     ref,
@@ -3206,6 +3300,7 @@ function FlowInner({
                             .filter((n): n is MapNode => Boolean(n))
                             .map((n) => structuredClone(n));
                           if (copied.length > 0) {
+                            invalidateCalloutPaste();
                             setBranches(copied);
                             onHintRef.current?.(
                               t("canvas.hint.branchCopied", { n: copied.length }),
@@ -3225,6 +3320,7 @@ function FlowInner({
                             .filter((n): n is MapNode => Boolean(n))
                             .map((n) => structuredClone(n));
                           if (cutNodes.length === 0) return;
+                          invalidateCalloutPaste();
                           setBranches(cutNodes);
                           const r =
                             cutIds.length > 1
@@ -3245,6 +3341,8 @@ function FlowInner({
                   const node = findAnyNode(docRef.current, id);
                   const isRoot = id === docRef.current.root.id;
                   const clips = getBranches();
+                  const calloutClip = getCopiedCallout();
+                  const calloutFresh = isCalloutClipboardFresh();
                   const isFloatingTop = (docRef.current.floatingTopics ?? []).some(
                     (f) => f.id === id,
                   );
@@ -3313,6 +3411,7 @@ function FlowInner({
                               () => {
                                 const n = findAnyNode(docRef.current, id);
                                 if (!n) return;
+                                invalidateCalloutPaste();
                                 setBranches([structuredClone(n)]);
                                 apply(deleteNode(docRef.current, id));
                                 onHintRef.current?.(t("canvas.hint.branchCut", { n: 1 }));
@@ -3326,6 +3425,7 @@ function FlowInner({
                         () => {
                           const n = findAnyNode(docRef.current, id);
                           if (n) {
+                            invalidateCalloutPaste();
                             setBranches([structuredClone(n)]);
                             onHintRef.current?.(t("canvas.hint.branchCopied", { n: 1 }));
                           }
@@ -3337,7 +3437,16 @@ function FlowInner({
                             [
                               t("canvas.menu.pasteBranches", { n: clips.length }),
                               () => apply(addSubtree(docRef.current, id, clips)),
-                              "Ctrl/⌘+V",
+                              calloutFresh ? undefined : "Ctrl/⌘+V",
+                            ],
+                          ] as TopicMenuItem[])
+                        : []),
+                      ...(calloutClip
+                        ? ([
+                            [
+                              t("canvas.menu.pasteCallout"),
+                              () => handlePasteCallout(id),
+                              calloutFresh || !clips.length ? "Ctrl/⌘+V" : undefined,
                             ],
                           ] as TopicMenuItem[])
                         : []),
@@ -3797,6 +3906,27 @@ function FlowInner({
                               </button>
                             ))}
                           </div>
+                        </>
+                      ) : null}
+                      {ov.kind === "callout" && ov.nodeId ? (
+                        <>
+                          <MenuSeparator />
+                          <MenuItem
+                            label={t("canvas.menu.cutCallout")}
+                            shortcut="Ctrl/⌘+X"
+                            onSelect={() => {
+                              handleCutCallout(ov.nodeId as string, ov.id);
+                              setOverlayMenu(null);
+                            }}
+                          />
+                          <MenuItem
+                            label={t("canvas.menu.copyCallout")}
+                            shortcut="Ctrl/⌘+C"
+                            onSelect={() => {
+                              handleCopyCallout(ov.nodeId as string, ov.id);
+                              setOverlayMenu(null);
+                            }}
+                          />
                         </>
                       ) : null}
                       <MenuSeparator />

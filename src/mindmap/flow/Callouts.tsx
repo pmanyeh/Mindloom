@@ -4,11 +4,11 @@ import type { Callout } from "../../model/types";
 import { resolveCalloutStyle } from "./style";
 
 // Anchored callout bubbles (MindManager-style sticky annotations), rendered in flow space via
-// ViewportPortal so they pan/zoom with the map. Each bubble sits at its node's right edge plus
-// the callout's (dx,dy) offset, joined by a short dashed connector. Text is inline-editable
-// (double-click); bubbles can be dragged to reposition (dx,dy), clicked to select, right-clicked
-// for colour/delete, or removed via ×. Because React Flow's `.react-flow__viewport` sets
-// `pointer-events: none`, each bubble explicitly opts back in with `pointerEvents: "auto"`.
+// ViewportPortal so they pan/zoom with the map. Each bubble's bottom-centre sits at its node's
+// top-centre plus the callout's (dx,dy) offset, joined by a short dashed connector. Text is
+// inline-editable (double-click); bubbles can be dragged to reposition (dx,dy), clicked to select,
+// right-clicked for colour/delete, or removed via ×. Because React Flow's `.react-flow__viewport`
+// sets `pointer-events: none`, each bubble explicitly opts back in with `pointerEvents: "auto"`.
 
 export interface CalloutAnchor {
   nodeId: string;
@@ -18,8 +18,15 @@ export interface CalloutAnchor {
 // Bubble layout (colours come per-callout from the resolved style → a recoloured callout re-tints).
 const BUBBLE_BASE: CSSProperties = {
   position: "absolute",
+  left: 0,
+  top: 0,
+  transform: "translate(-50%, -100%)",
+  width: "max-content",
   maxWidth: 180,
   minWidth: 36,
+  display: "flex",
+  alignItems: "flex-start",
+  gap: 6,
   padding: "3px 8px",
   borderRadius: 8,
   fontSize: 12,
@@ -29,12 +36,13 @@ const BUBBLE_BASE: CSSProperties = {
   pointerEvents: "auto",
 };
 
-/** A callout resolved to its anchored position in flow space. */
+/** A callout resolved to its anchored position (bubble bottom-centre) in flow space. */
 interface PlacedCallout {
   nodeId: string;
   callout: Callout;
   left: number;
   top: number;
+  nodeH: number;
 }
 
 /** The inline editor for a callout bubble. Split out so a mount-time `useEffect` can focus and
@@ -132,13 +140,14 @@ function Callouts({
     for (const { nodeId, callout } of items) {
       const n = byId.get(nodeId);
       if (!n) continue;
-      const w = n.measured?.width ?? 0;
-      const h = n.measured?.height ?? 0;
+      const w = n.measured?.width ?? n.initialWidth ?? 0;
+      const h = n.measured?.height ?? n.initialHeight ?? 0;
       out.push({
         nodeId,
         callout,
-        left: n.position.x + w + callout.dx,
-        top: n.position.y + h / 2 + callout.dy,
+        left: n.position.x + w / 2 + callout.dx,
+        top: n.position.y + callout.dy,
+        nodeH: h,
       });
     }
     return out;
@@ -148,7 +157,7 @@ function Callouts({
 
   return (
     <ViewportPortal>
-      {placed.map(({ nodeId, callout, left, top }) => {
+      {placed.map(({ nodeId, callout, left, top, nodeH }) => {
         const editing = editingId === callout.id;
         const selected = callout.id === selectedId;
         const dragging = drag?.id === callout.id;
@@ -156,6 +165,7 @@ function Callouts({
         const offY = dragging ? drag.dy : 0;
         const curDx = callout.dx + offX;
         const curDy = callout.dy + offY;
+        const below = curDy > nodeH / 2;
         const style = resolveCalloutStyle(callout.color);
         return (
           <div
@@ -168,7 +178,7 @@ function Callouts({
               zIndex: selected || editing || dragging ? 10 : 5,
             }}
           >
-            {/* dashed connector from the node's right-centre to the bubble */}
+            {/* dashed connector from the node's top-centre (or bottom-centre when dragged below) to the bubble */}
             {/* biome-ignore lint/a11y/noSvgWithoutTitle: purely decorative connector (aria-hidden) */}
             <svg
               width="1"
@@ -178,9 +188,9 @@ function Callouts({
             >
               <line
                 x1={-curDx}
-                y1={-curDy}
+                y1={below ? nodeH - curDy : -curDy}
                 x2={0}
-                y2={10}
+                y2={below ? -12 : 0}
                 stroke={style.connector}
                 strokeWidth={1.5}
                 strokeDasharray="3 3"
@@ -258,6 +268,9 @@ function Callouts({
                 />
               ) : (
                 <>
+                  <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                    {callout.text || "…"}
+                  </span>
                   <button
                     type="button"
                     title="Delete callout"
@@ -267,8 +280,7 @@ function Callouts({
                       onDelete(nodeId, callout.id);
                     }}
                     style={{
-                      float: "right",
-                      marginLeft: 6,
+                      flexShrink: 0,
                       border: "none",
                       background: "transparent",
                       color: style.text,
@@ -280,7 +292,6 @@ function Callouts({
                   >
                     ×
                   </button>
-                  <span>{callout.text || "…"}</span>
                 </>
               )}
             </div>

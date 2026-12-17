@@ -1,4 +1,12 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  getCopiedCallout,
+  invalidateCalloutPaste,
+  isCalloutClipboardFresh,
+  markCalloutClipboardStale,
+  setCopiedCallout,
+  shouldPasteCallout,
+} from "../src/mindmap/flow/calloutClipboard";
 import {
   __resetOpsClock,
   __setOpsClock,
@@ -28,14 +36,17 @@ const withFloating = (): MindMapDoc => ({
 });
 
 describe("callout ops", () => {
-  it("adds a callout with default text and staggers repeats", () => {
+  it("adds a callout centred above the node top edge and staggers repeats upward", () => {
     const d1 = addCallout(base(), "a").doc;
     const first = d1.root.children[0].callouts ?? [];
     expect(first).toHaveLength(1);
     expect(first[0].text).toBe("Note");
+    expect(first[0].dx).toBe(0);
+    expect(first[0].dy).toBeLessThan(0);
     const cs = addCallout(d1, "a").doc.root.children[0].callouts ?? [];
     expect(cs).toHaveLength(2);
-    expect(cs[0].dy).not.toBe(cs[1].dy); // staggered so they don't stack
+    expect(cs[1].dx).toBe(0);
+    expect(cs[1].dy).toBeLessThan(cs[0].dy); // stacked upward so they don't overlap
   });
 
   it("sets a callout's text", () => {
@@ -88,5 +99,49 @@ describe("callout ops", () => {
     expect(setCalloutText(d, "a", "missing", "y").doc).toBe(d);
     expect(setCalloutColor(d, "a", "missing", "#fff").doc).toBe(d);
     expect(deleteCallout(d, "a", "missing").doc).toBe(d);
+  });
+});
+
+describe("callout clipboard", () => {
+  beforeEach(() => {
+    const m = new Map<string, string>();
+    globalThis.localStorage = {
+      get length() {
+        return m.size;
+      },
+      clear: () => m.clear(),
+      getItem: (k: string) => m.get(k) ?? null,
+      key: (i: number) => [...m.keys()][i] ?? null,
+      removeItem: (k: string) => void m.delete(k),
+      setItem: (k: string, v: string) => void m.set(k, v),
+    };
+  });
+
+  afterEach(() => {
+    invalidateCalloutPaste();
+    localStorage.clear();
+  });
+
+  it("stores text + optional colour, marks fresh, and yields after blur/external text or branch copy", () => {
+    expect(getCopiedCallout()).toBeNull();
+    expect(isCalloutClipboardFresh()).toBe(false);
+
+    setCopiedCallout({ text: "Check deadline", color: "#d98a2b" });
+    expect(getCopiedCallout()).toEqual({ text: "Check deadline", color: "#d98a2b" });
+    expect(isCalloutClipboardFresh()).toBe(true);
+    expect(shouldPasteCallout("unrelated stale os text")).toBe(true);
+
+    // Window blur clears freshness so external text copied elsewhere takes precedence.
+    markCalloutClipboardStale();
+    expect(isCalloutClipboardFresh()).toBe(false);
+    expect(shouldPasteCallout("Check deadline")).toBe(true);
+    expect(shouldPasteCallout("external text from notepad")).toBe(false);
+
+    // Copying a branch invalidates Ctrl/⌘+V callout paste while keeping explicit menu paste available.
+    setCopiedCallout({ text: "Keep me" });
+    invalidateCalloutPaste();
+    expect(isCalloutClipboardFresh()).toBe(false);
+    expect(shouldPasteCallout("Keep me")).toBe(false);
+    expect(getCopiedCallout()).toEqual({ text: "Keep me" });
   });
 });

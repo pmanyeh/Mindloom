@@ -1351,7 +1351,7 @@ export function addCallout(doc: MindMapDoc, nodeId: string): OpResult {
   const node = findAnyNode(next, nodeId);
   if (!node) return { doc };
   const callouts = node.callouts ?? [];
-  const callout: Callout = { id: makeId(), text: "Note", dx: 48, dy: -28 + callouts.length * 46 };
+  const callout: Callout = { id: makeId(), text: "Note", dx: 0, dy: -18 - callouts.length * 44 };
   node.callouts = [...callouts, callout];
   touch(node, opsClock());
   return { doc: next, selectId: nodeId };

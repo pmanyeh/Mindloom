@@ -428,8 +428,8 @@ function extractCallouts(topic: Xml, ctx: ParseContext): Callout[] {
       callouts.push({
         id: `c${calloutCounter}`,
         text: extractText(c),
-        dx: 140,
-        dy: idx * 64,
+        dx: 0,
+        dy: -18 - idx * 44,
         ...(color ? { color } : {}),
       });
       ctx.calloutCount += 1;

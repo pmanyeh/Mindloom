@@ -335,7 +335,7 @@ describe("parseMmap", () => {
   </ap:Topic></ap:OneTopic>
 </ap:Map>`),
     );
-    expect(doc.root.callouts).toEqual([{ id: "c1", text: "Note bubble", dx: 140, dy: 0 }]);
+    expect(doc.root.callouts).toEqual([{ id: "c1", text: "Note bubble", dx: 0, dy: -18 }]);
     expect(doc.floatingTopics).toBeUndefined(); // not double-imported as a floating branch
     expect(warnings.some((w) => /outside the central hierarchy/.test(w))).toBe(false);
   });

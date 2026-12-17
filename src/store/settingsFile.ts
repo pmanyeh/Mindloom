@@ -33,6 +33,7 @@ const KIND = "mindmap-studio-settings";
  *  Everything else in LOCAL_PREF_KEYS is a genuine preference and travels. */
 const EXCLUDED = new Set<string>([
   "mindmap-branch-clipboard",
+  "mindmap-callout-clipboard",
   "mindmap-cmdk-recent",
   "mindmap-search-history",
   "mindmap-last-export",

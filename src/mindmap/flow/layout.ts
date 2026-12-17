@@ -282,6 +282,28 @@ function tidy(
   return out;
 }
 
+/** Estimate vertical clearance (above top edge / below bottom edge) needed for a node's callouts.
+ *  Matches `Callouts.tsx` and `exportSvg.ts` (max-width 180, wrap at 164px / 12px font, bubble
+ *  bottom-centre anchored at `(nodeTop + c.dy)`). Returns `{0, 0}` when the node has no callouts. */
+function calloutHeadroom(
+  node: TopicNode | undefined,
+  nodeHeight: number,
+): { top: number; bottom: number } {
+  const callouts = node?.data.callouts;
+  if (!callouts || callouts.length === 0) return { top: 0, bottom: 0 };
+  let top = 0;
+  let bottom = 0;
+  for (const c of callouts) {
+    const lines = wrapText(c.text || "…", 164, 12);
+    const h = lines.length * 16 + 10;
+    const aboveTop = h - c.dy + 4;
+    if (aboveTop > top) top = aboveTop;
+    const belowBottom = c.dy - nodeHeight + 4;
+    if (belowBottom > bottom) bottom = belowBottom;
+  }
+  return { top, bottom };
+}
+
 /** Lay out a tidy tree from `rootId`. Two MindManager-isms vs a plain grid:
  *  • breadth (cross-axis) spacing is PROPORTIONAL to each node's size — a tall image topic reserves
  *    more room while one-line siblings pack tight, instead of every sibling slot being as tall as the
@@ -306,16 +328,19 @@ function layoutTidyTree(
   orientation: "horizontal" | "vertical",
   sign: 1 | -1,
 ): void {
-  const { size } = ctx;
+  const { size, byId } = ctx;
   const horizontal = orientation === "horizontal";
   const breadthGap = horizontal ? ROW_GAP : VCOL_GAP;
   const majorGap = horizontal ? COL_GAP : VROW_GAP;
   const breadthOf = (id: string) => (horizontal ? size(id).height : size(id).width);
   const majorOf = (id: string) => (horizontal ? size(id).width : size(id).height);
 
-  // Post-order: each subtree's breadth extent is the greater of the node's own breadth and its
-  // children's stacked breadth (heights + gaps). Memoised so the pre-order pass reuses it.
-  const extent = new Map<string, number>();
+  // Post-order: each subtree reserves an asymmetric band `[centre - above, centre + below]`.
+  // When a node has no callouts, `above === below === extent / 2` (symmetric). In horizontal
+  // layouts, callouts above/below a node expand only that side of its band so adjacent siblings
+  // open up exact vertical clearance for the bubble without wasting space on the opposite side.
+  const aboveMap = new Map<string, number>();
+  const belowMap = new Map<string, number>();
   const measure = (id: string): number => {
     let stacked = 0;
     const kids = childrenOf(id);
@@ -323,14 +348,19 @@ function layoutTidyTree(
       stacked += measure(k);
       if (i > 0) stacked += breadthGap;
     });
-    const e = Math.max(breadthOf(id), stacked);
-    extent.set(id, e);
-    return e;
+    const halfSelf = breadthOf(id) / 2;
+    const pad = horizontal ? calloutHeadroom(byId.get(id), size(id).height) : { top: 0, bottom: 0 };
+    const halfKids = stacked / 2;
+    const above = Math.max(halfSelf + pad.top, halfKids);
+    const below = Math.max(halfSelf + pad.bottom, halfKids);
+    aboveMap.set(id, above);
+    belowMap.set(id, below);
+    return above + below;
   };
   measure(rootId);
 
-  // Pre-order: centre each node in its band; stack its children's (disjoint) bands within it. The
-  // root's band is centred on 0 so the tree grows symmetrically around the hub.
+  // Pre-order: place each node at `cursor + above` inside its band; stack its children's (disjoint)
+  // bands symmetrically around the node's centre so branch trunks stay level.
   const breadth = new Map<string, number>();
   const assignBreadth = (id: string, centre: number): void => {
     breadth.set(id, centre);
@@ -338,14 +368,15 @@ function layoutTidyTree(
     if (kids.length === 0) return;
     let span = 0;
     kids.forEach((k, i) => {
-      span += extent.get(k) ?? 0;
+      span += (aboveMap.get(k) ?? 0) + (belowMap.get(k) ?? 0);
       if (i > 0) span += breadthGap;
     });
     let cursor = centre - span / 2;
     for (const k of kids) {
-      const e = extent.get(k) ?? 0;
-      assignBreadth(k, cursor + e / 2);
-      cursor += e + breadthGap;
+      const a = aboveMap.get(k) ?? 0;
+      const b = belowMap.get(k) ?? 0;
+      assignBreadth(k, cursor + a);
+      cursor += a + b + breadthGap;
     }
   };
   assignBreadth(rootId, 0);

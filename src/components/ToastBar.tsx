@@ -8,27 +8,24 @@ import { controlStyle } from "../ui";
 // editor and the Start screen so a toast — notably the self-update prompt — is never silently
 // swallowed depending on which view happens to be on screen.
 //
-// `variant` picks the placement: "inline" is the in-flow banner under the editor toolbar (unchanged
-// look); "floating" is a fixed top-centre overlay for the Start screen, which has no banner stack.
-// It sits above the Start content but below the ⌘K palette / modal backdrops (z-index 50).
+// Always rendered as a fixed bottom-centre overlay (above the bottom DocumentTabs + StatusBar) so
+// transient hints never shift the canvas layout or cause flashing. Informational hints pass pointer
+// events through; actionable toasts opt back into pointer events so their button stays clickable.
 
-const BASE: CSSProperties = {
+const FLOATING: CSSProperties = {
+  position: "fixed",
+  bottom: 72,
+  left: "50%",
+  transform: "translateX(-50%)",
+  zIndex: 40,
   display: "flex",
   alignItems: "center",
   gap: 12,
   padding: "8px 16px",
-  color: "var(--ed-toast-ink, #26215c)",
-  fontSize: 13,
-};
-
-const FLOATING: CSSProperties = {
-  position: "fixed",
-  top: 12,
-  left: "50%",
-  transform: "translateX(-50%)",
-  zIndex: 40,
   maxWidth: "calc(100% - 24px)",
   borderRadius: 10,
+  color: "var(--ed-toast-ink, #26215c)",
+  fontSize: 13,
   border: "1px solid var(--ed-toast-border, #cecbf6)",
   boxShadow: "0 6px 24px rgba(38, 33, 92, 0.18)",
 };
@@ -36,7 +33,6 @@ const FLOATING: CSSProperties = {
 export function ToastBar({
   toast,
   onDismiss,
-  variant = "inline",
 }: {
   toast: Toast | null;
   onDismiss: () => void;
@@ -47,10 +43,11 @@ export function ToastBar({
     toast.kind === "success"
       ? "var(--ed-toast-success-bg, #eafaf0)"
       : "var(--ed-toast-info-bg, #eef2fc)";
-  const style: CSSProperties =
-    variant === "floating"
-      ? { ...BASE, ...FLOATING, background }
-      : { ...BASE, background, borderBottom: "1px solid var(--ed-toast-border, #cecbf6)" };
+  const style: CSSProperties = {
+    ...FLOATING,
+    background,
+    pointerEvents: toast.action ? "auto" : "none",
+  };
   return (
     <output aria-live="polite" style={style}>
       <span>{toast.message}</span>

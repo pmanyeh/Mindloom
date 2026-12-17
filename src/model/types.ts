@@ -82,7 +82,7 @@ export interface MapAttachment {
 export interface Callout {
   id: string;
   text: string;
-  /** Offset of the bubble from the node's right edge / vertical centre, in flow units. */
+  /** Offset of the bubble's bottom-centre from the node's top-centre, in flow units. */
   dx: number;
   dy: number;
   /** Colour override (the bubble's accent); absent = the default sticky-yellow. Lossless in .json. */

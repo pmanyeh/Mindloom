@@ -178,6 +178,7 @@ export function project(
         locked: node.locked,
         fontScale,
         fontFamily,
+        ...(node.callouts?.length ? { callouts: node.callouts } : {}),
       },
       // A locked node can't be dragged (move in freeform / reparent in the auto-layouts); undefined
       // leaves React Flow's global `nodesDraggable` in charge for everyone else.

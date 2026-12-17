@@ -417,3 +417,67 @@ describe("flow layout (band reservation → no box overlaps)", () => {
     expect(firstOverlap(rectsFor("right"))).toBeNull();
   });
 });
+
+describe("flow layout — callout headroom between siblings", () => {
+  const makeSibDoc = (
+    callouts?: MindMapDoc["root"]["children"][number]["callouts"],
+  ): MindMapDoc => ({
+    schemaVersion: 1,
+    id: "co-layout",
+    title: "R",
+    root: {
+      id: "r",
+      topic: "R",
+      children: [
+        { id: "s1", topic: "First", side: "right", children: [] },
+        {
+          id: "s2",
+          topic: "Second",
+          side: "right",
+          children: [],
+          ...(callouts ? { callouts } : {}),
+        },
+        { id: "s3", topic: "Third", side: "right", children: [] },
+      ],
+    },
+  });
+
+  const gap = (d: MindMapDoc, upper: string, lower: string) => {
+    const { nodes, edges } = project(d);
+    const pos = computeLayout(nodes, edges, size, "side");
+    const u = pos.get(upper);
+    const l = pos.get(lower);
+    if (!u || !l) throw new Error("missing positions");
+    return l.y - (u.y + size().height);
+  };
+
+  it("automatically opens vertical clearance above a node with a top-edge callout without wasting space below", () => {
+    const baseAbove = gap(makeSibDoc(), "s1", "s2");
+    const baseBelow = gap(makeSibDoc(), "s2", "s3");
+    const withOne = makeSibDoc([{ id: "c1", text: "Note", dx: 0, dy: -18 }]);
+    const aboveWithOne = gap(withOne, "s1", "s2");
+    const belowWithOne = gap(withOne, "s2", "s3");
+
+    // Above gap expands by the bubble + stem headroom (~48px); below gap stays unchanged.
+    expect(aboveWithOne).toBeGreaterThanOrEqual(baseAbove + 44);
+    expect(belowWithOne).toBe(baseBelow);
+  });
+
+  it("expands further for stacked or multi-line callouts and opens below when dragged downward", () => {
+    const one = gap(makeSibDoc([{ id: "c1", text: "Note", dx: 0, dy: -18 }]), "s1", "s2");
+    const two = gap(
+      makeSibDoc([
+        { id: "c1", text: "Note", dx: 0, dy: -18 },
+        { id: "c2", text: "Second", dx: 0, dy: -62 },
+      ]),
+      "s1",
+      "s2",
+    );
+    expect(two).toBeGreaterThan(one + 35);
+
+    // Dragged below the node (dy > node height): opens clearance below instead of above.
+    const draggedBelow = makeSibDoc([{ id: "c1", text: "Below", dx: 0, dy: 90 }]);
+    expect(gap(draggedBelow, "s1", "s2")).toBe(gap(makeSibDoc(), "s1", "s2"));
+    expect(gap(draggedBelow, "s2", "s3")).toBeGreaterThan(gap(makeSibDoc(), "s2", "s3") + 40);
+  });
+});

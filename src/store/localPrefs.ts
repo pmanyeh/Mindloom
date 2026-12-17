@@ -7,6 +7,7 @@ export const LOCAL_PREF_KEYS = [
   "mindmap-first-run-seen",
   "mindmap-cmdk-recent",
   "mindmap-branch-clipboard",
+  "mindmap-callout-clipboard",
   "mindmap-panels",
   "mindmap-saved-filters",
   "mindmap-theme",

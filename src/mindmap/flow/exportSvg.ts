@@ -138,8 +138,10 @@ function textBlock(
 }
 
 interface CalloutBox {
-  ax: number; // node anchor (right-centre)
+  ax: number; // node anchor (top-centre, or bottom-centre when dragged below)
   ay: number;
+  tx: number; // connector endpoint on bubble
+  ty: number;
   x: number; // bubble rect
   y: number;
   w: number;
@@ -151,7 +153,7 @@ interface CalloutBox {
   color?: string;
 }
 
-/** Walk the model for callouts and resolve each to a bubble box anchored to its node's rect. */
+/** Walk the model for callouts and resolve each to a bubble box anchored to its node's top edge. */
 function collectCallouts(doc: MindMapDoc, rects: Map<string, NodeRect>): CalloutBox[] {
   const out: CalloutBox[] = [];
   const walk = (n: MapNode): void => {
@@ -163,13 +165,22 @@ function collectCallouts(doc: MindMapDoc, rects: Map<string, NodeRect>): Callout
         // to the wrapped line count — so a multi-line callout isn't clipped to one strip in the export.
         const lines = wrapText(text, 164, 12);
         const longest = Math.max(1, ...lines.map((l) => widthUnits(l)));
+        const w = Math.max(36, Math.min(180, longest * 6.6 + 16));
+        const h = lines.length * 16 + 10;
+        const below = c.dy > r.h / 2;
+        const ax = r.x + r.w / 2;
+        const ay = below ? r.y + r.h : r.y;
+        const bx = ax + c.dx;
+        const by = r.y + c.dy;
         out.push({
-          ax: r.x + r.w,
-          ay: r.y + r.h / 2,
-          x: r.x + r.w + c.dx,
-          y: r.y + r.h / 2 + c.dy,
-          w: Math.max(36, Math.min(180, longest * 6.6 + 16)),
-          h: lines.length * 16 + 8,
+          ax,
+          ay,
+          tx: bx,
+          ty: below ? by - h : by,
+          x: bx - w / 2,
+          y: by - h,
+          w,
+          h,
           text,
           lines,
           color: c.color,
@@ -319,7 +330,7 @@ function emitCallouts(callouts: CalloutBox[]): string[] {
       .map((l, i) => `<tspan x="${r2(c.x + 8)}"${i > 0 ? ` dy="16"` : ""}>${esc(l)}</tspan>`)
       .join("");
     out.push(
-      `<line x1="${r2(c.ax)}" y1="${r2(c.ay)}" x2="${r2(c.x)}" y2="${r2(c.y + 10)}" stroke="${esc(cs.connector)}" stroke-width="1.5" stroke-dasharray="3 3"/>`,
+      `<line x1="${r2(c.ax)}" y1="${r2(c.ay)}" x2="${r2(c.tx)}" y2="${r2(c.ty)}" stroke="${esc(cs.connector)}" stroke-width="1.5" stroke-dasharray="3 3"/>`,
       `<rect x="${r2(c.x)}" y="${r2(c.y)}" width="${r2(c.w)}" height="${r2(c.h)}" rx="8" fill="${esc(cs.bg)}" stroke="${esc(cs.stroke)}"/>`,
       `<text x="${r2(c.x + 8)}" y="${r2(c.y + 15)}" font-family="sans-serif" font-size="12" fill="${esc(cs.text)}">${tspans}</text>`,
     );

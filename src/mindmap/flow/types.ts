@@ -1,5 +1,11 @@
 import type { Edge, Node } from "@xyflow/react";
-import type { BranchGrowth, MapImage, NodeStyle, RelationshipType } from "../../model/types";
+import type {
+  BranchGrowth,
+  Callout,
+  MapImage,
+  NodeStyle,
+  RelationshipType,
+} from "../../model/types";
 import type { ProgressInfo } from "../../progress";
 import type { AttachSide, ConnectorStyle } from "./floating";
 
@@ -81,6 +87,8 @@ export type TopicData = {
   dimmed?: boolean;
   /** A current Find result — drawn with a highlight ring (view-only, canvas-only; never exported). */
   matched?: boolean;
+  /** Anchored annotation bubbles on this node; carried for layout headroom reservation. */
+  callouts?: readonly Callout[];
   /** During a drag-to-reparent, the node the dragged topic would become a child of — highlighted as
    *  the drop target (view-only, canvas-only; never exported). */
   dropTarget?: boolean;

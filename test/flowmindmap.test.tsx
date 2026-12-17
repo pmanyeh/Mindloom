@@ -1826,4 +1826,68 @@ describe("FlowMindMap canvas", () => {
       noteBox.remove();
     }
   });
+
+  it("cuts, copies, and pastes a callout onto another topic via context menu and Ctrl+X/C/V", () => {
+    localStorage.clear();
+    const docWithColoredCallout: MindMapDoc = {
+      schemaVersion: 1,
+      id: "co-clip",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            callouts: [{ id: "c1", text: "Key note", dx: 30, dy: -25, color: "#d98a2b" }],
+            children: [],
+          },
+          { id: "b", topic: "Beta", children: [] },
+        ],
+      },
+    };
+    const { container, onChange } = mount(docWithColoredCallout);
+
+    // 1. Right-click callout on Alpha → Copy callout → right-click Beta → Paste callout.
+    const bubbleA = container.querySelector('[data-mm-callout="c1"]') as HTMLElement;
+    expect(bubbleA).toBeTruthy();
+    run(() => fireEvent.contextMenu(bubbleA));
+    run(() => fireEvent.click(within(openMenu() as HTMLElement).getByText("Copy callout")));
+
+    run(() => fireEvent.contextMenu(nodeEl(container, "b")));
+    run(() => fireEvent.click(within(openMenu() as HTMLElement).getByText("Paste callout")));
+
+    const afterCopyPaste = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterCopyPaste.root.children[0].callouts).toHaveLength(1); // original kept on Alpha
+    const pastedOnB = afterCopyPaste.root.children[1].callouts ?? [];
+    expect(pastedOnB).toHaveLength(1);
+    expect(pastedOnB[0].id).not.toBe("c1");
+    expect(pastedOnB[0].text).toBe("Key note");
+    expect(pastedOnB[0].color).toBe("#d98a2b");
+    expect(pastedOnB[0].dx).toBe(0);
+    expect(pastedOnB[0].dy).toBeLessThan(0);
+
+    // 2. Select original callout on Alpha → Ctrl+X (Cut) → select Beta → paste event (Ctrl+V).
+    run(() => fireEvent.click(container.querySelector('[data-mm-callout="c1"]') as HTMLElement));
+    run(() => fireEvent.keyDown(document, { key: "x", ctrlKey: true }));
+    const afterCut = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterCut.root.children[0].callouts).toBeUndefined();
+
+    run(() => fireEvent.click(nodeEl(container, "b")));
+    const pasteEv = new Event("paste", { bubbles: true, cancelable: true }) as Event & {
+      clipboardData?: { getData: (type: string) => string; items: [] };
+    };
+    pasteEv.clipboardData = { getData: () => "Key note", items: [] };
+    run(() => window.dispatchEvent(pasteEv));
+
+    const afterCutPaste = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterCutPaste.root.children[1].callouts).toHaveLength(2);
+    expect(afterCutPaste.root.children[1].callouts?.[1].text).toBe("Key note");
+    expect(afterCutPaste.root.children[1].callouts?.[1].color).toBe("#d98a2b");
+    // Stacked upward above the first callout on Beta.
+    expect(afterCutPaste.root.children[1].callouts?.[1].dy).toBeLessThan(
+      afterCutPaste.root.children[1].callouts?.[0].dy ?? 0,
+    );
+  });
 });

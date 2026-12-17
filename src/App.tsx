@@ -1946,7 +1946,7 @@ export function App() {
           </output>
         )}
 
-        <ToastBar toast={toast} onDismiss={dismissToast} variant="inline" />
+        <ToastBar toast={toast} onDismiss={dismissToast} variant="floating" />
 
         {focus && (
           <div

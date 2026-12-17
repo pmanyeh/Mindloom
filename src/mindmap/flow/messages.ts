@@ -98,6 +98,9 @@ export const CANVAS_EN = {
     one: "Branch pasted under the selection.",
     other: "{n} branches pasted under the selection.",
   },
+  "canvas.hint.calloutCopied": "Callout copied — select a topic and press Ctrl/⌘+V to paste.",
+  "canvas.hint.calloutCut": "Callout cut — select a topic and press Ctrl/⌘+V to paste.",
+  "canvas.hint.calloutPasted": "Callout pasted onto the topic.",
 
   // Relationship (edge) menu
   "canvas.link.editLabel": "Edit label",
@@ -112,6 +115,9 @@ export const CANVAS_EN = {
   "canvas.menu.addNote": "Add note",
   "canvas.menu.linkTo": "Link to…",
   "canvas.menu.addCallout": "Add callout",
+  "canvas.menu.cutCallout": "Cut callout",
+  "canvas.menu.copyCallout": "Copy callout",
+  "canvas.menu.pasteCallout": "Paste callout",
   "canvas.menu.groupInBoundary": "Group in boundary",
   "canvas.menu.summarizeBranch": "Summarize branch",
   "canvas.menu.cutBranch": "Cut branch",

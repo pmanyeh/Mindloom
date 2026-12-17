@@ -27,6 +27,9 @@ describe("ToastBar", () => {
       />,
     );
     expect(screen.getByText("A new version is available.")).toBeTruthy();
+    const out = screen.getByRole("status");
+    expect(out.style.position).toBe("fixed");
+    expect(out.style.bottom).toBe("72px");
     await u.click(screen.getByRole("button", { name: /refresh now/i }));
     expect(run).toHaveBeenCalledTimes(1);
     expect(onDismiss).toHaveBeenCalledTimes(1);
