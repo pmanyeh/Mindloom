@@ -2659,6 +2659,8 @@ function FlowInner({
           style={{
             height: "100%",
             width: "100%",
+            display: "flex",
+            flexDirection: "column",
             ...themeVars(theme),
             // Per-map background overrides the theme's canvas colour (reads the live mirror).
             ...(renderDoc.meta?.background ? { background: renderDoc.meta.background } : {}),
@@ -2763,7 +2765,8 @@ function FlowInner({
           {/* Always-present, read-only SR list of the map's relationships (cross-links) — otherwise
               non-focusable SVG edges, invisible to assistive tech, listed nowhere else. (UI-5 a11y tail.) */}
           {relationshipsSr}
-          <ReactFlow
+          <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
+            <ReactFlow
             nodes={nodes}
             edges={edges}
             onNodesChange={handleNodesChange}
@@ -3036,37 +3039,6 @@ function FlowInner({
               </ViewportPortal>
             ) : null}
             <AffordanceScale />
-            <StatusBar
-              topics={nodes.length}
-              selected={selectedIds.size}
-              activeView={activeView}
-              onSetView={onSetView}
-              compact={isMobile}
-              zoom={{
-                zoomIn: () =>
-                  void zoomIn({ duration: reducedMotionRef.current ? 0 : motion.dur.viewport }),
-                zoomOut: () =>
-                  void zoomOut({ duration: reducedMotionRef.current ? 0 : motion.dur.viewport }),
-                reset: () =>
-                  zoomTo(1, { duration: reducedMotionRef.current ? 0 : motion.dur.viewport }),
-                fitMap: () =>
-                  fitView({
-                    duration: reducedMotionRef.current ? 0 : motion.dur.fit,
-                    maxZoom: FIT_MAX_ZOOM,
-                  }),
-                fitSelection: () => {
-                  const ids = [...selectedIds];
-                  if (ids.length)
-                    fitView({
-                      nodes: ids.map((id) => ({ id })),
-                      duration: reducedMotionRef.current ? 0 : motion.dur.fit,
-                      maxZoom: 1.5,
-                    });
-                },
-                minimapOpen,
-                toggleMinimap,
-              }}
-            />
             <MinimapPanel open={minimapOpen} />
           </ReactFlow>
           {edgeMenu && !readOnly ? (
@@ -3758,6 +3730,39 @@ function FlowInner({
               {t("canvas.hint.clickTargetToLink")}
             </div>
           ) : null}
+          </div>
+          <StatusBar
+            topics={nodes.length}
+            selected={selectedIds.size}
+            activeView={activeView}
+            onSetView={onSetView}
+            compact={isMobile}
+            zoom={{
+              zoomIn: () =>
+                void zoomIn({ duration: reducedMotionRef.current ? 0 : motion.dur.viewport }),
+              zoomOut: () =>
+                void zoomOut({ duration: reducedMotionRef.current ? 0 : motion.dur.viewport }),
+              setZoom: (z) => void zoomTo(z, { duration: 0 }),
+              reset: () =>
+                zoomTo(1, { duration: reducedMotionRef.current ? 0 : motion.dur.viewport }),
+              fitMap: () =>
+                fitView({
+                  duration: reducedMotionRef.current ? 0 : motion.dur.fit,
+                  maxZoom: FIT_MAX_ZOOM,
+                }),
+              fitSelection: () => {
+                const ids = [...selectedIds];
+                if (ids.length)
+                  fitView({
+                    nodes: ids.map((id) => ({ id })),
+                    duration: reducedMotionRef.current ? 0 : motion.dur.fit,
+                    maxZoom: 1.5,
+                  });
+              },
+              minimapOpen,
+              toggleMinimap,
+            }}
+          />
         </section>
       </LinkEditContext.Provider>
     </EditingContext.Provider>

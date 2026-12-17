@@ -2,7 +2,7 @@ import { tNodes } from "../../i18n/nodes";
 import { t } from "../../i18n/registry";
 import "./messages";
 import { MiniMap, NodeToolbar, Panel, Position, ViewportPortal, useStore } from "@xyflow/react";
-import { type CSSProperties, useLayoutEffect } from "react";
+import { useLayoutEffect } from "react";
 import { Menu, MenuCheckboxItem, MenuItem, MenuSeparator } from "../../design/primitives";
 import { colors } from "../../design/tokens";
 import { markerImage } from "../../icons";
@@ -311,8 +311,9 @@ function ViewSwitcher({
       style={{
         display: "flex",
         gap: 2,
-        border: `1px solid ${colors.menu.border}`,
-        borderRadius: 4,
+        border: "1px solid var(--ed-border)",
+        borderRadius: 5,
+        padding: 1,
       }}
     >
       {VIEWS.map((v) => {
@@ -326,13 +327,13 @@ function ViewSwitcher({
             onClick={() => onSet(v.id)}
             style={{
               border: "none",
-              borderRadius: 3,
+              borderRadius: 4,
               cursor: "pointer",
               font: "inherit",
               fontWeight: isActive ? 600 : 400,
-              padding: "1px 6px",
-              background: isActive ? "var(--mm-color, #23211c)" : "transparent",
-              color: isActive ? "var(--mm-node-bg, #fff)" : "inherit",
+              padding: "1px 7px",
+              background: isActive ? "var(--ed-accent)" : "transparent",
+              color: isActive ? "#fff" : "inherit",
             }}
           >
             {v.label}
@@ -359,59 +360,87 @@ export function StatusBar({
   onSetView?: (view: "map" | "outline" | "board") => void;
   /** Phone: keep just the view switcher + zoom menu (counts are in the Info panel's statistics). */
   compact?: boolean;
-  /** The zoom % becomes a menu of these (replacing the old +/−/fit stack and the minimap button). */
+  /** The zoom controls + % menu (slider, −/+, fit map, reset, minimap). */
   zoom?: ZoomMenuActions;
 }) {
   const zoom = useStore((s) => s.transform[2]);
-  const pct = `${Math.round(zoom * 100)}%`;
+  const pctNum = Math.round(zoom * 100);
+  const pct = `${pctNum}%`;
+  const sliderVal = Math.max(20, Math.min(300, pctNum));
   return (
-    // Full-width, untransformed panel (centred by flex) rather than RF's "bottom-center", which
-    // centres with translateX(-50%): a transformed ancestor would re-anchor the zoom menu's
-    // position:fixed popup to the panel instead of the viewport.
-    <Panel position="bottom-left" style={STATUS_PANEL}>
-      <div
-        className="nodrag nopan"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          font: "11px system-ui, sans-serif",
-          padding: "2px 10px",
-          borderRadius: 6,
-          border: `1px solid ${colors.menu.border}`,
-          background: `var(--mm-node-bg, ${colors.menu.fallbackBg})`,
-          color: `var(--mm-color, ${colors.menu.fallbackColor})`,
-          opacity: 0.9,
-          boxShadow: "0 1px 3px #0002",
-          pointerEvents: "auto",
-        }}
-      >
+    // Docked MindManager-style bottom status bar: sits below the canvas flex box so it never
+    // floats over or obscures bottom branches.
+    <footer className="mm-statusbar nodrag nopan">
+      <div className="mm-statusbar-group">
         {onSetView && activeView ? <ViewSwitcher active={activeView} onSet={onSetView} /> : null}
-        {compact ? null : <span>{t("canvas.topicCount", { n: topics })}</span>}
-        {compact || selected === 0 ? null : (
-          <span>{t("canvas.selectedCount", { n: selected })}</span>
+        {compact ? null : (
+          <span className="mm-statusbar-meta">{t("canvas.topicCount", { n: topics })}</span>
         )}
-        {zoomActions ? (
-          <ZoomMenu pct={pct} selected={selected} sheet={compact} actions={zoomActions} />
-        ) : (
-          <span>{pct}</span>
+        {compact || selected === 0 ? null : (
+          <span className="mm-statusbar-meta">{t("canvas.selectedCount", { n: selected })}</span>
         )}
       </div>
-    </Panel>
+      <div className="mm-statusbar-group">
+        {zoomActions ? (
+          <>
+            {compact ? null : (
+              <>
+                <button
+                  type="button"
+                  className="mm-zoom-btn"
+                  title={t("cmd.fit")}
+                  aria-label={t("cmd.fit")}
+                  onClick={zoomActions.fitMap}
+                >
+                  <span aria-hidden="true">⊡</span>
+                </button>
+                <button
+                  type="button"
+                  className="mm-zoom-btn"
+                  title={t("canvas.zoomOut")}
+                  aria-label={t("canvas.zoomOut")}
+                  onClick={zoomActions.zoomOut}
+                >
+                  <span aria-hidden="true">−</span>
+                </button>
+                {zoomActions.setZoom ? (
+                  <input
+                    type="range"
+                    className="mm-zoom-slider"
+                    min={20}
+                    max={300}
+                    step={5}
+                    value={sliderVal}
+                    aria-label={t("canvas.zoomMenu")}
+                    title={t("canvas.zoomMenuAt", { pct })}
+                    onChange={(e) => zoomActions.setZoom?.(Number(e.target.value) / 100)}
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  className="mm-zoom-btn"
+                  title={t("canvas.zoomIn")}
+                  aria-label={t("canvas.zoomIn")}
+                  onClick={zoomActions.zoomIn}
+                >
+                  <span aria-hidden="true">+</span>
+                </button>
+              </>
+            )}
+            <ZoomMenu pct={pct} selected={selected} sheet={compact} actions={zoomActions} />
+          </>
+        ) : (
+          <span className="mm-statusbar-meta">{pct}</span>
+        )}
+      </div>
+    </footer>
   );
 }
-
-const STATUS_PANEL: CSSProperties = {
-  left: 0,
-  right: 0,
-  display: "flex",
-  justifyContent: "center",
-  pointerEvents: "none",
-};
 
 export interface ZoomMenuActions {
   zoomIn: () => void;
   zoomOut: () => void;
+  setZoom?: (zoom: number) => void;
   reset: () => void;
   fitMap: () => void;
   fitSelection: () => void;
@@ -556,8 +585,7 @@ export function MinimapPanel({ open }: { open: boolean }) {
       zoomable
       nodeColor={(node) => (node.data as TopicNode["data"])?.branchColor ?? "#bbb"}
       nodeStrokeWidth={3}
-      // Clear the status bar, which spans the bottom edge.
-      style={{ marginBottom: 34 }}
+      style={{ marginBottom: 10 }}
     />
   );
 }

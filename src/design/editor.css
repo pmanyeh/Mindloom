@@ -1852,6 +1852,58 @@
   }
 }
 
+/* --- docked MindManager-style bottom status bar (never floats over canvas nodes) --- */
+.mm-statusbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 28px;
+  padding: 0 12px;
+  background: var(--ed-card);
+  border-top: 1px solid var(--ed-border);
+  color: var(--ed-ink2);
+  font: 11px system-ui, sans-serif;
+  user-select: none;
+}
+.mm-statusbar-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.mm-statusbar-meta {
+  white-space: nowrap;
+  color: var(--ed-ink2);
+}
+.mm-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ed-ink2);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.mm-zoom-btn:hover {
+  background: var(--ed-accent-tint);
+  color: var(--ed-ink);
+}
+.mm-zoom-slider {
+  width: 92px;
+  height: 4px;
+  margin: 0;
+  accent-color: var(--ed-accent);
+  cursor: pointer;
+}
+
 /* --- document tabs (open maps, MindManager-style bottom workbook strip) --- */
 .mm-doctabs {
   flex-shrink: 0;
@@ -1962,7 +2014,8 @@
 }
 
 /* Full-screen editing (useFullscreen): the canvas takes the window; one floating button leaves. */
-.mm-editor[data-fullscreen] :is(.mm-rail, .mm-topbar, .mm-formatbar, .mm-doctabs, .mm-breadcrumb) {
+.mm-editor[data-fullscreen]
+  :is(.mm-rail, .mm-topbar, .mm-formatbar, .mm-doctabs, .mm-statusbar, .mm-breadcrumb) {
   display: none;
 }
 .mm-fs-exit {

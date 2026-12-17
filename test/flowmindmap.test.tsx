@@ -392,6 +392,16 @@ describe("FlowMindMap canvas", () => {
     expect(screen.queryByText(/Minimap/)).toBeNull();
     const openZoomMenu = () =>
       run(() => fireEvent.click(screen.getByRole("button", { name: /zoom and minimap options/ })));
+    // P3-B2: StatusBar is docked outside .react-flow__panel and exposes a live zoom slider + Fit/−/+.
+    const bar = document.querySelector("footer.mm-statusbar");
+    expect(bar).toBeTruthy();
+    expect(bar?.closest(".react-flow__panel")).toBeNull();
+    const slider = document.querySelector("input.mm-zoom-slider") as HTMLInputElement;
+    expect(slider).toBeTruthy();
+    run(() => fireEvent.change(slider, { target: { value: "150" } }));
+    run(() => fireEvent.click(screen.getByRole("button", { name: "Zoom in" })));
+    run(() => fireEvent.click(screen.getByRole("button", { name: "Zoom out" })));
+    run(() => fireEvent.click(screen.getByRole("button", { name: /Fit map to screen/ })));
     openZoomMenu();
     // Nothing selected → no "fit the selection" row.
     expect(screen.queryByRole("menuitem", { name: /fit the selection/ })).toBeNull();
