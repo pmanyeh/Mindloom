@@ -23,7 +23,8 @@ export type KeyIntent =
   | { kind: "cutBranch"; id: string }
   | { kind: "copyBranch"; id: string }
   | { kind: "duplicateBranch"; id: string }
-  | { kind: "pasteBranch"; id: string }
+  | { kind: "pasteAlternate"; id: string }
+  | { kind: "pasteNextSibling"; id: string }
   | { kind: "startLinking"; id: string }
   | { kind: "completeLink"; id: string }
   | { kind: "nudge"; id: string; dir: "up" | "down" | "left" | "right" }
@@ -112,17 +113,22 @@ export function keyIntent(e: KeyEventLike, state: KeyState): KeyIntent {
       return { kind: "expandLevel", id, levels: Number.POSITIVE_INFINITY };
     if (e.code === "Comma" || e.key === "," || e.key === "<") return { kind: "collapseBranch", id };
   }
-  // Branch clipboard: cut (Ctrl/⌘+X), copy (Ctrl/⌘+C), duplicate-as-sibling (Ctrl/⌘+D), and
-  // force-paste (Ctrl/⌘+Shift+V). Plain Ctrl/⌘+V flows to the window paste handler so it seamlessly
-  // pastes copied/cut branches, images, or external outlines in one gesture.
+  // Branch & callout clipboard (MindManager parity):
+  //   • Ctrl/⌘+X / C / D: cut, copy, duplicate-as-sibling.
+  //   • Ctrl/⌘+V: flows to window paste handler (branch→topic, callout→callout, image/text).
+  //   • Ctrl/⌘+Shift+V: paste as the alternate kind (branch→callout, callout→topic).
+  //   • Ctrl/⌘+Alt+V: paste as the next sibling below the selected topic.
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "x")
     return { kind: "cutBranch", id };
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c")
     return { kind: "copyBranch", id };
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d")
     return { kind: "duplicateBranch", id };
-  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "v")
-    return { kind: "pasteBranch", id };
+  const isV = e.code === "KeyV" || e.key.toLowerCase() === "v";
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && isV)
+    return { kind: "pasteAlternate", id };
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.altKey && isV)
+    return { kind: "pasteNextSibling", id };
   // Start drawing a relationship from the selected topic — keyboard parity for the mouse "Link to…"
   // menu + drag grip. Ctrl/⌘+Shift+L, then arrow to a target and Enter to complete (Esc cancels).
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "l")

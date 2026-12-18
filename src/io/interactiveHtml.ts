@@ -68,6 +68,10 @@ interface ExportCallout {
   dx: number;
   dy: number;
   color?: string;
+  collapsed?: boolean;
+  side?: "left" | "right";
+  children?: ExportTreeNode[];
+  callouts?: ExportCallout[];
 }
 
 interface ExportTreeNode {
@@ -117,13 +121,22 @@ function toExportNode(node: MapNode): ExportTreeNode {
   if (links.length) out.links = links;
   if (node.task) out.task = node.task;
   if (node.callouts?.length) {
-    out.callouts = node.callouts.map((c: Callout) => ({
-      text: c.text,
-      dx: c.dx,
-      dy: c.dy,
-      ...(c.color ? { color: c.color } : {}),
-    }));
+    out.callouts = node.callouts.map(toExportCallout);
   }
+  return out;
+}
+
+function toExportCallout(c: Callout): ExportCallout {
+  const out: ExportCallout = {
+    text: c.text,
+    dx: c.dx,
+    dy: c.dy,
+    ...(c.color ? { color: c.color } : {}),
+    ...(c.collapsed ? { collapsed: true } : {}),
+    ...(c.side ? { side: c.side } : {}),
+  };
+  if (c.children?.length) out.children = c.children.map(toExportNode);
+  if (c.callouts?.length) out.callouts = c.callouts.map(toExportCallout);
   return out;
 }
 

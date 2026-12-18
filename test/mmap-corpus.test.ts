@@ -291,7 +291,7 @@ describe("Mindloom Phase 1 Batch 2 synthetic corpus", () => {
     expect(offset).toBe(png.length);
   });
 
-  it("keeps the XHTML unknown wrapper visible and exposes existing callout write loss", () => {
+  it("keeps the XHTML unknown wrapper visible and preserves callouts on write", () => {
     const note = inspectMmap(payload(fixtureById("03-notes")));
     expect(note.valid).toBe(true); // unknown does not mean invalid
     expect(note.unknown.elements).toMatchObject([
@@ -302,11 +302,10 @@ describe("Mindloom Phase 1 Batch 2 synthetic corpus", () => {
       },
     ]);
     const callout = parseMmap(payload(fixtureById("11-callout"))).doc;
-    expect(callout.root.callouts?.map((callout) => callout.text)).toEqual(["Synthetic callout"]);
+    expect(callout.root.callouts?.map((c) => c.text)).toEqual(["Synthetic callout"]);
     const writtenXml = strFromU8(unzipSync(toMmap(callout))["Document.xml"]);
-    expect(writtenXml).not.toContain("<ap:CalloutFloatingTopicShape");
-    expect(writtenXml).not.toContain("Synthetic callout");
-    expect(fixtureById("11-callout").limitations.join(" ")).toContain("writer omits");
+    expect(writtenXml).toContain("<ap:CalloutFloatingTopicShape");
+    expect(writtenXml).toContain("Synthetic callout");
   });
 
   it("retains summary as pending without inventing a payload or generated baseline", () => {

@@ -62,10 +62,14 @@ describe("keyIntent", () => {
       id: "n1",
     });
     expect(keyIntent(ev({ key: "v", ctrlKey: true, shiftKey: true }), st())).toEqual({
-      kind: "pasteBranch",
+      kind: "pasteAlternate",
       id: "n1",
     });
-    // Plain Ctrl/⌘+V is left for the window-level paste hook (handles branches, images, and text).
+    expect(keyIntent(ev({ key: "v", ctrlKey: true, altKey: true }), st())).toEqual({
+      kind: "pasteNextSibling",
+      id: "n1",
+    });
+    // Plain Ctrl/⌘+V is left for the window-level paste hook (handles branches, callouts, images, and text).
     expect(keyIntent(ev({ key: "v", ctrlKey: true }), st())).toBeNull();
     // None fire without a selection.
     expect(keyIntent(ev({ key: "x", ctrlKey: true }), st({ selectedId: null }))).toBeNull();

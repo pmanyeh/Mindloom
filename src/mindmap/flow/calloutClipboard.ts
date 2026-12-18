@@ -1,15 +1,28 @@
-import type { Callout } from "../../model/types";
+import type { Callout, MapNode, NodeStyle, TaskInfo } from "../../model/types";
 import { markBranchClipboardStale } from "../../store/branchClipboard";
 
 // Cross-map callout clipboard kept inside the lazy FlowMindMap chunk (0 bytes on first load).
-// Backed by localStorage so a copied/cut callout can be pasted onto another topic in the same map
-// or across maps, while yielding cleanly to newer branch copies or external clipboard text.
+// Backed by localStorage so a copied/cut callout (including its child subtopics and nested
+// callouts) can be pasted onto another topic in the same map or across maps, while yielding
+// cleanly to newer branch copies or external clipboard text.
 
 const KEY = "mindmap-callout-clipboard";
 
 export interface CopiedCallout {
   text: string;
   color?: string;
+  children?: MapNode[];
+  collapsed?: boolean;
+  callouts?: Callout[];
+  topicRich?: string;
+  note?: string;
+  hyperlink?: string;
+  hyperlinks?: string[];
+  icons?: string[];
+  tags?: string[];
+  style?: NodeStyle;
+  task?: TaskInfo;
+  side?: "left" | "right";
 }
 
 let localCopyFresh = false;
@@ -19,12 +32,36 @@ function isCopiedCallout(v: unknown): v is CopiedCallout {
   return !!v && typeof (v as CopiedCallout).text === "string";
 }
 
-/** Store a copied or cut callout (text + optional colour override) and sync plain text best-effort. */
-export function setCopiedCallout(callout: Pick<Callout, "text" | "color">): void {
-  const payload: CopiedCallout = {
-    text: callout.text,
-    ...(callout.color ? { color: callout.color } : {}),
-  };
+const CALLOUT_COPY_KEYS = [
+  "color",
+  "children",
+  "collapsed",
+  "callouts",
+  "topicRich",
+  "note",
+  "hyperlink",
+  "hyperlinks",
+  "icons",
+  "tags",
+  "style",
+  "task",
+  "side",
+] as const;
+
+/** Store a copied or cut callout (text + optional colour override + optional subtree/metadata)
+ *  and sync plain text best-effort. */
+export function setCopiedCallout(
+  callout: Pick<Callout, "text" | "color"> & Partial<Omit<CopiedCallout, "text" | "color">>,
+): void {
+  const payload: CopiedCallout = { text: callout.text };
+  const dst = payload as unknown as Record<string, unknown>;
+  const src = callout as unknown as Record<string, unknown>;
+  for (const key of CALLOUT_COPY_KEYS) {
+    const val = src[key];
+    if (val !== undefined && (!Array.isArray(val) || val.length > 0)) {
+      dst[key] = structuredClone(val);
+    }
+  }
   localCopyFresh = true;
   lastClipboardText = payload.text;
   // A newer callout copy/cut supersedes any earlier branch copy for Ctrl/⌘+V.

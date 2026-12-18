@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import { emojiToMindManagerIcon } from "../icons";
-import type { CrossLink, MapNode, MindMapDoc, NodeId } from "../model/types";
+import type { Callout, CrossLink, MapNode, MindMapDoc, NodeId } from "../model/types";
 import { isDangerousUrl } from "./urlSafety";
 import { escapeXmlAttr } from "./xml";
 
@@ -110,7 +110,7 @@ const STYLE_GROUP = [
   "</ap:LabelTopicDefaultsGroup>",
   "<ap:RelationshipDefaultsGroup>",
   '<ap:DefaultColor Dirty="0000000000000000" FillColor="00000000" LineColor="ffcf4d0c"/>',
-  '<ap:DefaultLineStyle LineDashStyle="urn:mindjet:Solid" Dirty="0000000000000000" LineWidth="1.5"/>',
+  '<ap:DefaultLineStyle LineDashStyle="urn:mindjet:Dash" Dirty="0000000000000000" LineWidth="1.5"/>',
   '<ap:DefaultConnectionStyle ConnectionShape="urn:mindjet:NoArrow" Index="0" Dirty="0000000000000000"/>',
   '<ap:DefaultConnectionStyle ConnectionShape="urn:mindjet:Arrow" Index="1" Dirty="0000000000000000"/>',
   '<ap:DefaultRelationshipLineShape LineShape="urn:mindjet:Bezier" Dirty="0000000000000000"/>',
@@ -149,7 +149,10 @@ function sanitizeText(s: string): string {
   return out;
 }
 
-const esc = (s: string): string => escapeXmlAttr(sanitizeText(s));
+// XML 1.0 §3.3.3 attribute-value normalization turns literal LF/TAB into spaces in compliant
+// parsers (including MindManager); encode them as character references so multi-line topics survive.
+const esc = (s: string): string =>
+  escapeXmlAttr(sanitizeText(s)).replace(/\n/g, "&#xA;").replace(/\t/g, "&#x9;");
 
 // --- deterministic OId (no time/randomness so the export is byte-stable) ----------------------------
 
@@ -249,9 +252,26 @@ function binNameFor(id: string): string {
 
 // --- tree helpers ----------------------------------------------------------------------------------
 
+function collectCalloutIds(callout: Callout, into: Set<string>): void {
+  into.add(callout.id);
+  for (const c of callout.children ?? []) collectIds(c, into);
+  for (const nc of callout.callouts ?? []) collectCalloutIds(nc, into);
+}
+
 function collectIds(node: MapNode, into: Set<string>): void {
   into.add(node.id);
   for (const c of node.children) collectIds(c, into);
+  for (const co of node.callouts ?? []) collectCalloutIds(co, into);
+}
+
+/** Convert CSS #rgb / #rrggbb to MindManager 8-hex AARRGGBB (opaque ff prefix). */
+function hexToArgb(hex?: string): string | null {
+  if (!hex) return null;
+  const m6 = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (m6) return `ff${m6[1].toLowerCase()}`;
+  const m3 = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(hex.trim());
+  if (m3) return `ff${m3[1]}${m3[1]}${m3[2]}${m3[2]}${m3[3]}${m3[3]}`.toLowerCase();
+  return null;
 }
 
 function setEq(a: Set<string>, b: Set<string>): boolean {
@@ -297,6 +317,97 @@ function reverseLeftMains(children: readonly MapNode[]): MapNode[] {
   return children.map((c) => (c.side === "left" ? lefts[li--] : c));
 }
 
+function calloutXml(
+  callout: Callout,
+  oid: (id: string) => string,
+  boundaryHeads: Set<NodeId>,
+  imageInfo: Map<string, ImageEntry>,
+): string {
+  // Emit Callout Topic strictly in MindManagerApplication.xsd `<ap:Topic>` xsd:sequence order:
+  // SubTopics → FloatingTopics → OneBoundary → OneImage → TopicViewGroup → Text → Color →
+  // NotesGroup → Offset → IconsGroup → CalloutFloatingTopicShape → Hyperlink → Task → TextLabels.
+  const parts = [`<ap:Topic ${META} OId="${oid(callout.id)}">`];
+  if (callout.children?.length) {
+    const kids = callout.children
+      .map((c) => topicXml(c, 2, oid, boundaryHeads, false, imageInfo))
+      .join("");
+    parts.push(`<ap:SubTopics>${kids}</ap:SubTopics>`);
+  }
+  if (callout.callouts?.length) {
+    const nested = callout.callouts
+      .map((nc) => calloutXml(nc, oid, boundaryHeads, imageInfo))
+      .join("");
+    parts.push(`<ap:FloatingTopics>${nested}</ap:FloatingTopics>`);
+  }
+  if (boundaryHeads.has(callout.id)) {
+    parts.push(
+      `<ap:OneBoundary><ap:Boundary ${META} OId="${oidFor(` boundary:${callout.id}`)}"/></ap:OneBoundary>`,
+    );
+  }
+  const img = imageInfo.get(callout.id);
+  if (img) {
+    const size =
+      img.widthMm > 0 && img.heightMm > 0
+        ? `<ap:ImageSize Width="${img.widthMm.toFixed(2)}" Height="${img.heightMm.toFixed(2)}"/>`
+        : "";
+    parts.push(
+      `<ap:OneImage><ap:Image ${META} OId="${oidFor(` image:${callout.id}`)}"><ap:ImageData ImageType="urn:mindjet:${img.imageType}"><cor:Uri>mmarch://${img.binName}</cor:Uri></ap:ImageData>${size}</ap:Image></ap:OneImage>`,
+    );
+  }
+  parts.push(
+    `<ap:TopicViewGroup ViewIndex="0"><ap:Collapsed Collapsed="${callout.collapsed ? "true" : "false"}"/></ap:TopicViewGroup>`,
+  );
+  parts.push(
+    `<ap:Text PlainText="${esc(callout.text ?? "")}" ReadOnly="false"><ap:Font/></ap:Text>`,
+  );
+  const argb = hexToArgb(callout.color);
+  if (argb) {
+    parts.push(`<ap:Color FillColor="${argb}" LineColor="${argb}"/>`);
+  }
+  if (callout.note) {
+    parts.push(
+      `<ap:NotesGroup><ap:NotesXhtmlData PreviewPlainText="${esc(callout.note)}"/></ap:NotesGroup>`,
+    );
+  }
+  // MindManager callout offsets are in mm with Cartesian +Y up; add clearance so bubbles sit above host.
+  const cxMm = ((callout.dx * 25.4) / 96).toFixed(2);
+  const cyPx = callout.dy <= 0 ? -callout.dy + 18 : -(callout.dy + 18);
+  const cyMm = ((cyPx * 25.4) / 96).toFixed(2);
+  parts.push(`<ap:Offset CX="${cxMm}" CY="${cyMm}"/>`);
+  const iconTypes = (callout.icons ?? [])
+    .map(emojiToMindManagerIcon)
+    .filter((t): t is string => t !== null);
+  if (iconTypes.length > 0) {
+    const icons = iconTypes
+      .map((t) => `<ap:Icon xsi:type="ap:StockIcon" IconType="urn:mindjet:${t}"/>`)
+      .join("");
+    parts.push(`<ap:IconsGroup><ap:Icons>${icons}</ap:Icons></ap:IconsGroup>`);
+  }
+  parts.push(
+    '<ap:CalloutFloatingTopicShape CalloutFloatingTopicShape="urn:mindjet:Capsule" VerticalCalloutFloatingTopicShape="urn:mindjet:Capsule"/>',
+  );
+  if (callout.hyperlink && !isDangerousUrl(callout.hyperlink)) {
+    parts.push(`<ap:Hyperlink Url="${esc(callout.hyperlink)}"/>`);
+  }
+  if (callout.task) {
+    const t = callout.task;
+    const attrs: string[] = [];
+    if (t.priority !== undefined) attrs.push(`TaskPriority="urn:mindjet:Prio${t.priority}"`);
+    if (t.progress !== undefined)
+      attrs.push(`TaskPercentage="${Math.round(Math.max(0, Math.min(1, t.progress)) * 100)}"`);
+    if (t.start) attrs.push(`StartDate="${t.start}T00:00:00"`);
+    if (t.due) attrs.push(`DeadlineDate="${t.due}T00:00:00"`);
+    if (t.resources?.length) attrs.push(`Resources="${esc(t.resources.join(","))}"`);
+    if (attrs.length) parts.push(`<ap:Task ${attrs.join(" ")}/>`);
+  }
+  if (callout.tags?.length) {
+    const labels = callout.tags.map((t) => `<ap:TextLabel TextLabelName="${esc(t)}"/>`).join("");
+    parts.push(`<ap:TextLabels>${labels}</ap:TextLabels>`);
+  }
+  parts.push("</ap:Topic>");
+  return parts.join("");
+}
+
 function topicXml(
   node: MapNode,
   depth: number,
@@ -304,7 +415,7 @@ function topicXml(
   boundaryHeads: Set<NodeId>,
   central: boolean,
   imageInfo: Map<string, ImageEntry>,
-  floatingXml = "",
+  extraFloatingInner = "",
 ): string {
   // Emit child elements strictly in MindManagerApplication.xsd `<ap:Topic>` xsd:sequence order:
   // SubTopics → FloatingTopics → OneBoundary → OneImage → TopicViewGroup → Text → NotesGroup →
@@ -317,8 +428,12 @@ function topicXml(
       .join("");
     parts.push(`<ap:SubTopics>${kids}</ap:SubTopics>`);
   }
-  if (floatingXml) {
-    parts.push(floatingXml);
+  const calloutInner = (node.callouts ?? [])
+    .map((c) => calloutXml(c, oid, boundaryHeads, imageInfo))
+    .join("");
+  const floatingInner = `${extraFloatingInner}${calloutInner}`;
+  if (floatingInner) {
+    parts.push(`<ap:FloatingTopics>${floatingInner}</ap:FloatingTopics>`);
   }
   // A child element is required: an empty self-closing <ap:OneBoundary/> parses to "" (falsy), which
   // the importer's `if (topic.OneBoundary)` would skip — the real file nests an <ap:Boundary>.
@@ -399,12 +514,35 @@ function topicXml(
 }
 
 function relationshipXml(link: CrossLink, index: number, oid: (id: string) => string): string {
+  // Supply non-zero Bezier tangent handles (CX/CY in mm) + AutoRoute + Bezier LineShape so
+  // MindManager curves the relationship smoothly instead of collapsing it into a straight line.
+  const hasExplicitCurve = link.curve !== undefined && Number.isFinite(link.curve);
+  const bowMm = hasExplicitCurve ? (((link.curve as number) * 25.4) / 96).toFixed(2) : "18.";
+  const arrowFor = (connIdx: number): string => {
+    if (!link.arrow) return "";
+    const on =
+      connIdx === 0
+        ? link.arrow === "from" || link.arrow === "both"
+        : link.arrow === "to" || link.arrow === "both";
+    return `<ap:ConnectionStyle ConnectionShape="urn:mindjet:${on ? "Arrow" : "NoArrow"}" Index="${connIdx}"/>`;
+  };
   const conn = (id: string, connIdx: number) =>
-    `<ap:ConnectionGroup Index="${connIdx}"><ap:Connection><ap:ObjectReference OIdRef="${oid(id)}"/></ap:Connection></ap:ConnectionGroup>`;
+    `<ap:ConnectionGroup Index="${connIdx}"><ap:Connection CX="${bowMm}" CY="0."><ap:ObjectReference OIdRef="${oid(id)}"/></ap:Connection>${arrowFor(connIdx)}</ap:ConnectionGroup>`;
   const label = link.label
     ? `<ap:FloatingTopics><ap:Topic ${META} OId="${oidFor(` rel-label:${index}:${link.id}`)}"><ap:Text PlainText="${esc(link.label)}" ReadOnly="false"><ap:Font/></ap:Text></ap:Topic></ap:FloatingTopics>`
     : "";
-  return `<ap:Relationship ${META} OId="${oidFor(` rel:${index}:${link.id}`)}">${conn(link.from, 0)}${conn(link.to, 1)}${label}</ap:Relationship>`;
+  const styleAttrs: string[] = [];
+  if (link.dash) {
+    const dashMap = { solid: "Solid", dashed: "Dash", dotted: "RoundDot" } as const;
+    styleAttrs.push(`LineDashStyle="urn:mindjet:${dashMap[link.dash]}"`);
+  }
+  if (link.width && link.width > 0) styleAttrs.push(`LineWidth="${link.width}"`);
+  const lineStyle = styleAttrs.length > 0 ? `<ap:LineStyle ${styleAttrs.join(" ")}/>` : "";
+  const autoRoute = `<ap:AutoRoute AutoRouting="${hasExplicitCurve ? "false" : "true"}"/>`;
+  const lineShape = '<ap:RelationshipLineShape LineShape="urn:mindjet:Bezier"/>';
+  // Strictly follows MindManagerApplication.xsd Relationship sequence:
+  // ConnectionGroup → FloatingTopics → Color → LineStyle → AutoRoute → RelationshipLineShape.
+  return `<ap:Relationship ${META} OId="${oidFor(` rel:${index}:${link.id}`)}">${conn(link.from, 0)}${conn(link.to, 1)}${label}${lineStyle}${autoRoute}${lineShape}</ap:Relationship>`;
 }
 
 /** Canonical model -> a MindManager `.mmap` ZIP (`Document.xml`). Pure + deterministic. */
@@ -435,32 +573,39 @@ export function toMmap(doc: MindMapDoc): Uint8Array {
   // mm→px). Non-png/jpeg images are skipped (the importer can't render them anyway).
   const imageInfo = new Map<string, ImageEntry>();
   const bins: Record<string, [Uint8Array, { mtime: number }]> = {};
-  const collectImages = (n: MapNode) => {
-    if (n.image?.url) {
-      const parsed = parseDataUrl(n.image.url);
-      const type = parsed && imageTypeFor(parsed.mime);
-      if (parsed && type) {
-        const binName = binNameFor(n.id);
-        bins[binName] = [parsed.bytes, { mtime: FIXED_MTIME }];
-        imageInfo.set(n.id, {
-          binName,
-          imageType: type,
-          widthMm: n.image.width ? (n.image.width * 25.4) / 96 : 0,
-          heightMm: n.image.height ? (n.image.height * 25.4) / 96 : 0,
-        });
-      }
+  const recordImage = (id: string, image?: MapNode["image"]) => {
+    if (!image?.url) return;
+    const parsed = parseDataUrl(image.url);
+    const type = parsed && imageTypeFor(parsed.mime);
+    if (parsed && type) {
+      const binName = binNameFor(id);
+      bins[binName] = [parsed.bytes, { mtime: FIXED_MTIME }];
+      imageInfo.set(id, {
+        binName,
+        imageType: type,
+        widthMm: image.width ? (image.width * 25.4) / 96 : 0,
+        heightMm: image.height ? (image.height * 25.4) / 96 : 0,
+      });
     }
+  };
+  const collectCalloutImages = (co: Callout) => {
+    recordImage(co.id, co.image);
+    for (const c of co.children ?? []) collectImages(c);
+    for (const nc of co.callouts ?? []) collectCalloutImages(nc);
+  };
+  const collectImages = (n: MapNode) => {
+    recordImage(n.id, n.image);
     for (const c of n.children) collectImages(c);
+    for (const co of n.callouts ?? []) collectCalloutImages(co);
   };
   for (const r of allRoots) collectImages(r);
 
   const floats = doc.floatingTopics ?? [];
-  const floatXml =
-    floats.length > 0
-      ? `<ap:FloatingTopics>${floats.map((f) => topicXml(f, 0, oid, boundaryHeads, false, imageInfo)).join("")}</ap:FloatingTopics>`
-      : "";
+  const floatInner = floats
+    .map((f) => topicXml(f, 0, oid, boundaryHeads, false, imageInfo))
+    .join("");
 
-  const rootXml = topicXml(doc.root, 0, oid, boundaryHeads, true, imageInfo, floatXml);
+  const rootXml = topicXml(doc.root, 0, oid, boundaryHeads, true, imageInfo, floatInner);
 
   // Relationships — only links whose endpoints both exist (mirror the importer's >=2-ref rule).
   const ids = new Set<string>();

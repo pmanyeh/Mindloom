@@ -57,7 +57,6 @@ import { Boundaries } from "./flow/Boundaries";
 import { BraceConnectors } from "./flow/BraceConnectors";
 import { BranchEdge } from "./flow/BranchEdge";
 import { BulkNodeMenu } from "./flow/BulkNodeMenu";
-import { type CalloutAnchor, Callouts } from "./flow/Callouts";
 import {
   AffordanceScale,
   CoachMark,
@@ -87,6 +86,33 @@ import {
   setCopiedCallout,
   shouldPasteCallout,
 } from "./flow/calloutClipboard";
+import {
+  addCalloutToTarget,
+  addChildInCallout,
+  addSiblingInCallout,
+  addSubtreeInCallout,
+  calloutToMapNodeFresh,
+  collectCalloutSubtreeIds,
+  duplicateInCallout,
+  findNodeOrCalloutAsMapNode,
+  indentInCallout,
+  insertParentInCallout,
+  isInsideCallout,
+  locateInCallouts,
+  moveCalloutById,
+  moveSiblingInCallout,
+  mutateCalloutTarget,
+  outdentInCallout,
+  pasteCalloutAsNextSibling,
+  pasteCalloutToTarget,
+  pasteNodesAsCallouts,
+  pasteSubtreeAsNextSibling,
+  removeInCallout,
+  renameInCallout,
+  reparentCalloutHost,
+  setCalloutColorById,
+  toggleCollapseInCallout,
+} from "./flow/calloutTree";
 import { resolveDropTarget } from "./flow/dropTarget";
 import { EditingContext } from "./flow/editing";
 import {
@@ -114,7 +140,6 @@ import { countDescendants, subtreeIds, walkTree as walkNodeTree } from "./flow/n
 import {
   type OpResult,
   addAttachment,
-  addCallout,
   addChild,
   addFloatingTopic,
   addHyperlink,
@@ -133,7 +158,6 @@ import {
   bulkToggleTag,
   clearBackdrop,
   deleteBoundary,
-  deleteCallout,
   deleteLink,
   deleteNode,
   deleteNodes,
@@ -180,8 +204,6 @@ import {
   setBoundaryShape,
   setBranchColor,
   setBranchGrowth,
-  setCalloutColor,
-  setCalloutText,
   setConnectorStyle,
   setDue,
   setExpandedToLevel,
@@ -288,11 +310,145 @@ const OVERLAY_OPS: Record<
     del: (d, s) => deleteSummary(d, s.id),
   },
   callout: {
-    label: (d, s, v) => setCalloutText(d, s.nodeId ?? "", s.id, v),
-    color: (d, s, v) => setCalloutColor(d, s.nodeId ?? "", s.id, v),
-    del: (d, s) => deleteCallout(d, s.nodeId ?? "", s.id),
+    label: (d, s, v) => renameInCallout(d, s.id, v),
+    color: (d, s, v) => setCalloutColorById(d, s.id, v),
+    del: (d, s) => removeInCallout(d, s.id),
   },
 };
+
+// Callout-aware tree op wrappers: route seamlessly to `calloutTree.ts` whenever `id` is a Callout
+// root or lives inside a Callout subtree, otherwise delegate to standard `ops.ts`.
+function addChildAny(doc: MindMapDoc, id: string, topic = "") {
+  return isInsideCallout(doc, id) ? addChildInCallout(doc, id, topic) : addChild(doc, id, topic);
+}
+function addSubtreeAny(doc: MindMapDoc, id: string, nodes: MapNode[]) {
+  return isInsideCallout(doc, id)
+    ? addSubtreeInCallout(doc, id, nodes)
+    : addSubtree(doc, id, nodes);
+}
+function addSiblingAny(doc: MindMapDoc, id: string, topic = "", before = false) {
+  if (isInsideCallout(doc, id)) return addSiblingInCallout(doc, id, topic, before);
+  return before ? addSiblingBefore(doc, id, topic) : addSibling(doc, id, topic);
+}
+function insertParentAny(doc: MindMapDoc, id: string, topic = "") {
+  return isInsideCallout(doc, id)
+    ? insertParentInCallout(doc, id, topic)
+    : insertParent(doc, id, topic);
+}
+function renameAny(doc: MindMapDoc, id: string, rich: string | undefined, plain: string) {
+  return isInsideCallout(doc, id)
+    ? renameInCallout(doc, id, plain, rich)
+    : setTopicRich(doc, id, rich, plain);
+}
+function removeAny(doc: MindMapDoc, id: string) {
+  return isInsideCallout(doc, id) ? removeInCallout(doc, id) : deleteNode(doc, id);
+}
+function removeManyAny(doc: MindMapDoc, ids: string[]) {
+  if (!ids.some((id) => isInsideCallout(doc, id))) return deleteNodes(doc, ids);
+  let cur = doc;
+  let removed = 0;
+  let selectId: string | undefined;
+  for (const id of ids) {
+    const r = removeAny(cur, id);
+    if (r.doc !== cur) {
+      cur = r.doc;
+      removed += 1;
+      selectId = r.selectId;
+    }
+  }
+  return { doc: cur, selectId, removed };
+}
+function toggleCollapseAny(doc: MindMapDoc, id: string) {
+  return isInsideCallout(doc, id) ? toggleCollapseInCallout(doc, id) : toggleCollapse(doc, id);
+}
+function moveSiblingAny(doc: MindMapDoc, id: string, dir: "up" | "down") {
+  return isInsideCallout(doc, id) ? moveSiblingInCallout(doc, id, dir) : moveSibling(doc, id, dir);
+}
+function indentAny(doc: MindMapDoc, id: string) {
+  return isInsideCallout(doc, id) ? indentInCallout(doc, id) : indent(doc, id);
+}
+function outdentAny(doc: MindMapDoc, id: string) {
+  return isInsideCallout(doc, id) ? outdentInCallout(doc, id) : outdent(doc, id);
+}
+function setNoteAny(doc: MindMapDoc, id: string, note: string) {
+  if (!isInsideCallout(doc, id)) return setNote(doc, id, note);
+  return mutateCalloutTarget(doc, id, (tgt) => {
+    tgt.note = note.trim() ? note : undefined;
+    return true;
+  });
+}
+function toggleIconAny(doc: MindMapDoc, id: string, icon: string) {
+  if (!isInsideCallout(doc, id)) return toggleIcon(doc, id, icon);
+  return mutateCalloutTarget(doc, id, (tgt) => {
+    const cur = tgt.icons ?? [];
+    const next = cur.includes(icon) ? cur.filter((x) => x !== icon) : [...cur, icon];
+    tgt.icons = next.length > 0 ? next : undefined;
+    return true;
+  });
+}
+function setTagsAny(doc: MindMapDoc, id: string, tags: string[]) {
+  if (!isInsideCallout(doc, id)) return setTags(doc, id, tags);
+  return mutateCalloutTarget(doc, id, (tgt) => {
+    tgt.tags = tags.length > 0 ? tags : undefined;
+    return true;
+  });
+}
+function setHyperlinkAny(doc: MindMapDoc, id: string, url: string) {
+  if (!isInsideCallout(doc, id)) return setHyperlink(doc, id, url);
+  return mutateCalloutTarget(doc, id, (tgt) => {
+    tgt.hyperlink = url.trim() || undefined;
+    return true;
+  });
+}
+function mergeStyleAny(doc: MindMapDoc, id: string, patch: Parameters<typeof mergeStyle>[2]) {
+  if (!isInsideCallout(doc, id)) return mergeStyle(doc, id, patch);
+  return mutateCalloutTarget(doc, id, (tgt) => {
+    const entries = Object.entries({ ...(tgt.style ?? {}), ...patch }).filter(
+      ([, v]) => v !== undefined && v !== "",
+    );
+    tgt.style = entries.length > 0 ? Object.fromEntries(entries) : undefined;
+    return true;
+  });
+}
+function setBranchColorAny(doc: MindMapDoc, id: string, color: string) {
+  const hit = locateInCallouts(doc, id);
+  if (hit?.kind === "callout") return setCalloutColorById(doc, id, color);
+  if (hit?.kind === "callout-node") return setCalloutColorById(doc, hit.rootCallout.id, color);
+  return setBranchColor(doc, id, color);
+}
+function patchCalloutTask(
+  doc: MindMapDoc,
+  id: string,
+  patch: Record<string, string | number | undefined>,
+) {
+  return mutateCalloutTarget(doc, id, (tgt) => {
+    const entries = Object.entries({ ...(tgt.task ?? {}), ...patch }).filter(
+      ([, v]) => v !== undefined && v !== "",
+    );
+    tgt.task = entries.length > 0 ? Object.fromEntries(entries) : undefined;
+    return true;
+  });
+}
+function setPriorityAny(doc: MindMapDoc, id: string, priority: number | undefined) {
+  return isInsideCallout(doc, id)
+    ? patchCalloutTask(doc, id, { priority })
+    : setPriority(doc, id, priority);
+}
+function setProgressAny(doc: MindMapDoc, id: string, progress: number | undefined) {
+  return isInsideCallout(doc, id)
+    ? patchCalloutTask(doc, id, { progress })
+    : setProgress(doc, id, progress);
+}
+function setDueAny(doc: MindMapDoc, id: string, due: string | undefined) {
+  return isInsideCallout(doc, id)
+    ? patchCalloutTask(doc, id, { due: due || undefined })
+    : setDue(doc, id, due);
+}
+function setStartAny(doc: MindMapDoc, id: string, start: string | undefined) {
+  return isInsideCallout(doc, id)
+    ? patchCalloutTask(doc, id, { start: start || undefined })
+    : setStart(doc, id, start);
+}
 
 // Shared empty arrays so the boundary/summary overlays get a stable prop ref when the doc has none
 // (a fresh `[]` each render would defeat their React.memo). Frozen to flag them as never-mutated.
@@ -1052,9 +1208,9 @@ function FlowInner({
   const discardJustAdded = useCallback(
     (id: string): boolean => {
       coalesceRef.current = null; // popping the add's snapshot must not be coalesced into (S4)
-      const node = findAnyNode(docRef.current, id);
+      const node = findNodeOrCalloutAsMapNode(docRef.current, id);
       if (!node || node.topic.trim() || node.children.length > 0) return false;
-      const r = deleteNode(docRef.current, id);
+      const r = removeAny(docRef.current, id);
       if (r.doc === docRef.current) return false; // couldn't remove (shouldn't happen for a non-root)
       const past = historyRef.current.past;
       const anchor = past.length > 0 ? past[past.length - 1].anchor : (r.selectId ?? null);
@@ -1128,13 +1284,47 @@ function FlowInner({
         setGuides(snapFor(dragId, dragPos).guides);
         return;
       }
+      // Callout root drag: show ghost chip and highlight any OTHER topic hovered for reparenting;
+      // dropping in empty space repositions (dx, dy) relative to the current host.
+      const calloutHit = locateInCallouts(docRef.current, dragId);
+      if (calloutHit?.kind === "callout") {
+        const live = getNodes();
+        const dragNode = live.find((n) => n.id === dragId);
+        const dragW = dragNode?.measured?.width ?? dragNode?.initialWidth ?? 0;
+        const dragH = dragNode?.measured?.height ?? dragNode?.initialHeight ?? 0;
+        setDragGhost({
+          x: dragPos.x,
+          y: dragPos.y,
+          w: dragW,
+          label: calloutHit.callout.text,
+          count: 1,
+        });
+        const excluded = collectCalloutSubtreeIds(calloutHit.callout);
+        excluded.add(calloutHit.host.id);
+        const cx = dragPos.x + dragW / 2;
+        const cy = dragPos.y + dragH / 2;
+        const reparentTarget = live.find((n) => {
+          if (excluded.has(n.id)) return false;
+          const w = n.measured?.width ?? n.initialWidth ?? 0;
+          const h = n.measured?.height ?? n.initialHeight ?? 0;
+          return (
+            cx >= n.position.x &&
+            cx <= n.position.x + w &&
+            cy >= n.position.y &&
+            cy <= n.position.y + h
+          );
+        });
+        setDropTargetId(reparentTarget ? reparentTarget.id : null);
+        setDropPreview(null);
+        return;
+      }
       // Tree mode: MindManager-style static tree + floating ghost chip + blue branch-stub preview.
       const live = getNodes();
       const dragNode = live.find((n) => n.id === dragId);
       const dragW = dragNode?.measured?.width ?? 0;
       const sel = selectedIdsRef.current;
       const count = sel.size > 1 && sel.has(dragId) ? sel.size : 1;
-      const draggedTopic = findAnyNode(docRef.current, dragId)?.topic ?? "";
+      const draggedTopic = findNodeOrCalloutAsMapNode(docRef.current, dragId)?.topic ?? "";
       setDragGhost({ x: dragPos.x, y: dragPos.y, w: dragW, label: draggedTopic, count });
       const dragCx = dragPos.x + dragW / 2;
       const rootNode = live.find((n) => n.id === docRef.current.root.id);
@@ -1196,6 +1386,48 @@ function FlowInner({
       setDragGhost(null);
       setDropTargetId(null);
       setDropPreview(null);
+      // Callout root drop: reparent if dropped squarely onto a different topic, otherwise persist
+      // the new (dx, dy) offset relative to its host's top-centre (works in both tree & freeform).
+      const calloutHit = locateInCallouts(docRef.current, dragId);
+      if (calloutHit?.kind === "callout") {
+        setGuides([]);
+        const live = getNodes();
+        const dragNode = live.find((n) => n.id === dragId);
+        const dragW = dragNode?.measured?.width ?? dragNode?.initialWidth ?? 0;
+        const dragH = dragNode?.measured?.height ?? dragNode?.initialHeight ?? 0;
+        const cx = dropPos.x + dragW / 2;
+        const cy = dropPos.y + dragH / 2;
+        const excluded = collectCalloutSubtreeIds(calloutHit.callout);
+        excluded.add(calloutHit.host.id);
+        const reparentTarget = live.find((n) => {
+          if (excluded.has(n.id)) return false;
+          const w = n.measured?.width ?? n.initialWidth ?? 0;
+          const h = n.measured?.height ?? n.initialHeight ?? 0;
+          return (
+            cx >= n.position.x &&
+            cx <= n.position.x + w &&
+            cy >= n.position.y &&
+            cy <= n.position.y + h
+          );
+        });
+        if (reparentTarget) {
+          apply(reparentCalloutHost(docRef.current, dragId, reparentTarget.id));
+          return;
+        }
+        const hostNode = live.find((n) => n.id === calloutHit.host.id);
+        if (hostNode) {
+          const hostW = hostNode.measured?.width ?? hostNode.initialWidth ?? 0;
+          const hostCx = hostNode.position.x + hostW / 2;
+          const dx = Math.round(cx - hostCx);
+          const dy = Math.round(dropPos.y + dragH - hostNode.position.y);
+          const r = moveCalloutById(docRef.current, dragId, dx, dy);
+          if (r.doc !== docRef.current) apply(r);
+          else sync(docRef.current);
+          return;
+        }
+        sync(docRef.current);
+        return;
+      }
       if (docRef.current.meta?.freeform) {
         setGuides([]);
         // Group drag: the whole selection moved together, so persist EVERY selected node's new
@@ -1293,8 +1525,8 @@ function FlowInner({
       // Ctrl/⌘+drop COPIES the branch (fresh ids) as a child of the target instead of moving it —
       // the original stays put (the re-layout after apply snaps it back to its computed position).
       if (mods?.ctrl && dragId !== docRef.current.root.id) {
-        const node = findAnyNode(docRef.current, dragId);
-        const c = node ? addSubtree(docRef.current, t.id, [node]) : { doc: docRef.current };
+        const node = findNodeOrCalloutAsMapNode(docRef.current, dragId);
+        const c = node ? addSubtreeAny(docRef.current, t.id, [node]) : { doc: docRef.current };
         if (c.doc !== docRef.current) apply(c);
         else sync(docRef.current);
         return;
@@ -1419,7 +1651,7 @@ function FlowInner({
       addChild: (id: string, side?: "left" | "right") => {
         const d = docRef.current;
         const label = id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub");
-        const r = addChild(d, id, label);
+        const r = addChildAny(d, id, label);
         if (side && id === d.root.id && directionRef.current === "side" && r.selectId) {
           const pinned = setNodeSide(r.doc, r.selectId, side);
           apply({ ...r, doc: pinned.doc }, true);
@@ -1430,13 +1662,16 @@ function FlowInner({
       addSibling: (id: string) => {
         const d = docRef.current;
         const isMain = id === d.root.id || findParent(d, id)?.id === d.root.id;
-        apply(addSibling(d, id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")), true);
+        apply(
+          addSiblingAny(d, id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub"), false),
+          true,
+        );
       },
       addSiblingBefore: (id: string) => {
         const d = docRef.current;
         const isMain = id === d.root.id || findParent(d, id)?.id === d.root.id;
         apply(
-          addSiblingBefore(d, id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")),
+          addSiblingAny(d, id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub"), true),
           true,
         );
       },
@@ -1444,7 +1679,10 @@ function FlowInner({
         const d = docRef.current;
         if (id === d.root.id) return;
         const isMain = findParent(d, id)?.id === d.root.id;
-        apply(insertParent(d, id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")), true);
+        apply(
+          insertParentAny(d, id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")),
+          true,
+        );
       },
       // Escape leaves edit mode: existing / selected-created topics revert to their committed/default
       // text (never discarding the topic), while suppressing any unmount blur so cancelled text cannot
@@ -1464,8 +1702,8 @@ function FlowInner({
           discardJustAdded(id);
           return;
         }
-        const n = findNode(docRef.current, id);
-        if (changed(n, rich, plain)) apply(setTopicRich(docRef.current, id, rich, plain));
+        const n = findNodeOrCalloutAsMapNode(docRef.current, id);
+        if (changed(n, rich, plain)) apply(renameAny(docRef.current, id, rich, plain));
       },
       commitEdit: (id: string, html: string) => {
         // Ignore a stray unmount blur after Escape, Enter, Insert, or a slash command already handled
@@ -1484,8 +1722,8 @@ function FlowInner({
         const wasJustAdded = id === justAddedRef.current;
         justAddedRef.current = null;
         if (wasJustAdded && !plain.trim() && discardJustAdded(id)) return;
-        const n = id ? findNode(docRef.current, id) : null;
-        if (changed(n, rich, plain)) apply(setTopicRich(docRef.current, id, rich, plain));
+        const n = id ? findNodeOrCalloutAsMapNode(docRef.current, id) : null;
+        if (changed(n, rich, plain)) apply(renameAny(docRef.current, id, rich, plain));
       },
       commitAndAddChild: (id: string, html: string) => {
         suppressCommitRef.current = id;
@@ -1494,17 +1732,17 @@ function FlowInner({
         setLiveEdit(false);
         justAddedRef.current = null;
         let d = docRef.current;
-        const n = findNode(d, id);
+        const n = findNodeOrCalloutAsMapNode(d, id);
         const { rich, plain } = parse(html);
-        if (changed(n, rich, plain)) d = setTopicRich(d, id, rich, plain).doc;
+        if (changed(n, rich, plain)) d = renameAny(d, id, rich, plain).doc;
         const label = id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub");
-        apply(addChild(d, id, label), false);
+        apply(addChildAny(d, id, label), false);
       },
-      toggleCollapse: (id: string) => apply(toggleCollapse(docRef.current, id)),
+      toggleCollapse: (id: string) => apply(toggleCollapseAny(docRef.current, id)),
       // On-canvas wrap-width grip (10b Layer 2): merge a maxWidth onto the node's style. Coalesced by
       // node id so an entire drag collapses into ONE undo step (like a slider spree, S4).
       setWrapWidth: (id: string, maxWidth: string) =>
-        apply(mergeStyle(docRef.current, id, { maxWidth }), false, false, `wrap:${id}`),
+        apply(mergeStyleAny(docRef.current, id, { maxWidth }), false, false, `wrap:${id}`),
       // Follow a node's hyperlink: jump within the map (#node=), open another map (#map=), or
       // open an external URL in a new tab. Dangerous schemes are refused (the app-wide XSS guard).
       openLink: (url: string) => {
@@ -1516,20 +1754,20 @@ function FlowInner({
       // Click the on-canvas pie to step a leaf task's completion (0→25→50→75→100→0). A rapid spree on
       // the same node coalesces into one undo (S4) via the progress:id key.
       cycleProgress: (id: string) => {
-        const n = findNode(docRef.current, id);
+        const n = findNodeOrCalloutAsMapNode(docRef.current, id);
         if (n)
           apply(
-            setProgress(docRef.current, id, nextProgressLevel(n.task?.progress ?? 0)),
+            setProgressAny(docRef.current, id, nextProgressLevel(n.task?.progress ?? 0)),
             false,
             false,
             `progress:${id}`,
           );
       },
       cycleTask: (id: string) => {
-        const n = findNode(docRef.current, id);
+        const n = findNodeOrCalloutAsMapNode(docRef.current, id);
         if (n)
           apply(
-            setProgress(docRef.current, id, cycleTaskProgress(n.task?.progress)),
+            setProgressAny(docRef.current, id, cycleTaskProgress(n.task?.progress)),
             false,
             false,
             `progress:${id}`,
@@ -1537,10 +1775,10 @@ function FlowInner({
       },
       // Click the on-canvas priority chip to step priority: none → High → Med → Low → none.
       cyclePriority: (id: string) => {
-        const n = findNode(docRef.current, id);
+        const n = findNodeOrCalloutAsMapNode(docRef.current, id);
         if (n)
           apply(
-            setPriority(docRef.current, id, cyclePriority(n.task?.priority)),
+            setPriorityAny(docRef.current, id, cyclePriority(n.task?.priority)),
             false,
             false,
             `priority:${id}`,
@@ -1549,7 +1787,7 @@ function FlowInner({
       // Click the node's 📝 indicator → select it, open Notes tab, and focus the note editor.
       openNote: (id: string) => openAndFocusNote(id),
       // Drop a marker dragged from the palette onto a node — toggles it on that topic.
-      dropMarker: (id: string, marker: string) => apply(toggleIcon(docRef.current, id, marker)),
+      dropMarker: (id: string, marker: string) => apply(toggleIconAny(docRef.current, id, marker)),
       // Slash `/` command menu: the "/query" lives only in the uncommitted editor buffer, so leave edit
       // mode WITHOUT committing (the node keeps its real committed topic — empty for a fresh node) and
       // suppress the unmount blur, then apply the picked command's effect in one undo step. Add-commands
@@ -1674,18 +1912,6 @@ function FlowInner({
     [editingLinkId, apply],
   );
 
-  // Flatten every node's callouts for the overlay, from the live doc (so freshly-added ones show).
-  const calloutItems = useMemo<CalloutAnchor[]>(() => {
-    const out: CalloutAnchor[] = [];
-    const walk = (m: MapNode) => {
-      for (const c of m.callouts ?? []) out.push({ nodeId: m.id, callout: c });
-      for (const ch of m.children) walk(ch);
-    };
-    walk(renderDoc.root);
-    for (const f of renderDoc.floatingTopics ?? []) walk(f);
-    return out;
-  }, [renderDoc]);
-
   // Brace-map fork connectors — only in the brace layout; positions resolve in the overlay.
   const braces = useMemo<BraceGroup[]>(
     () => (direction === "brace" ? computeBraces(renderDoc) : []),
@@ -1707,7 +1933,7 @@ function FlowInner({
     editingId === null &&
     !coachDismissed;
 
-  // Stable overlay callbacks (deps: the stable `apply`) so the memoised Summaries/Callouts aren't
+  // Stable overlay callbacks (deps: the stable `apply`) so the memoised Summaries aren't
   // re-rendered by a fresh inline closure every render. Each reads docRef.current for live state.
   // Summary labels edit IN PLACE on the canvas (Summaries owns the input; this just commits) — an
   // empty committed label removes the summary, same semantics as the old prompt.
@@ -1719,28 +1945,6 @@ function FlowInner({
           : deleteSummary(docRef.current, sid),
       );
     },
-    [apply],
-  );
-  const [editingCalloutId, setEditingCalloutId] = useState<string | null>(null);
-  const handleMoveCallout = useCallback(
-    (nid: string, cid: string, dx: number, dy: number) => {
-      const next = structuredClone(docRef.current);
-      const node = findAnyNode(next, nid);
-      const c = node?.callouts?.find((x) => x.id === cid);
-      if (!node || !c) return;
-      c.dx = dx;
-      c.dy = dy;
-      apply({ doc: next });
-    },
-    [apply],
-  );
-  const handleCommitCallout = useCallback(
-    (nid: string, cid: string, text: string) =>
-      apply(setCalloutText(docRef.current, nid, cid, text)),
-    [apply],
-  );
-  const handleDeleteCallout = useCallback(
-    (nid: string, cid: string) => apply(deleteCallout(docRef.current, nid, cid)),
     [apply],
   );
 
@@ -1906,8 +2110,8 @@ function FlowInner({
   // on-node popover. A no-op (deleting the root / a missing node) reports nothing.
   const deleteNodeWithUndo = useCallback(
     (id: string) => {
-      const node = findAnyNode(docRef.current, id);
-      const r = deleteNode(docRef.current, id);
+      const node = findNodeOrCalloutAsMapNode(docRef.current, id);
+      const r = removeAny(docRef.current, id);
       if (r.doc === docRef.current) {
         // No-op: the central topic can't be deleted. Tell the user why nothing happened (a missing
         // node — already gone — is silent; only the root case reaches here with a live node).
@@ -1932,7 +2136,7 @@ function FlowInner({
       deleteNodeWithUndo(list[0]);
       return true;
     }
-    const r = deleteNodes(docRef.current, list);
+    const r = removeManyAny(docRef.current, list);
     if (r.doc === docRef.current) {
       // Every selected id was the root / already gone (e.g. only the central topic was selected).
       if (list.includes(docRef.current.root.id))
@@ -2056,7 +2260,7 @@ function FlowInner({
           break;
         }
         case "setPriority":
-          apply(setPriority(docRef.current, intent.id, intent.level));
+          apply(setPriorityAny(docRef.current, intent.id, intent.level));
           break;
         case "zoomIn":
           void zoomIn({ duration: reducedMotionRef.current ? 0 : motion.dur.viewport });
@@ -2081,14 +2285,19 @@ function FlowInner({
         case "addChild": {
           const d = docRef.current;
           const label = intent.id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub");
-          apply(addChild(d, intent.id, label), false);
+          apply(addChildAny(d, intent.id, label), false);
           break;
         }
         case "addSibling": {
           const d = docRef.current;
           const isMain = intent.id === d.root.id || findParent(d, intent.id)?.id === d.root.id;
           apply(
-            addSibling(d, intent.id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")),
+            addSiblingAny(
+              d,
+              intent.id,
+              isMain ? t("canvas.topic.main") : t("canvas.topic.sub"),
+              false,
+            ),
             false,
           );
           break;
@@ -2097,7 +2306,12 @@ function FlowInner({
           const d = docRef.current;
           const isMain = intent.id === d.root.id || findParent(d, intent.id)?.id === d.root.id;
           apply(
-            addSiblingBefore(d, intent.id, isMain ? t("canvas.topic.main") : t("canvas.topic.sub")),
+            addSiblingAny(
+              d,
+              intent.id,
+              isMain ? t("canvas.topic.main") : t("canvas.topic.sub"),
+              true,
+            ),
             false,
           );
           break;
@@ -2112,20 +2326,20 @@ function FlowInner({
         case "outdent": {
           const ids = selectedIdsRef.current;
           if (ids.size > 1) apply(applyAcrossIds(docRef.current, ids, outdent));
-          else apply(outdent(docRef.current, intent.id));
+          else apply(outdentAny(docRef.current, intent.id));
           break;
         }
         case "indent": {
           const ids = selectedIdsRef.current;
           if (ids.size > 1) apply(applyAcrossIds(docRef.current, ids, indent));
-          else apply(indent(docRef.current, intent.id));
+          else apply(indentAny(docRef.current, intent.id));
           break;
         }
         case "moveUp":
-          apply(moveSibling(docRef.current, intent.id, "up"));
+          apply(moveSiblingAny(docRef.current, intent.id, "up"));
           break;
         case "moveDown":
-          apply(moveSibling(docRef.current, intent.id, "down"));
+          apply(moveSiblingAny(docRef.current, intent.id, "down"));
           break;
         case "delete":
           deleteSelectionWithUndo();
@@ -2169,35 +2383,66 @@ function FlowInner({
           break;
         }
         case "cutBranch": {
+          const calloutHit = locateInCallouts(docRef.current, intent.id);
+          if (selectedIdsRef.current.size <= 1 && calloutHit?.kind === "callout") {
+            setCopiedCallout(calloutHit.callout);
+            apply(removeInCallout(docRef.current, intent.id));
+            onHintRef.current?.(t("canvas.hint.calloutCut"));
+            break;
+          }
           // Multi-select cuts every maximal selected branch (never the central root); a single
           // selection cuts just the anchor — copying to the branch clipboard + deleting in one undo step.
           const sel = selectedIdsRef.current;
-          const rawIds = sel.size > 1 ? maximalBranchIds(docRef.current, [...sel]) : [intent.id];
+          const rawIds =
+            sel.size > 1
+              ? [
+                  ...maximalBranchIds(
+                    docRef.current,
+                    [...sel].filter((id) => !isInsideCallout(docRef.current, id)),
+                  ),
+                  ...[...sel].filter((id) => isInsideCallout(docRef.current, id)),
+                ]
+              : [intent.id];
           const ids = rawIds.filter((id) => id !== docRef.current.root.id);
           if (ids.length === 0) {
             onHintRef.current?.(t("canvas.hint.cannotCutRoot"));
             break;
           }
           const nodes = ids
-            .map((id) => findAnyNode(docRef.current, id))
+            .map((id) => findNodeOrCalloutAsMapNode(docRef.current, id))
             .filter((n): n is MapNode => Boolean(n))
             .map((n) => structuredClone(n));
           if (nodes.length === 0) break;
           invalidateCalloutPaste();
           setBranches(nodes);
           const r =
-            ids.length > 1 ? deleteNodes(docRef.current, ids) : deleteNode(docRef.current, ids[0]);
+            ids.length > 1 ? removeManyAny(docRef.current, ids) : removeAny(docRef.current, ids[0]);
           if (r.doc !== docRef.current) apply(r);
           onHintRef.current?.(t("canvas.hint.branchCut", { n: nodes.length }));
           break;
         }
         case "copyBranch": {
+          const calloutHit = locateInCallouts(docRef.current, intent.id);
+          if (selectedIdsRef.current.size <= 1 && calloutHit?.kind === "callout") {
+            setCopiedCallout(calloutHit.callout);
+            onHintRef.current?.(t("canvas.hint.calloutCopied"));
+            break;
+          }
           // Multi-select copies every selected branch (minus any nested inside another); a single
           // selection copies just the anchor. Both land in the cross-map clipboard for paste.
           const sel = selectedIdsRef.current;
-          const ids = sel.size > 1 ? maximalBranchIds(docRef.current, [...sel]) : [intent.id];
+          const ids =
+            sel.size > 1
+              ? [
+                  ...maximalBranchIds(
+                    docRef.current,
+                    [...sel].filter((id) => !isInsideCallout(docRef.current, id)),
+                  ),
+                  ...[...sel].filter((id) => isInsideCallout(docRef.current, id)),
+                ]
+              : [intent.id];
           const nodes = ids
-            .map((id) => findAnyNode(docRef.current, id))
+            .map((id) => findNodeOrCalloutAsMapNode(docRef.current, id))
             .filter((n): n is MapNode => Boolean(n))
             .map((n) => structuredClone(n));
           if (nodes.length === 0) break;
@@ -2209,6 +2454,11 @@ function FlowInner({
           break;
         }
         case "duplicateBranch": {
+          if (isInsideCallout(docRef.current, intent.id)) {
+            apply(duplicateInCallout(docRef.current, intent.id));
+            onHintRef.current?.(t("canvas.hint.branchDuplicated"));
+            break;
+          }
           const n = findAnyNode(docRef.current, intent.id);
           if (!n || intent.id === docRef.current.root.id) {
             onHintRef.current?.(t("canvas.hint.selectToDuplicate"));
@@ -2220,15 +2470,43 @@ function FlowInner({
           onHintRef.current?.(t("canvas.hint.branchDuplicated"));
           break;
         }
-        case "pasteBranch": {
+        case "pasteAlternate": {
+          // MindManager Ctrl/⌘+Shift+V: paste as the OPPOSITE kind —
+          //   copied branch → Paste as callout; copied callout → Paste as normal child topic.
           const clips = getBranches();
-          if (clips.length === 0) {
+          const calloutClip = getCopiedCallout();
+          const preferCallout =
+            Boolean(calloutClip) && (isCalloutClipboardFresh() || clips.length === 0);
+          if (preferCallout && calloutClip) {
+            apply(addSubtreeAny(docRef.current, intent.id, [calloutToMapNodeFresh(calloutClip)]));
+            onHintRef.current?.(t("canvas.hint.branchPasted", { n: 1 }));
+          } else if (clips.length > 0) {
+            apply(pasteNodesAsCallouts(docRef.current, intent.id, clips));
+            onHintRef.current?.(t("canvas.hint.calloutPasted"));
+          } else {
             onHintRef.current?.(t("canvas.hint.nothingToPaste"));
-            break;
           }
-          // Graft all copied branches under the selection in one undo step (addSubtree re-ids them).
-          apply(addSubtree(docRef.current, intent.id, clips));
-          onHintRef.current?.(t("canvas.hint.branchPasted", { n: clips.length }));
+          break;
+        }
+        case "pasteNextSibling": {
+          // MindManager Ctrl/⌘+Alt+V: paste as next sibling directly below the selected topic.
+          const clips = getBranches();
+          const calloutClip = getCopiedCallout();
+          const preferCallout =
+            Boolean(calloutClip) && (isCalloutClipboardFresh() || clips.length === 0);
+          if (preferCallout && calloutClip) {
+            apply(pasteCalloutAsNextSibling(docRef.current, intent.id, calloutClip));
+            onHintRef.current?.(
+              locateInCallouts(docRef.current, intent.id)?.kind === "callout"
+                ? t("canvas.hint.calloutPasted")
+                : t("canvas.hint.branchPasted", { n: 1 }),
+            );
+          } else if (clips.length > 0) {
+            apply(pasteSubtreeAsNextSibling(docRef.current, intent.id, clips));
+            onHintRef.current?.(t("canvas.hint.branchPasted", { n: clips.length }));
+          } else {
+            onHintRef.current?.(t("canvas.hint.nothingToPaste"));
+          }
           break;
         }
         case "expandLevel":
@@ -2383,37 +2661,27 @@ function FlowInner({
     (id: string) => selectOverlay({ kind: "summary", id }),
     [selectOverlay],
   );
-  const handleSelectCallout = useCallback(
-    (nodeId: string, calloutId: string) =>
-      selectOverlay({ kind: "callout", id: calloutId, nodeId }),
-    [selectOverlay],
-  );
   const handleAddCallout = useCallback(
     (id: string) => {
-      const r = addCallout(docRef.current, id);
-      apply(r);
-      const added = findAnyNode(r.doc, id)?.callouts?.at(-1);
-      if (added) {
-        selectOverlay({ kind: "callout", id: added.id, nodeId: id });
-        setEditingCalloutId(added.id);
-      }
+      const r = addCalloutToTarget(docRef.current, id);
+      if (r.doc !== docRef.current) apply(r, true);
     },
-    [apply, selectOverlay],
+    [apply],
   );
-  const handleCopyCallout = useCallback((nodeId: string, calloutId: string): boolean => {
-    const c = findAnyNode(docRef.current, nodeId)?.callouts?.find((x) => x.id === calloutId);
-    if (!c) return false;
-    setCopiedCallout(c);
+  const handleCopyCallout = useCallback((_nodeId: string, calloutId: string): boolean => {
+    const hit = locateInCallouts(docRef.current, calloutId);
+    if (!hit || hit.kind !== "callout") return false;
+    setCopiedCallout(hit.callout);
     onHintRef.current?.(t("canvas.hint.calloutCopied"));
     return true;
   }, []);
   const handleCutCallout = useCallback(
-    (nodeId: string, calloutId: string): boolean => {
+    (_nodeId: string, calloutId: string): boolean => {
       if (readOnlyRef.current) return false;
-      const c = findAnyNode(docRef.current, nodeId)?.callouts?.find((x) => x.id === calloutId);
-      if (!c) return false;
-      setCopiedCallout(c);
-      apply(deleteCallout(docRef.current, nodeId, calloutId));
+      const hit = locateInCallouts(docRef.current, calloutId);
+      if (!hit || hit.kind !== "callout") return false;
+      setCopiedCallout(hit.callout);
+      apply(removeInCallout(docRef.current, calloutId));
       clearOverlaySelection();
       onHintRef.current?.(t("canvas.hint.calloutCut"));
       return true;
@@ -2425,22 +2693,16 @@ function FlowInner({
       if (readOnlyRef.current) return false;
       const clip = getCopiedCallout();
       if (!clip) return false;
-      const r = addCallout(docRef.current, targetNodeId);
+      const r = pasteCalloutToTarget(docRef.current, targetNodeId, clip);
       if (r.doc === docRef.current) return false;
-      const added = findAnyNode(r.doc, targetNodeId)?.callouts?.at(-1);
-      if (!added) return false;
-      added.text = clip.text;
-      if (clip.color) added.color = clip.color;
       apply(r);
-      selectOverlay({ kind: "callout", id: added.id, nodeId: targetNodeId });
       onHintRef.current?.(t("canvas.hint.calloutPasted"));
       return true;
     },
-    [apply, selectOverlay],
+    [apply],
   );
 
-  // Keyboard Delete / Cut / Copy for overlays. keyIntent only fires for node selections (and node
-  // selection is cleared while an overlay is selected), so overlays handle these shortcuts here.
+  // Keyboard Delete for boundary/summary overlays (callouts are full TopicNodes handled by keyIntent).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const sel = selectedOverlayRef.current;
@@ -2449,28 +2711,11 @@ function FlowInner({
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         deleteSelectedOverlay();
-        return;
-      }
-      if (
-        sel.kind === "callout" &&
-        sel.nodeId &&
-        (e.ctrlKey || e.metaKey) &&
-        !e.altKey &&
-        !e.shiftKey
-      ) {
-        const k = e.key.toLowerCase();
-        if (k === "c") {
-          e.preventDefault();
-          handleCopyCallout(sel.nodeId, sel.id);
-        } else if (k === "x") {
-          e.preventDefault();
-          handleCutCallout(sel.nodeId, sel.id);
-        }
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [deleteSelectedOverlay, handleCopyCallout, handleCutCallout]);
+  }, [deleteSelectedOverlay]);
 
   // Capture-phase paste for copied/cut callouts (runs before window's bubble-phase branch/text
   // paste handler so Ctrl/⌘+V pastes the callout onto the selected topic without touching the eager
@@ -2558,9 +2803,9 @@ function FlowInner({
         apply(addAttachment(docRef.current, id, attachment));
         return true;
       },
-      setSelectedNote: (note) => withSelected((id) => apply(setNote(docRef.current, id, note))),
+      setSelectedNote: (note) => withSelected((id) => apply(setNoteAny(docRef.current, id, note))),
       toggleSelectedIcon: (icon) =>
-        withSelected((id) => apply(toggleIcon(docRef.current, id, icon))),
+        withSelected((id) => apply(toggleIconAny(docRef.current, id, icon))),
       bulkToggleSelectedIcon: (icon) => {
         const ids = [...selectedIdsRef.current];
         if (ids.length === 0) return false;
@@ -2615,12 +2860,12 @@ function FlowInner({
         apply({ doc: setFreeform(res.doc, true, positions).doc });
         if (res.selectId) selectShape(res.selectId);
       },
-      setSelectedStyle: (patch) => withSelectedAll((doc, id) => mergeStyle(doc, id, patch)),
+      setSelectedStyle: (patch) => withSelectedAll((doc, id) => mergeStyleAny(doc, id, patch)),
       setSelectedBranchColor: (color) =>
-        withSelectedAll((doc, id) => setBranchColor(doc, id, color)),
+        withSelectedAll((doc, id) => setBranchColorAny(doc, id, color)),
       copySelectedStyle: () => {
         const id = selectedRef.current;
-        return id ? (findAnyNode(docRef.current, id)?.style ?? {}) : null;
+        return id ? (findNodeOrCalloutAsMapNode(docRef.current, id)?.style ?? {}) : null;
       },
       shuffleBranchColors: () => apply(assignBranchColors(docRef.current, paletteRef.current)),
       alignSelection: (mode) =>
@@ -2629,7 +2874,7 @@ function FlowInner({
         apply(distributeNodes(docRef.current, selectedIdsRef.current, axis, measuredSizes())),
       toggleLocked: (id) => apply(toggleLocked(docRef.current, id)),
       setSelectedHyperlink: (url) =>
-        withSelected((id) => apply(setHyperlink(docRef.current, id, url))),
+        withSelected((id) => apply(setHyperlinkAny(docRef.current, id, url))),
       addSelectedHyperlink: (url) =>
         withSelected((id) => apply(addHyperlink(docRef.current, id, url))),
       removeSelectedHyperlink: (index) =>
@@ -2699,7 +2944,7 @@ function FlowInner({
       },
       setRules: (rules) => apply(setRules(docRef.current, rules)),
       setSlides: (slides) => apply(setSlides(docRef.current, slides)),
-      setSelectedTags: (tags) => withSelected((id) => apply(setTags(docRef.current, id, tags))),
+      setSelectedTags: (tags) => withSelected((id) => apply(setTagsAny(docRef.current, id, tags))),
       setNodeTags: (id, tags) => {
         if (!findAnyNode(docRef.current, id)) return false;
         apply(setTags(docRef.current, id, tags));
@@ -2718,11 +2963,11 @@ function FlowInner({
       renameTag: (from, to) => apply(renameTag(docRef.current, from, to)),
       deleteTag: (tag) => apply(deleteTag(docRef.current, tag)),
       setSelectedProgress: (progress) =>
-        withSelectedAll((doc, id) => setProgress(doc, id, progress)),
-      setSelectedDue: (due) => withSelectedAll((doc, id) => setDue(doc, id, due)),
-      setSelectedStart: (start) => withSelectedAll((doc, id) => setStart(doc, id, start)),
+        withSelectedAll((doc, id) => setProgressAny(doc, id, progress)),
+      setSelectedDue: (due) => withSelectedAll((doc, id) => setDueAny(doc, id, due)),
+      setSelectedStart: (start) => withSelectedAll((doc, id) => setStartAny(doc, id, start)),
       setSelectedPriority: (priority) =>
-        withSelectedAll((doc, id) => setPriority(doc, id, priority)),
+        withSelectedAll((doc, id) => setPriorityAny(doc, id, priority)),
       shiftDates: (days, scope) => {
         // "map" → whole map (root scope); "branch" → the selected node's subtree (needs a selection).
         const scopeId =
@@ -2738,7 +2983,7 @@ function FlowInner({
       removeSelectedAttachment: (index) =>
         withSelected((id) => apply(removeAttachment(docRef.current, id, index))),
       addSubtreeToSelected: (nodes) =>
-        withSelected((id) => apply(addSubtree(docRef.current, id, nodes))),
+        withSelected((id) => apply(addSubtreeAny(docRef.current, id, nodes))),
       addStickyNote: (color) => apply(addStickyNote(docRef.current, undefined, color)),
       addFloatingTopic: (text) => {
         const t = text.trim();
@@ -2764,7 +3009,7 @@ function FlowInner({
         withSelected((id) => {
           const d = docRef.current;
           apply(
-            addChild(d, id, id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub")),
+            addChildAny(d, id, id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub")),
             true,
           );
         }),
@@ -3232,19 +3477,6 @@ function FlowInner({
                 onSelect={handleSelectSummaryOverlay}
                 onContextMenu={(e, id) => openOverlayMenu(e, { kind: "summary", id })}
               />
-              <Callouts
-                items={calloutItems}
-                onCommit={handleCommitCallout}
-                onDelete={handleDeleteCallout}
-                onMove={handleMoveCallout}
-                autoEditId={editingCalloutId}
-                onAutoEditConsumed={() => setEditingCalloutId(null)}
-                selectedId={selectedOverlay?.kind === "callout" ? selectedOverlay.id : null}
-                onSelect={handleSelectCallout}
-                onContextMenu={(e, nodeId, calloutId) =>
-                  openOverlayMenu(e, { kind: "callout", id: calloutId, nodeId })
-                }
-              />
               <CoachMark show={showCoach} rootId={renderDoc.root.id} touch={isMobile} />
               <DropPreview preview={dropPreview} nodes={nodes} />
               <DragGhost ghost={dragGhost} />
@@ -3434,7 +3666,10 @@ function FlowInner({
                     shortcut?: string,
                     danger?: boolean,
                   ];
-                  const node = findAnyNode(docRef.current, id);
+                  const calloutHit = locateInCallouts(docRef.current, id);
+                  const isCalloutRoot = calloutHit?.kind === "callout";
+                  const inCalloutSubtree = calloutHit !== null;
+                  const node = findNodeOrCalloutAsMapNode(docRef.current, id);
                   const isRoot = id === docRef.current.root.id;
                   const clips = getBranches();
                   const calloutClip = getCopiedCallout();
@@ -3452,7 +3687,7 @@ function FlowInner({
                         () => {
                           const d = docRef.current;
                           apply(
-                            addChild(
+                            addChildAny(
                               d,
                               id,
                               id === d.root.id ? t("canvas.topic.main") : t("canvas.topic.sub"),
@@ -3468,17 +3703,18 @@ function FlowInner({
                           const d = docRef.current;
                           const isMain = id === d.root.id || findParent(d, id)?.id === d.root.id;
                           apply(
-                            addSibling(
+                            addSiblingAny(
                               d,
                               id,
                               isMain ? t("canvas.topic.main") : t("canvas.topic.sub"),
+                              false,
                             ),
                             true,
                           );
                         },
                         "Enter",
                       ],
-                      ...(!isRoot
+                      ...(!isRoot && !isCalloutRoot
                         ? ([
                             [
                               t("canvas.node.addParent"),
@@ -3486,7 +3722,7 @@ function FlowInner({
                                 const d = docRef.current;
                                 const isMain = findParent(d, id)?.id === d.root.id;
                                 apply(
-                                  insertParent(
+                                  insertParentAny(
                                     d,
                                     id,
                                     isMain ? t("canvas.topic.main") : t("canvas.topic.sub"),
@@ -3500,52 +3736,108 @@ function FlowInner({
                       [t("common.rename"), () => startEdit(id), "F2"],
                     ],
                     [
-                      ...(!isRoot
+                      ...(isCalloutRoot
                         ? ([
                             [
-                              t("canvas.menu.cutBranch"),
-                              () => {
-                                const n = findAnyNode(docRef.current, id);
-                                if (!n) return;
-                                invalidateCalloutPaste();
-                                setBranches([structuredClone(n)]);
-                                apply(deleteNode(docRef.current, id));
-                                onHintRef.current?.(t("canvas.hint.branchCut", { n: 1 }));
-                              },
+                              t("canvas.menu.cutCallout"),
+                              () => handleCutCallout(calloutHit.host.id, id),
                               "Ctrl/⌘+X",
                             ],
-                          ] as TopicMenuItem[])
-                        : []),
-                      [
-                        t("canvas.menu.copyBranch"),
-                        () => {
-                          const n = findAnyNode(docRef.current, id);
-                          if (n) {
-                            invalidateCalloutPaste();
-                            setBranches([structuredClone(n)]);
-                            onHintRef.current?.(t("canvas.hint.branchCopied", { n: 1 }));
-                          }
-                        },
-                        "Ctrl/⌘+C",
-                      ],
-                      ...(clips.length
-                        ? ([
                             [
-                              t("canvas.menu.pasteBranches", { n: clips.length }),
-                              () => apply(addSubtree(docRef.current, id, clips)),
-                              calloutFresh ? undefined : "Ctrl/⌘+V",
+                              t("canvas.menu.copyCallout"),
+                              () => handleCopyCallout(calloutHit.host.id, id),
+                              "Ctrl/⌘+C",
                             ],
                           ] as TopicMenuItem[])
-                        : []),
-                      ...(calloutClip
+                        : ([
+                            ...(!isRoot
+                              ? ([
+                                  [
+                                    t("canvas.menu.cutBranch"),
+                                    () => {
+                                      const n = findNodeOrCalloutAsMapNode(docRef.current, id);
+                                      if (!n) return;
+                                      invalidateCalloutPaste();
+                                      setBranches([structuredClone(n)]);
+                                      apply(removeAny(docRef.current, id));
+                                      onHintRef.current?.(t("canvas.hint.branchCut", { n: 1 }));
+                                    },
+                                    "Ctrl/⌘+X",
+                                  ],
+                                ] as TopicMenuItem[])
+                              : []),
+                            [
+                              t("canvas.menu.copyBranch"),
+                              () => {
+                                const n = findNodeOrCalloutAsMapNode(docRef.current, id);
+                                if (n) {
+                                  invalidateCalloutPaste();
+                                  setBranches([structuredClone(n)]);
+                                  onHintRef.current?.(t("canvas.hint.branchCopied", { n: 1 }));
+                                }
+                              },
+                              "Ctrl/⌘+C",
+                            ],
+                          ] as TopicMenuItem[])),
+                      ...(calloutClip && (calloutFresh || !clips.length)
                         ? ([
                             [
                               t("canvas.menu.pasteCallout"),
                               () => handlePasteCallout(id),
-                              calloutFresh || !clips.length ? "Ctrl/⌘+V" : undefined,
+                              "Ctrl/⌘+V",
+                            ],
+                            [
+                              t("canvas.menu.pasteAsTopic"),
+                              () => {
+                                apply(
+                                  addSubtreeAny(docRef.current, id, [
+                                    calloutToMapNodeFresh(calloutClip),
+                                  ]),
+                                );
+                                onHintRef.current?.(t("canvas.hint.branchPasted", { n: 1 }));
+                              },
+                              "Ctrl/⌘+Shift+V",
+                            ],
+                            [
+                              t("canvas.menu.pasteAsNextTopic"),
+                              () => {
+                                apply(pasteCalloutAsNextSibling(docRef.current, id, calloutClip));
+                                onHintRef.current?.(
+                                  isCalloutRoot
+                                    ? t("canvas.hint.calloutPasted")
+                                    : t("canvas.hint.branchPasted", { n: 1 }),
+                                );
+                              },
+                              "Ctrl/⌘+Alt+V",
                             ],
                           ] as TopicMenuItem[])
-                        : []),
+                        : clips.length
+                          ? ([
+                              [
+                                t("canvas.menu.pasteBranches", { n: clips.length }),
+                                () => apply(addSubtreeAny(docRef.current, id, clips)),
+                                "Ctrl/⌘+V",
+                              ],
+                              [
+                                t("canvas.menu.pasteAsCallout"),
+                                () => {
+                                  apply(pasteNodesAsCallouts(docRef.current, id, clips));
+                                  onHintRef.current?.(t("canvas.hint.calloutPasted"));
+                                },
+                                "Ctrl/⌘+Shift+V",
+                              ],
+                              [
+                                t("canvas.menu.pasteAsNextTopic"),
+                                () => {
+                                  apply(pasteSubtreeAsNextSibling(docRef.current, id, clips));
+                                  onHintRef.current?.(
+                                    t("canvas.hint.branchPasted", { n: clips.length }),
+                                  );
+                                },
+                                "Ctrl/⌘+Alt+V",
+                              ],
+                            ] as TopicMenuItem[])
+                          : []),
                     ],
                     [
                       [t("canvas.menu.addNote"), () => openAndFocusNote(id)],
@@ -3566,31 +3858,39 @@ function FlowInner({
                         "Ctrl/⌘+Shift+L",
                       ],
                       [t("canvas.menu.addCallout"), () => handleAddCallout(id)],
-                      [
-                        t("canvas.menu.groupInBoundary"),
-                        () => apply(groupBranch(docRef.current, id)),
-                      ],
-                      [
-                        t("canvas.menu.summarizeBranch"),
-                        () => apply(groupSummary(docRef.current, id)),
-                      ],
+                      ...(!inCalloutSubtree
+                        ? ([
+                            [
+                              t("canvas.menu.groupInBoundary"),
+                              () => apply(groupBranch(docRef.current, id)),
+                            ],
+                            [
+                              t("canvas.menu.summarizeBranch"),
+                              () => apply(groupSummary(docRef.current, id)),
+                            ],
+                          ] as TopicMenuItem[])
+                        : []),
                     ],
                     [
                       [
                         t("canvas.menu.collapseExpand"),
-                        () => apply(toggleCollapse(docRef.current, id)),
+                        () => apply(toggleCollapseAny(docRef.current, id)),
                       ],
-                      ...((node?.children.length ?? 0) > 0
+                      ...(!inCalloutSubtree && (node?.children.length ?? 0) > 0
                         ? ([
                             [t("canvas.menu.exportBranch"), () => onExportBranchRef.current?.(id)],
                           ] as TopicMenuItem[])
                         : []),
-                      [
-                        node?.locked
-                          ? t("canvas.menu.unlockPosition")
-                          : t("canvas.menu.lockPosition"),
-                        () => apply(toggleLocked(docRef.current, id)),
-                      ],
+                      ...(!inCalloutSubtree
+                        ? ([
+                            [
+                              node?.locked
+                                ? t("canvas.menu.unlockPosition")
+                                : t("canvas.menu.lockPosition"),
+                              () => apply(toggleLocked(docRef.current, id)),
+                            ],
+                          ] as TopicMenuItem[])
+                        : []),
                       ...(isFloatingTop
                         ? ([
                             [
@@ -3598,7 +3898,7 @@ function FlowInner({
                               () => apply(reparent(docRef.current, id, docRef.current.root.id)),
                             ],
                           ] as TopicMenuItem[])
-                        : !isRoot
+                        : !isRoot && !inCalloutSubtree
                           ? ([
                               [
                                 t("canvas.menu.detach"),
@@ -3720,7 +4020,7 @@ function FlowInner({
                                   : t("canvas.addMarkerNamed", { marker: m })
                               }
                               data-on={on || undefined}
-                              onClick={() => apply(toggleIcon(docRef.current, id, m))}
+                              onClick={() => apply(toggleIconAny(docRef.current, id, m))}
                             >
                               {markerImage(m) ? (
                                 <img
@@ -3748,7 +4048,11 @@ function FlowInner({
                             data-on={curPriority === p || undefined}
                             onClick={() =>
                               apply(
-                                setPriority(docRef.current, id, curPriority === p ? undefined : p),
+                                setPriorityAny(
+                                  docRef.current,
+                                  id,
+                                  curPriority === p ? undefined : p,
+                                ),
                               )
                             }
                           >
@@ -3760,7 +4064,7 @@ function FlowInner({
                           className="mm-menu-chip"
                           aria-pressed={!curPriority}
                           data-on={!curPriority || undefined}
-                          onClick={() => apply(setPriority(docRef.current, id, undefined))}
+                          onClick={() => apply(setPriorityAny(docRef.current, id, undefined))}
                         >
                           {t("common.none")}
                         </button>
@@ -3868,7 +4172,12 @@ function FlowInner({
                       <div className="mm-menu-row">
                         {["#c2701a", "#3f6fb0", "#1b8a5e", "#b23b6a", "#8a6d2f", "#6a5acd"].map(
                           (c) => {
-                            const on = findNode(docRef.current, id)?.branchColor === c;
+                            const curColor = isCalloutRoot
+                              ? calloutHit.callout.color
+                              : calloutHit?.kind === "callout-node"
+                                ? calloutHit.rootCallout.color
+                                : findNode(docRef.current, id)?.branchColor;
+                            const on = curColor === c;
                             return (
                               <button
                                 key={c}
@@ -3878,7 +4187,7 @@ function FlowInner({
                                 aria-pressed={on}
                                 data-on={on || undefined}
                                 onClick={() =>
-                                  apply(setBranchColor(docRef.current, id, on ? "" : c))
+                                  apply(setBranchColorAny(docRef.current, id, on ? "" : c))
                                 }
                                 style={{ background: c, width: 18, height: 18, padding: 0 }}
                               />
@@ -3888,7 +4197,7 @@ function FlowInner({
                         <button
                           type="button"
                           className="mm-menu-chip"
-                          onClick={() => apply(setBranchColor(docRef.current, id, ""))}
+                          onClick={() => apply(setBranchColorAny(docRef.current, id, ""))}
                         >
                           {t("panel.default")}
                         </button>
@@ -4074,27 +4383,6 @@ function FlowInner({
                               </button>
                             ))}
                           </div>
-                        </>
-                      ) : null}
-                      {ov.kind === "callout" && ov.nodeId ? (
-                        <>
-                          <MenuSeparator />
-                          <MenuItem
-                            label={t("canvas.menu.cutCallout")}
-                            shortcut="Ctrl/⌘+X"
-                            onSelect={() => {
-                              handleCutCallout(ov.nodeId as string, ov.id);
-                              setOverlayMenu(null);
-                            }}
-                          />
-                          <MenuItem
-                            label={t("canvas.menu.copyCallout")}
-                            shortcut="Ctrl/⌘+C"
-                            onSelect={() => {
-                              handleCopyCallout(ov.nodeId as string, ov.id);
-                              setOverlayMenu(null);
-                            }}
-                          />
                         </>
                       ) : null}
                       <MenuSeparator />

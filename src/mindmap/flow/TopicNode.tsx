@@ -53,6 +53,7 @@ import {
   TOPIC_SHADOW_CSS,
   levelFontSize,
   readableTextOn,
+  resolveCalloutStyle,
   resolveLevelBox,
   resolveTopicFill,
 } from "./style";
@@ -286,6 +287,9 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
     hasChildren,
     hiddenCount,
     childTitles,
+    isCallout,
+    inCallout,
+    calloutColor,
     progress,
     due,
     start,
@@ -688,9 +692,13 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
 
   // Level-based topic styling (MindManager reads its hierarchy from shape alone): depth-1 mains are
   // FILLED with the branch colour; depth-2 keep the bordered white card; depth-3+ leaves drop the box
-  // for a short branch-colour underline under the text. A manual NodeStyle key always wins — set a
-  // background or border and the node reverts to a normal card.
-  const { filledMain, underlineLeaf } = resolveLevelBox({ isRoot, geom, depth, style });
+  // for a short branch-colour underline under the text. Callout topics and their child subtopics use
+  // the warm callout palette (or explicit override). A manual NodeStyle key always wins.
+  const isCalloutTopic = Boolean(isCallout || inCallout);
+  const calloutStyle = isCalloutTopic ? resolveCalloutStyle(calloutColor) : null;
+  const { filledMain, underlineLeaf } = isCalloutTopic
+    ? { filledMain: false, underlineLeaf: false }
+    : resolveLevelBox({ isRoot, geom, depth, style });
 
   const box: CSSProperties = isRoot
     ? {
@@ -710,7 +718,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
     : geom && ins
       ? {
           background: "transparent",
-          color: style?.color ?? "var(--mm-color, #2c2c2a)",
+          color: style?.color ?? (calloutStyle ? calloutStyle.text : "var(--mm-color, #2c2c2a)"),
           border: "none",
           padding: `${6 + ins.top}px ${12 + ins.right}px ${6 + ins.bottom}px ${12 + ins.left}px`,
           fontSize: style?.fontSize ?? scaledFont,
@@ -725,17 +733,23 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
             ? `center/cover no-repeat url("${style.fillImage}")`
             : (topicFill?.css ??
               style?.background ??
-              (filledMain
-                ? branchColor
-                : underlineLeaf
-                  ? "transparent"
-                  : "var(--mm-node-bg, #ffffff)")),
+              (calloutStyle
+                ? calloutStyle.bg
+                : filledMain
+                  ? branchColor
+                  : underlineLeaf
+                    ? "transparent"
+                    : "var(--mm-node-bg, #ffffff)")),
           // An image fill needs a readable text colour + scrim regardless of the picture beneath it.
           color: style?.fillImage
             ? (style?.color ?? "#ffffff")
             : (style?.color ??
               topicFill?.text ??
-              (filledMain ? readableTextOn(branchColor) : "var(--mm-color, #23211c)")),
+              (calloutStyle
+                ? calloutStyle.text
+                : filledMain
+                  ? readableTextOn(branchColor)
+                  : "var(--mm-color, #23211c)")),
           textShadow: style?.fillImage ? "0 1px 3px rgba(0,0,0,0.85)" : undefined,
           // Underline leaves carry only a bottom rule. Setting `border` to undefined (rather than
           // omitting the key) still leaves it as an own property, so React's shorthand/longhand
@@ -744,15 +758,19 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
           // keeps them from ever coexisting on the object at all.
           ...(style?.border
             ? { border: style.border }
-            : underlineLeaf
-              ? { borderBottom: `2px solid ${branchColor}` }
-              : { border: filledMain ? "none" : `1.5px solid ${branchColor}` }),
-          borderRadius: style?.borderRadius ?? (underlineLeaf ? 0 : "11px"),
-          padding: underlineLeaf ? "3px 8px 4px" : "6px 12px",
+            : calloutStyle
+              ? { border: `1.5px solid ${calloutStyle.stroke}` }
+              : underlineLeaf
+                ? { borderBottom: `2px solid ${branchColor}` }
+                : { border: filledMain ? "none" : `1.5px solid ${branchColor}` }),
+          borderRadius:
+            style?.borderRadius ??
+            (calloutStyle ? (isCallout ? "12px" : "8px") : underlineLeaf ? 0 : "11px"),
+          padding: calloutStyle ? "4px 10px" : underlineLeaf ? "3px 8px 4px" : "6px 12px",
           // Per-topic wrap width enables mid-word breaking when a width is set; the width cap itself is
           // applied on the outer box below (a flat `maxWidth` here was clobbered by the 320 hard cap).
           overflowWrap: style?.maxWidth ? "anywhere" : undefined,
-          fontSize: style?.fontSize ?? scaledFont,
+          fontSize: style?.fontSize ?? (calloutStyle ? 12.5 * fontScale : scaledFont),
           fontWeight: style?.fontWeight ?? (filledMain ? 600 : undefined),
           fontStyle: style?.fontStyle,
           fontFamily: familyFor(style),
@@ -771,6 +789,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
   return (
     <div
       ref={boxRef}
+      data-mm-callout={isCallout ? id : undefined}
       style={{
         ...box,
         position: "relative",
@@ -1650,6 +1669,16 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
                   });
                 }
               }
+            } else if (isCallout) {
+              // MindManager observed behavior: a callout root exposes ONLY a single outward ＋ tab
+              // (left on left-side branches, right on right-side branches); its child subtopics
+              // (`inCallout`) use the normal 4-way selection tabs below.
+              const outDir = toggleSide === "left" ? "left" : "right";
+              tabs.push({
+                dir: outDir,
+                label: t("canvas.node.addChild"),
+                onClick: () => editing?.addChild(id),
+              });
             } else if (isVertical) {
               const outDir = toggleSide === "bottom" ? "bottom" : "top";
               const inDir = toggleSide === "bottom" ? "top" : "bottom";

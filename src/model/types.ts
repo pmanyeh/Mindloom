@@ -78,15 +78,37 @@ export interface MapAttachment {
   size: number;
 }
 
-/** A small annotation bubble anchored to a node (MindManager "callout"). */
+/** A MindManager-style callout topic anchored to a node (or nested onto another callout).
+ *  Starts as a lightweight annotation bubble (`id/text/dx/dy/color`) and optionally grows a full
+ *  recursive topic subtree (`children`, `collapsed`, nested `callouts`, notes, links, icons, tags,
+ *  styling, and task info) — 100% additive and lossless in `.json`. */
 export interface Callout {
   id: string;
   text: string;
-  /** Offset of the bubble's bottom-centre from the node's top-centre, in flow units. */
+  /** Offset of the bubble's bottom-centre from its host node's top-centre, in flow units. */
   dx: number;
   dy: number;
-  /** Colour override (the bubble's accent); absent = the default sticky-yellow. Lossless in .json. */
+  /** Colour override (the callout's accent); absent = the default callout palette. Lossless in .json. */
   color?: string;
+  /** Child subtopics branching off this callout topic. */
+  children?: MapNode[];
+  /** Collapsed state of this callout's child subtopics. */
+  collapsed?: boolean;
+  /** Nested callouts anchored onto this callout itself. */
+  callouts?: Callout[];
+  /** Optional rich topic properties (mirroring MapNode; omitted when unused). */
+  topicRich?: string;
+  note?: string;
+  hyperlink?: string;
+  hyperlinks?: string[];
+  image?: MapImage;
+  icons?: string[];
+  tags?: string[];
+  attachments?: MapAttachment[];
+  style?: NodeStyle;
+  task?: TaskInfo;
+  /** Side that this callout's children grow toward ("right" default, or "left"). */
+  side?: "left" | "right";
 }
 
 export interface MapNode {

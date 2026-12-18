@@ -899,17 +899,92 @@ describe("toMmap", () => {
     expect(parseMmap(toMmap(doc)).doc.boundaries?.length).toBe(1);
   });
 
-  it("normalises CR/CRLF to LF so multi-line text round-trips (no raw CR survives)", () => {
+  it("normalises CR/CRLF to LF and encodes newlines as &#xA; so MindManager renders multi-line topics", () => {
     const doc: MindMapDoc = {
       schemaVersion: 1,
       id: "d",
       title: "T",
-      root: { id: "r", topic: "line1\r\nline2", note: "n1\rn2", children: [] },
+      root: { id: "r", topic: "line1\r\nline2\tcol", note: "n1\rn2", children: [] },
     };
-    expect(docXml(toMmap(doc))).not.toContain("\r");
+    const xml = docXml(toMmap(doc));
+    expect(xml).not.toContain("\r");
+    expect(xml).toContain('PlainText="line1&#xA;line2&#x9;col"');
+    expect(xml).toContain('PreviewPlainText="n1&#xA;n2"');
     const back = parseMmap(toMmap(doc)).doc;
-    expect(back.root.topic).toBe("line1\nline2");
+    expect(back.root.topic).toBe("line1\nline2\tcol");
     expect(back.root.note).toBe("n1\nn2");
+  });
+
+  it("exports recursive Callout Topics (children, nested callouts, metadata) and Bezier relationships cleanly", () => {
+    const doc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "co-rel",
+      title: "Central",
+      root: {
+        id: "r",
+        topic: "Central",
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            callouts: [
+              {
+                id: "c1",
+                text: "Callout 1\nLine 2",
+                dx: 10,
+                dy: -24,
+                color: "#d98a2b",
+                note: "Callout memo",
+                hyperlink: "https://example.com",
+                icons: ["✅"],
+                tags: ["review"],
+                task: { priority: 2, progress: 0.5, start: "2026-12-01", due: "2026-12-31" },
+                children: [{ id: "cs1", topic: "Callout Sub", children: [] }],
+                callouts: [{ id: "nc1", text: "Nested", dx: 0, dy: -22 }],
+              },
+            ],
+            children: [],
+          },
+          { id: "b", topic: "Beta", children: [] },
+        ],
+      },
+      links: [
+        { id: "l1", from: "a", to: "b", label: "depends", arrow: "both", dash: "dotted", width: 2 },
+        { id: "l2", from: "c1", to: "b", curve: 48 },
+      ],
+    };
+    const bytes = toMmap(doc);
+    const xml = docXml(bytes);
+    // Callouts emitted with XSD-valid CalloutFloatingTopicShape and Bezier relationship routing
+    expect(xml).toContain('PlainText="Callout 1&#xA;Line 2"');
+    expect(xml).toContain('CalloutFloatingTopicShape="urn:mindjet:Capsule"');
+    expect(xml).toContain('FillColor="ffd98a2b"');
+    expect(xml).toContain('<ap:AutoRoute AutoRouting="true"/>');
+    expect(xml).toContain('<ap:AutoRoute AutoRouting="false"/>');
+    expect(xml).toContain('<ap:RelationshipLineShape LineShape="urn:mindjet:Bezier"/>');
+    expect(xml).toContain('<ap:ConnectionStyle ConnectionShape="urn:mindjet:Arrow" Index="0"/>');
+    expect(xml).toContain('<ap:LineStyle LineDashStyle="urn:mindjet:RoundDot" LineWidth="2"/>');
+
+    const { doc: back, warnings } = parseMmap(bytes);
+    expect(warnings).toEqual([]);
+    const backCo = back.root.children[0].callouts?.[0];
+    expect(backCo?.text).toBe("Callout 1\nLine 2");
+    expect(backCo?.color).toBe("#d98a2b");
+    expect(backCo?.note).toBe("Callout memo");
+    expect(backCo?.hyperlink).toBe("https://example.com");
+    expect(backCo?.icons).toEqual(["✅"]);
+    expect(backCo?.tags).toEqual(["review"]);
+    expect(backCo?.task).toMatchObject({ priority: 2, progress: 0.5 });
+    expect(backCo?.children?.[0]?.topic).toBe("Callout Sub");
+    expect(backCo?.callouts?.[0]?.text).toBe("Nested");
+    // Relationship styling + arrows round-trip
+    expect(back.links?.[0]).toMatchObject({
+      label: "depends",
+      arrow: "both",
+      dash: "dotted",
+      width: 2,
+    });
+    expect(back.links).toHaveLength(2);
   });
 
   it("strips XML-illegal control characters so the document stays well-formed", () => {

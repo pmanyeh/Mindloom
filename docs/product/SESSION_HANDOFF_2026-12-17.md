@@ -1,18 +1,17 @@
-# Mindloom Session Handoff (2026-12-17)
+# Mindloom Session Handoff (更新日期：2026-12-18)
 
-本文件用於銜接下一個開發對話 Session，完整記錄目前 Git 分支狀態、已完成進度、關鍵工程限制、待使用者確認事項與下一步實作計畫。
+本文件用於銜接下一個開發對話 Session，完整記錄目前 Git 狀態、已完成進度、關鍵工程限制、剛修復之 `.mmap` 相容性項目與下一步實作計畫。
 
 ---
 
 ## 1. 目前 Git 狀態與分支政策
 
-- **目前所在分支**：`feature/p3-b3-shell-polish`（從 `main` `1ea52c1` 分出）
-- **`main` 與 `origin/main` 最新 commit**：`1ea52c1`（`feat(p3-b2): dock bottom StatusBar with live zoom slider and fit controls`）
-- **本分支狀態**：包含完整 **P3-B3（Phase 3 收尾）** 變更與本份 handoff 文件，已於本地 Commit，**尚未合併回 `main`、尚未 Push 至 `origin`**（待使用者確認 P3-B3 最新修復手感後，再以 `--ff-only` 併入 `main` 並只推送 `origin`）。
+- **目前所在分支**：`main`（已將 `feature/p5-b1-callout-topics` 以 `--ff-only` 併入並推送至 `origin/main`）
+- **最新工作內容**：Phase 5 Batch 1（MindManager 完整遞迴 Callout 主題樹＋貼上轉換矩陣＋`.mmap` 匯出／匯入保真修復）與未來功能發想清單 `docs/product/FEATURE_IDEAS_BACKLOG.md`。
 - **Remote 政策（`AGENTS.md` 強制規範）**：
   - 僅允許 Push 至 `origin`（`https://github.com/pmanyeh/Mindloom.git`）。
   - **嚴禁 Push 至 `upstream`**（保持 `remote.pushDefault=origin` 與 `remote.upstream.pushurl=DISABLED`）。
-- **本機開發伺服器**：前次對話曾啟動 `corepack pnpm dev`（`http://localhost:5173/`）；新 Session 若需預覽可先確認連接埠或重新啟動。
+- **本機開發伺服器**：開發預覽使用 `corepack pnpm dev`（預設 `http://localhost:5173/`）。
 
 ---
 
@@ -21,70 +20,70 @@
 | 階段 | 內容 | 狀態 | 關鍵 Commit / 證據 |
 |---|---|---|---|
 | Phase 0–2 | 基線盤點、MMAP 靜態檢視器、v2 產品對齊矩陣與觀測協議 | 完成 | `c9f802d` 等歷史紀錄 |
-| **Phase 4** | 核心編輯／鍵盤／選取／拖曳對齊（`MM-BEH-001`、`MM-BEH-002`、單幀原子收合展開、四向 `+` 選取框、靜態樹 Ghost 拖曳、左鍵框選＋右鍵平移＋拖曳抑止右鍵選單、`.mmap` 匯出相容性與左側順時針順序修正） | **已完成（已併 `main` 並推 `origin`）** | `9da939c` → `4afc23c` → `fd08108` → `1f01bed` → `37ed205` → `f612cdd` |
-| **Phase 3 (P3-B1)** | 2-row MindManager 風格分頁 Ribbon（`Home \| Format` 就地切換零抖動）、底部 32px Workbook `DocumentTabs`、Lazy `zh-TW`／`EN` 語系切換 | **已完成（已併 `main` 並推 `origin`）** | `60f0018` |
-| **Phase 3 (P3-B2)** | 28px 底部停駐 `<footer class="mm-statusbar">`＋Fit、`−`、20–300% 即時縮放滑桿、`+`、百分比／縮覽圖選單 | **已完成（已併 `main` 並推 `origin`）** | `1ea52c1` |
-| **Phase 3 (P3-B3)** | 5 區段分組主題右鍵選單（含 `插入母層主題` 與跨語系快捷鍵提示）、44px 精簡左側 Rail、繁中面板／右鍵選單補齊、`新增備註（便箋）` 自動聚焦文字區、`新增標註氣泡` 修復 `pointer-events` 並補齊拖曳移動與自動編輯 | **本分支已 Commit，待使用者確認後併 `main` 推 `origin`** | `feature/p3-b3-shell-polish` |
-| **插隊優先功能** | **MindManager 風格單檔離線互動式 HTML5 匯出**（升級 `src/io/interactiveHtml.ts`） | **下一步立即開始** | 詳見第 4 節 |
-| Phase 5 | 主題內容與格式（備註、連結、附件、圖片、標記、標籤） | 待排程 | `MINDMANAGER_PARITY_MATRIX.md` Area G |
-| Phase 6 | 結構物件（關聯線、邊界框、摘要括號、**MindManager 完整可長子節點之 Callout 主題**、浮動主題） | 待排程 | Area F（已記錄 MindManager 20.1.231 Callout 實機截圖觀測） |
-| Phase 7–9 | 版面／樣式繼承、任務／視圖、MMAP Compatibility Envelope & Preserve Unknown | 未授權／後續 | 依 `MINDLOOM_MASTER_PLAN.md` v2.0 |
+| **Phase 4** | 核心編輯／鍵盤／選取／拖曳對齊（`MM-BEH-001`、`MM-BEH-002`、單幀原子收合展開、四向 `+` 選取框、靜態樹 Ghost 拖曳、左鍵框選＋右鍵平移＋拖曳抑止右鍵選單、`.mmap` 左側順時針順序修正） | **已完成** | `9da939c` → `f612cdd` |
+| **Phase 3 (P3-B1 ~ P3-B3)** | MindManager 風格分頁 Ribbon、Workbook `DocumentTabs`、`zh-TW`/`EN` 語系、28px 底部 StatusBar、5 區段右鍵選單、44px 左側 Rail、備註自動聚焦、標註氣泡上緣錨點與自動讓位、浮動 Toast（零頁面跳動） | **已完成** | `60f0018` → `1ea52c1` → `b5954f8` → `c087565` |
+| **插隊功能：互動式 HTML5 匯出** | 單檔 100% 離線互動式 HTML5（與編輯器一致之向量樹枝樣式與配色主題、點擊節點立即滑出右側 Inspector 抽屜、抽屜開啟時小地圖自動左移避讓、全文搜尋、大綱、下鑽聚焦、安全 XSS 防護） | **已完成** | `5119a13` |
+| **插隊功能：展開層級＋版面穩健性** | MindManager 分支展開層級右鍵選單與 `Shift+Alt+0/1/2/./,` 快捷鍵；修正修改中心主題／輸入長文字即時編輯時的實測尺寸保留與即時重排 | **已完成** | `0845a37` → `a1edb0f` |
+| **Phase 5 (P5-B1)** | **完整遞迴 Callout 主題樹**＋**MindManager 貼上矩陣**＋**`.mmap` 實機保真修復**（詳見第 3 節） | **已完成（本次提交）** | `feature/p5-b1-callout-topics` 併入 `main` |
+| **Phase 5 (P5-B2)** | **關聯線（Relationship）完整性**（建立／選取／標籤編輯／雙向箭頭／線型線色／貝茲控制點拖曳與自動重算） | **下一步建議批次** | 詳見第 4 節 |
+| **Phase 5 (P5-B3 ~ B5)** | 邊界框（Boundary）、摘要括號（Summary）、浮動主題（Floating Topic） | 待排程 | `MINDMANAGER_PARITY_MATRIX.md` Area F |
+| Phase 6 | 主題樣式、格式與版面（Style Inheritance、Layout Variants） | 待排程 | `MINDLOOM_MASTER_PLAN.md` v2.0 |
+| Phase 7 | 主題內容功能（備註、連結、附件、圖片、圖示標記、標籤） | 待排程 | Area G |
+| Phase 8 | 任務／專案資訊與視圖（Task Info、Filter、Outline、Presentation） | 待排程 | Area H–J |
+| Phase 9–10 | MMAP Compatibility Envelope、Preserve Unknown 與 Oracle 驗證 | 未授權／後續 | 依 `MINDLOOM_MASTER_PLAN.md` v2.0 |
+| Stage C / Phase 11 | 未來功能發想清單：`IDEA-001` 共筆機制（RBAC／紀錄／預覽／Commit）、`IDEA-002` MCP 端口 | 已建檔追蹤 | `docs/product/FEATURE_IDEAS_BACKLOG.md` |
 
 ---
 
-## 3. 本次 P3-B3 最後一輪修復摘要（待使用者確認）
+## 3. 本次完成摘要（Phase 5 Batch 1 + `.mmap` 實機相容性修復）
 
-1. **`新增備註（便箋）` 自動聚焦**（`src/mindmap/FlowMindMap.tsx`）：
-   - 新增 `openAndFocusNote`，從右鍵選單、節點 📝 圖示或 `/note` 觸發時，開啟右側面板切到備註分頁並以雙 rAF 將鍵盤焦點與游標直接移入 `.mm-note-editor` 字尾。
-2. **`新增標註氣泡` 互動修復＋拖曳移動＋去混淆命名**（`src/mindmap/flow/Callouts.tsx`、`src/mindmap/FlowMindMap.tsx`、`src/i18n/zh-TW.ts`）：
-   - 修復 React Flow `.react-flow__viewport { pointer-events: none }` 導致氣泡完全無法互動的 Bug（補上 `pointerEvents: "auto"` 與 `zIndex`）。
-   - 支援建立後自動選取並進入全選編輯、滑鼠左鍵拖曳自由移動 `(dx, dy)`（單次 Undo）、雙擊編輯、點 `×` 或按 `Delete` 刪除、右鍵選單換色／刪除（補 `e.stopPropagation()`）。
-   - 繁體中文改為「新增備註（便箋）」與「新增標註氣泡」避免混淆。
-   - 另已將 MindManager 20.1.231 實機截圖中「標註可再長子主題與巢狀標註」的差異誠實記錄至 `docs/product/MINDMANAGER_PARITY_MATRIX.md`（Area F，列為 Phase 6 目標）。
-3. **驗證基線**：
-   - `corepack pnpm gate` 全綠：`tsc --noEmit`、`biome check .`、`knip`、`check-feature-coverage`、`vitest run --coverage`（**223/223 測試檔、2598 passed、3 skipped**）、`vite build`、`size-budget`。
-   - **First-load JS：`183.9 kB gz <= 184 kB`**（`zh-TW` lazy chunk `5.0 kB gz`，`FlowMindMap` lazy chunk `108.9 kB gz`）。
+### 3.1 MindManager 完整遞迴 Callout 主題樹（P5-B1）
+- **資料模型（`src/model/types.ts`）**：以向下相容方式擴充 `Callout`，支援 `children`、`collapsed`、巢狀 `callouts`、備註、連結、圖片、圖示、標籤、附件、樣式、任務資訊與 `side`。
+- **純函式遞迴引擎（`src/mindmap/flow/calloutTree.ts`）**：集中管理 Callout 樹之新增子主題／同層主題／巢狀 Callout、重新命名、刪除、收合展開、排序、縮排／凸排、拖曳換宿主、Inspector 屬性同步與剪貼簿轉換。
+- **投影與視覺對齊（`project.ts`、`floating.ts`、`TopicNode.tsx`、`layout.ts`、`exportSvg.ts`、`interactiveHtml*.ts`）**：
+  - 以真實 `TopicNode` 投影 Callout 及其子樹（移除舊版獨立覆蓋層 `Callouts.tsx`）。
+  - 繼承宿主所在左／右方向（左側節點的 Callout 往左生長），Callout 根節點僅顯示單一外側 `＋` 鈕，子節點顯示四向 `＋` 鈕。
+  - Callout 子樹連線樣式完全繼承地圖的 `connectorStyle`（`elbow`／`organic`／`curved`／`straight`），與主圖一致。
+  - 遞迴量測 `measureCalloutExtent`＋自動抬升避開宿主子節點與鄰近兄弟節點，確保零重疊（附壓力測試驗證）。
+  - SVG 與互動式 HTML5 匯出同步支援遞迴 Callout 樹。
+- **MindManager 貼上矩陣（`FlowMindMap.tsx`、`keyIntent.ts`、`messages.ts`、`zh-TW.ts`）**：
+  - `Ctrl/⌘+V`：維持原類型貼上（一般節點→一般節點；標註→標註）。
+  - `Ctrl/⌘+Shift+V`（`pasteAlternate`）：轉換成另一種（一般節點↔標註氣泡）。
+  - `Ctrl/⌘+Alt+V`（`pasteNextSibling`）：貼在同一層、緊接在目標節點正下方（支援主樹與 Callout 樹）。
+  - 右鍵選單同步補齊「貼上為標註／貼上為主題／貼上為下一主題」與 Callout 內子節點剪下／複製／貼上／複製一份。
+
+### 3.2 MindManager 20.1.231 實機 `.mmap` 匯出／匯入保真修復
+針對實機開啟匯出 `.mmap` 發現的三項問題完成修復並補齊單元／語料庫測試（`src/io/mmap.ts`、`src/import/mmap.ts`、`test/mmap.test.ts`、`test/mmap-corpus.test.ts`）：
+1. **標註氣泡匯出／匯入**：遞迴輸出符合 `MindManagerApplication.xsd` 順序之 `<ap:FloatingTopics>` 與 `<ap:CalloutFloatingTopicShape CalloutFloatingTopicShape="urn:mindjet:Capsule" .../>`（含偏移量、顏色、備註、圖示、連結、任務、標籤、子主題與巢狀標註）；匯入端同步遞迴還原。
+2. **關係線曲線與樣式**：輸出正確 XSD 元素順序之 `<ap:ConnectionGroup>`（含非零貝茲切線向量 `CX`/`CY` 與 `<ap:ConnectionStyle>` 箭頭）、`<ap:LineStyle>`、`<ap:AutoRoute>` 與 `<ap:RelationshipLineShape LineShape="urn:mindjet:Bezier"/>`。
+3. **節點與備註換行保留**：`esc()` 將 `\n` 編碼為 `&#xA;`、`\t` 編碼為 `&#x9;`（避免 XML 1.0 §3.3.3 屬性正規化將換行吞成空白），`parseMmap()` 開啟 `htmlEntities: true` 完整往返還原。
+
+### 3.3 驗證基線
+- `corepack pnpm gate` 全綠：`tsc --noEmit`、`biome check .`（548 檔 0 問題）、`knip`、`check-feature-coverage`、`vitest run --coverage`（**225/225 測試檔全過**）、`vite build`、`size-budget`。
+- **First-load JS：`183.7 kB gz <= 184.0 kB`**（仍保留 `0.3 kB` 餘裕）。
 
 ---
 
-## 4. 下一步重點任務：單檔離線互動式 HTML5 匯出
+## 4. 下一步建議：Phase 5 Batch 2（關聯線 Relationship 完整性）
 
-使用者明確要求在 Phase 3 收尾後，優先插入「**像 MindManager HTML5 的單一離線互動式 `.html` 匯出**」，並提供其先前開發的參考專案 `D:\git\xmind_to_HTML`（僅參考其模板架構與互動功能，**嚴禁把該資料夾內任何客戶檔案或隱私資料複製或提交到 Mindloom**）。
-
-### 規劃方向（直接升級現有 lazy chunk `src/io/interactiveHtml.ts`）
-- **首屏預算影響：0 bytes**（`src/useMapExports.ts` 已以 `await import("./io/interactiveHtml")` 動態載入）。
-- **核心功能對齊 `xmind_to_HTML` 並針對 Mindloom 強化**：
-  1. **100% 單檔離線、零 CDN／外部網路請求**，內嵌 CSS、互動向量 SVG 引擎 JS 與心智圖 JSON。
-  2. **即時向量畫布互動**：每個父節點外置 `−`／折疊子數徽章 `(N)` 開關；頂部 `L1`、`L2`、`L3`、`展開全部` 快捷層級控制。
-  3. **保留 Mindloom 真實版面與資料**：
-     - 保留第一層分支實際 `node.side`（`left`／`right`）與地圖目前方向（`side`／`right`／`left`），不硬套 `i % 2` 拆分。
-     - 保留初始 `collapsed` 狀態、自訂分支色（`style.branchColor`）、多行換行文字（`<tspan>`）、備註（Markdown／富文字）、標籤、多組超連結、標記，以及任務資訊（優先級／進度／起訖日期）。
-  4. **智慧全文搜尋（`Ctrl+F`）**：即時高亮、`1 / N` 計數、`Enter`／`Shift+Enter` 切換，自動展開折疊中的祖先節點並平滑居中聚焦。
-  5. **滑鼠游標錨點縮放（25%–400%）＋平滑拖曳漫遊**：底部控制列（`−`／`%`／`+`／適應視窗／置中／小地圖）。
-  6. **右側毛玻璃詳細資訊抽屜（Inspector Drawer）**：可點擊階層麵包屑、備註、標籤、超連結、任務資訊、子節點清單，以及 **🎯 聚焦下鑽模式（Focus / Drill-down）** 與頂部浮動麵包屑返回條。
-  7. **互動浮動小地圖（Minimap，支援點擊／拖曳定位）**＋**大綱檢視模式（Outline View）**＋**版面切換（雙側平衡／向右邏輯圖）**＋**4 款配色主題（預設 MindManager 經典藍、現代暗黑玻璃、簡約明亮白、溫暖雅緻）**＋**內建匯出 PNG／SVG／複製 Markdown**。
-  8. **嚴格安全性（XSS 防護）**：
-     - 全面改用 DOM API（`createElement`／`textContent`／`addEventListener`）取代原始字串拼接 `innerHTML` 與 inline `onclick`。
-     - 僅允許安全協定（`http:`／`https:`／`mailto:`），丟棄 `javascript:` 等危險協定。
-     - JSON 內嵌區將 `<` 轉義為 `\u003c`，確保 `<script>`／`</script>` 無法跳脫。
-     - 保留並擴充 `test/interactive-html.test.ts` 的安全性與離線零外部資源斷言。
-
-### 開始實作前需向使用者確認的 2 個小問題
-1. P3-B3 的「新增備註（便箋）」與「新增標註氣泡」測試是否 OK？可否現在將 `feature/p3-b3-shell-polish` 以 `--ff-only` 併入 `main` 並 Push 到 `origin`？
-2. 在匯出的互動式 HTML 中，偏向「**點任意節點立即滑出右側詳細資訊抽屜**」（同 `xmind_to_HTML`），還是「**僅在點備註／資訊圖示或雙擊節點時開啟抽屜**」？
+1. **請使用者驗證本次 `.mmap` 實機修復**：重新匯出含標註氣泡、關係線與多行換行文字的 `.mmap`，在 MindManager 20.1.231 開啟確認顯示是否正確。
+2. **進入 Phase 5 Batch 2（關聯線 Relationship）**：
+   - 先盤點現有關聯線實作（`src/mindmap/flow/Relationships.tsx`、`FlowMindMap.tsx`、`exportSvg.ts`、`interactiveHtml*.ts`）並依 `KEEP / ADAPT / EXTEND / REPLACE` 分類。
+   - 補足 MindManager 常用關聯線操作：從右鍵選單／工具列啟動連線模式、選取關聯線顯示控制點並可拖曳調整貝茲曲線、雙擊線段直接編輯標籤、設定起迄箭頭／線型（實線／虛線／點線）／線色、支援連到 Callout 節點與刪除。
+3. **後續批次順序**：P5-B3 邊界框（Boundary）→ P5-B4 摘要括號（Summary）→ P5-B5 浮動主題（Floating Topic）。
 
 ---
 
 ## 5. 新 Session 必守工程地雷與規範
 
-1. **First-load JS 預算只剩 `0.1 kB`（`183.9 / 184.0 kB`）**：
+1. **First-load JS 預算僅剩 `0.3 kB`（`183.7 / 184.0 kB`）**：
    - **絕對不要**在 eager entry 路徑新增程式碼（`src/App.tsx`、`src/components/Toolbar.tsx`、`src/Panels.tsx`、`src/mindmap/flow/ops.ts`、`src/i18n/core.ts`）。
-   - 新功能務必放在 lazy chunk（`src/io/interactiveHtml.ts`、`src/mindmap/FlowMindMap.tsx`、`src/mindmap/flow/*.ts`、`src/i18n/zh-TW.ts`、`src/design/editor.css`）。
+   - 新功能務必放在 lazy chunk（`src/mindmap/FlowMindMap.tsx`、`src/mindmap/flow/*.ts`、`src/io/*.ts`、`src/i18n/zh-TW.ts`、`src/design/editor.css`）。
 2. **Windows PowerShell 5.1 語法**：不可使用 `&&` 或 `||`，一律用 `;` 並檢查 `$LASTEXITCODE`。
 3. **i18n 測試守衛**：
    - `test/setup.ts` 固定 `setLocale("en")`，避免繁中 Windows 的 `navigator.languages` 導致測試漂移。
    - `src/components/Breadcrumb.tsx` 是 `test/i18n-pseudo-render.test.tsx` 的負對照組，切勿更動。
    - `CORE_EN`／`CANVAS_EN` 禁止重複英文字串與未引用鍵值；繁中翻譯放在 lazy `src/i18n/zh-TW.ts`。
-4. **`src/io/mmap.ts` 含合法 NUL byte (`\0`)**：讀取請用 PowerShell UTF-8，切勿破壞 `oidFor("\0mindmap-studio:map")`。
-5. **React Flow `<ViewportPortal>` 互動元素**：因 `.react-flow__viewport` 設了 `pointer-events: none`，任何可互動覆蓋物都必須明確設定 `pointerEvents: "auto"`。
+4. **`src/io/mmap.ts` 含合法 NUL byte (`\0`)**：切勿用會清除 NUL byte 的工具整檔覆寫，務必保留 `oidFor("\0mindmap-studio:map")`。
+5. **隱私與授權**：嚴禁提交任何真實使用者 `.mmap`／`.html`／`.xmind` 檔案、本機路徑或個資；僅推送 `origin`，永不推送 `upstream`。
 6. **品質門檻**：每次提交前必須完整通過 `corepack pnpm gate`，禁止弱化任何測試、覆蓋率門檻或預算上限。

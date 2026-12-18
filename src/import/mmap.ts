@@ -76,7 +76,10 @@ function asList<T>(x: T | T[] | undefined | null): T[] {
 function extractText(node: Xml): string {
   const t = node?.Text;
   if (!t) return "";
-  return String(t[`${ATTR}PlainText`] ?? t[`${ATTR}Text`] ?? t["#text"] ?? "");
+  return String(t[`${ATTR}PlainText`] ?? t[`${ATTR}Text`] ?? t["#text"] ?? "").replace(
+    /\r\n?/g,
+    "\n",
+  );
 }
 
 /** True for a MindManager boolean attribute ("true"/"1"). */
@@ -416,14 +419,23 @@ function isCalloutTopic(t: Xml): boolean {
 
 let calloutCounter = 0;
 /** Callouts are floating topics under a parent carrying CalloutFloatingTopicShape — lifted onto the
- *  parent node as annotation bubbles. (Their MindManager offsets are a different scale, so we stagger
- *  them with sensible defaults rather than reuse the raw offset.) */
+ *  parent node as Callout Topics, recursively preserving their child subtopics, nested callouts,
+ *  and topic metadata. (MindManager offsets use mm, so we stagger defaults cleanly.) */
 function extractCallouts(topic: Xml, ctx: ParseContext): Callout[] {
   const callouts: Callout[] = [];
   asList(topic?.FloatingTopics?.Topic)
     .filter(isCalloutTopic)
     .forEach((c, idx) => {
       const color = argbToHex(c?.Color?.[`${ATTR}FillColor`]);
+      const note = extractNote(c);
+      const url = c?.Hyperlink?.[`${ATTR}Url`];
+      const hyperlink = url && !isDangerousUrl(String(url)) ? String(url) : undefined;
+      const icons = extractIcons(c);
+      const tags = extractTags(c);
+      const task = extractTask(c);
+      const image = extractImage(c, ctx);
+      const children = asList(c?.SubTopics?.Topic).map((ch) => topicToNode(ch, ctx, 2));
+      const nested = extractCallouts(c, ctx);
       calloutCounter += 1;
       callouts.push({
         id: `c${calloutCounter}`,
@@ -431,8 +443,16 @@ function extractCallouts(topic: Xml, ctx: ParseContext): Callout[] {
         dx: 0,
         dy: -18 - idx * 44,
         ...(color ? { color } : {}),
+        ...(note ? { note } : {}),
+        ...(hyperlink ? { hyperlink } : {}),
+        ...(icons.length > 0 ? { icons } : {}),
+        ...(tags.length > 0 ? { tags } : {}),
+        ...(task ? { task } : {}),
+        ...(image ? { image } : {}),
+        ...(children.length > 0 ? { children } : {}),
+        ...(nested.length > 0 ? { callouts: nested } : {}),
       });
-      ctx.calloutCount += 1;
+      ctx.calloutCount += 1 + children.reduce((sum, ch) => sum + countNodes(ch), 0);
     });
   return callouts;
 }
@@ -541,7 +561,11 @@ function topicToNode(topic: Xml, ctx: ParseContext, depth = 0): MapNode {
  *  historical default ("to") when the file doesn't say. */
 function relArrow(cgs: Xml[]): CrossLink["arrow"] | undefined {
   const shapeOf = (cg: Xml) =>
-    String(cg?.Connection?.DefaultConnectionStyle?.[`${ATTR}ConnectionShape`] ?? "");
+    String(
+      cg?.ConnectionStyle?.[`${ATTR}ConnectionShape`] ??
+        cg?.Connection?.DefaultConnectionStyle?.[`${ATTR}ConnectionShape`] ??
+        "",
+    );
   const has = (s: string) => /arrow/i.test(s) && !/noarrow/i.test(s);
   const f = shapeOf(cgs[0]);
   const t = shapeOf(cgs[1]);
@@ -596,6 +620,7 @@ export function parseMmap(zipBytes: Uint8Array): MmapImportResult {
     ignoreAttributes: false,
     attributeNamePrefix: ATTR,
     removeNSPrefix: true,
+    htmlEntities: true,
   });
   const tree = parser.parse(xml);
 

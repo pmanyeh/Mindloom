@@ -1,0 +1,583 @@
+import { describe, expect, it } from "vitest";
+import { buildInteractiveHtml } from "../src/io/interactiveHtml";
+import {
+  addCalloutToTarget,
+  addChildInCallout,
+  addSiblingInCallout,
+  addSubtreeInCallout,
+  calloutToMapNodeFresh,
+  collectCalloutSubtreeIds,
+  duplicateInCallout,
+  findAnyCalloutHost,
+  findNodeOrCalloutAsMapNode,
+  indentInCallout,
+  insertParentInCallout,
+  isInsideCallout,
+  locateInCallouts,
+  mapNodeToCalloutClip,
+  moveCalloutById,
+  moveSiblingInCallout,
+  mutateCalloutTarget,
+  outdentInCallout,
+  pasteCalloutAsNextSibling,
+  pasteCalloutToTarget,
+  pasteNodesAsCallouts,
+  pasteSubtreeAsNextSibling,
+  removeInCallout,
+  renameInCallout,
+  reparentCalloutHost,
+  setCalloutColorById,
+  toggleCollapseInCallout,
+  walkAllCallouts,
+} from "../src/mindmap/flow/calloutTree";
+import {
+  collapseBranchDeep,
+  expandBranchToLevel,
+  expandNextLevel,
+} from "../src/mindmap/flow/expandLevels";
+import { buildFlowSvg } from "../src/mindmap/flow/exportSvg";
+import { branchRender, isTaperBranch } from "../src/mindmap/flow/floating";
+import { computeLayout, estimateSizeOf } from "../src/mindmap/flow/layout";
+import { project } from "../src/mindmap/flow/project";
+import { resolveSelectedNode, resolveSelectedOverlay } from "../src/mindmap/flow/selectionResolve";
+import type { MindMapDoc } from "../src/model/types";
+
+const baseDoc = (): MindMapDoc => ({
+  schemaVersion: 1,
+  id: "d1",
+  title: "Central",
+  root: {
+    id: "r",
+    topic: "Central",
+    children: [
+      { id: "a", topic: "Main A", children: [] },
+      { id: "b", topic: "Main B", children: [] },
+    ],
+  },
+  floatingTopics: [{ id: "f", topic: "Float", children: [] }],
+});
+
+describe("calloutTree recursive MindManager callout ops", () => {
+  it("creates callouts on main topics, floating topics, callouts, and callout children", () => {
+    const r1 = addCalloutToTarget(baseDoc(), "a", "Callout 1", "#cf4d0c");
+    const c1 = r1.selectId ?? "";
+    expect(c1).not.toBe("");
+    expect(isInsideCallout(r1.doc, c1)).toBe(true);
+    expect(isInsideCallout(r1.doc, "a")).toBe(false);
+
+    // Add child subtopic + grandchild to callout
+    const r2 = addChildInCallout(r1.doc, c1, "Sub 1");
+    const s1 = r2.selectId ?? "";
+    const r3 = addChildInCallout(r2.doc, s1, "Grand 1");
+    const g1 = r3.selectId ?? "";
+
+    // Nested callout directly on Callout 1 AND on its child Sub 1
+    const r4 = addCalloutToTarget(r3.doc, c1, "Nested on C1");
+    const nc1 = r4.selectId ?? "";
+    const r5 = addCalloutToTarget(r4.doc, s1, "Nested on S1");
+    const ns1 = r5.selectId ?? "";
+
+    // Floating topic callout
+    const r6 = addCalloutToTarget(r5.doc, "f", "Float callout");
+    const fc = r6.selectId ?? "";
+
+    expect(findAnyCalloutHost(r6.doc, c1)?.id).toBe(c1);
+    expect(findAnyCalloutHost(r6.doc, s1)?.id).toBe(s1);
+    expect(findAnyCalloutHost(r6.doc, "missing")).toBeNull();
+    expect(findNodeOrCalloutAsMapNode(r6.doc, c1)?.topic).toBe("Callout 1");
+    expect(findNodeOrCalloutAsMapNode(r6.doc, g1)?.topic).toBe("Grand 1");
+    expect(findNodeOrCalloutAsMapNode(r6.doc, "missing")).toBeNull();
+
+    const visited: string[] = [];
+    walkAllCallouts(r6.doc, (_hostId, c) => visited.push(c.id));
+    expect(visited).toEqual(expect.arrayContaining([c1, nc1, ns1, fc]));
+  });
+
+  it("supports sibling creation, parent insertion, rename, reorder, indent, outdent, and metadata mutations", () => {
+    const r1 = addCalloutToTarget(baseDoc(), "a", "C1");
+    const c1 = r1.selectId ?? "";
+    // Sibling of a callout root adds another callout on the same host
+    const r2 = addSiblingInCallout(r1.doc, c1, "C2");
+    const c2 = r2.selectId ?? "";
+    expect(r2.doc.root.children[0].callouts?.map((c) => c.id)).toEqual([c1, c2]);
+
+    // Sibling before
+    const r2b = addSiblingInCallout(r2.doc, c2, "C1.5", true);
+    expect(r2b.doc.root.children[0].callouts).toHaveLength(3);
+
+    // Move sibling up/down on callouts
+    const movedUp = moveSiblingInCallout(r2.doc, c2, "up");
+    expect(movedUp.doc.root.children[0].callouts?.map((c) => c.id)).toEqual([c2, c1]);
+    expect(moveSiblingInCallout(movedUp.doc, c2, "up").doc).toBe(movedUp.doc); // already first
+
+    // Children inside callout
+    const r3 = addChildInCallout(r1.doc, c1, "Sub 1");
+    const s1 = r3.selectId ?? "";
+    const r4 = addSiblingInCallout(r3.doc, s1, "Sub 2");
+    const s2 = r4.selectId ?? "";
+
+    // Insert parent above callout child (no-op on callout root)
+    expect(insertParentInCallout(r4.doc, c1, "X").doc).toBe(r4.doc);
+    const r5 = insertParentInCallout(r4.doc, s2, "Mid");
+    const mid = r5.selectId ?? "";
+    expect(findNodeOrCalloutAsMapNode(r5.doc, mid)?.children[0].id).toBe(s2);
+
+    // Indent / outdent callout children
+    const ind = indentInCallout(r4.doc, s2);
+    expect(findNodeOrCalloutAsMapNode(ind.doc, s1)?.children[0].id).toBe(s2);
+    const out = outdentInCallout(ind.doc, s2);
+    expect(findNodeOrCalloutAsMapNode(out.doc, c1)?.children.map((x) => x.id)).toEqual([s1, s2]);
+    // Direct child of callout root cannot outdent further
+    expect(outdentInCallout(out.doc, s1).doc).toBe(out.doc);
+
+    // Rename callout root & child
+    const rn1 = renameInCallout(r4.doc, c1, "Renamed C1", "<b>Renamed C1</b>");
+    expect(findNodeOrCalloutAsMapNode(rn1.doc, c1)?.topic).toBe("Renamed C1");
+    expect(findNodeOrCalloutAsMapNode(rn1.doc, c1)?.topicRich).toBe("<b>Renamed C1</b>");
+    const rn2 = renameInCallout(rn1.doc, s1, "Renamed S1");
+    expect(findNodeOrCalloutAsMapNode(rn2.doc, s1)?.topic).toBe("Renamed S1");
+
+    // Mutate metadata (note/icons) + colour + move offset
+    const m1 = mutateCalloutTarget(rn2.doc, c1, (t) => {
+      t.note = "Important note";
+      t.icons = ["flag-red"];
+      return true;
+    });
+    expect(resolveSelectedNode(m1.doc, c1)).toEqual({
+      id: c1,
+      topic: "Renamed C1",
+      note: "Important note",
+    });
+    expect(resolveSelectedOverlay(m1.doc, { kind: "callout", id: c1 })?.label).toBe("Renamed C1");
+    expect(mutateCalloutTarget(m1.doc, c1, () => false).doc).toBe(m1.doc);
+
+    const col = setCalloutColorById(m1.doc, c1, "#3f6fb0");
+    expect(locateInCallouts(col.doc, c1)?.kind).toBe("callout");
+    const mv = moveCalloutById(col.doc, c1, 45, -60);
+    expect(moveCalloutById(mv.doc, c1, 45, -60).doc).toBe(mv.doc); // same offset no-op
+    expect(mv.doc.root.children[0].callouts?.[0]).toMatchObject({ dx: 45, dy: -60 });
+  });
+
+  it("reparents callouts across hosts with cycle guard, pastes with fresh IDs, and prunes dangling links on delete", () => {
+    const r1 = addCalloutToTarget(baseDoc(), "a", "Parent C", "#c2701a");
+    const c1 = r1.selectId ?? "";
+    const r2 = addChildInCallout(r1.doc, c1, "Child 1");
+    const s1 = r2.selectId ?? "";
+    const r3 = addCalloutToTarget(r2.doc, c1, "Nested C");
+    const nc1 = r3.selectId ?? "";
+
+    // Cannot reparent onto self, current host, or own descendant
+    expect(reparentCalloutHost(r3.doc, c1, c1).doc).toBe(r3.doc);
+    expect(reparentCalloutHost(r3.doc, c1, "a").doc).toBe(r3.doc);
+    expect(reparentCalloutHost(r3.doc, c1, s1).doc).toBe(r3.doc);
+    expect(reparentCalloutHost(r3.doc, c1, nc1).doc).toBe(r3.doc);
+
+    // Reparent onto Main B carries full subtree
+    const rep = reparentCalloutHost(r3.doc, c1, "b");
+    expect(rep.doc.root.children[0].callouts).toBeUndefined();
+    const movedCallout = rep.doc.root.children[1].callouts?.[0];
+    expect(movedCallout?.id).toBe(c1);
+    if (!movedCallout) throw new Error("expected moved callout");
+    expect(collectCalloutSubtreeIds(movedCallout)).toEqual(new Set([c1, s1, nc1]));
+
+    // Paste onto Main A mints fresh IDs for callout, children, and nested callouts
+    const pasted = pasteCalloutToTarget(rep.doc, "a", movedCallout);
+    const pId = pasted.selectId ?? "";
+    expect(pId).not.toBe(c1);
+    const pastedCallout = pasted.doc.root.children[0].callouts?.[0];
+    expect(pastedCallout?.children?.[0].id).not.toBe(s1);
+    expect(pastedCallout?.callouts?.[0].id).not.toBe(nc1);
+
+    // Graft copied MapNode subtrees under a Callout root AND under a Callout child, plus duplicate
+    expect(addSubtreeInCallout(rep.doc, c1, []).doc).toBe(rep.doc);
+    expect(
+      addSubtreeInCallout(rep.doc, "missing", [{ id: "x", topic: "X", children: [] }]).doc,
+    ).toBe(rep.doc);
+    expect(duplicateInCallout(rep.doc, "missing").doc).toBe(rep.doc);
+    const graftedOnRoot = addSubtreeInCallout(rep.doc, c1, [
+      { id: "orig", topic: "Grafted", children: [{ id: "orig-c", topic: "Inner", children: [] }] },
+    ]);
+    const gId = graftedOnRoot.selectId ?? "";
+    expect(gId).not.toBe("orig");
+    expect(findNodeOrCalloutAsMapNode(graftedOnRoot.doc, gId)?.children[0].topic).toBe("Inner");
+    const graftedOnChild = addSubtreeInCallout(graftedOnRoot.doc, s1, [
+      { id: "sub-x", topic: "Under Child", children: [] },
+    ]);
+    expect(findNodeOrCalloutAsMapNode(graftedOnChild.doc, s1)?.children[0].topic).toBe(
+      "Under Child",
+    );
+    const dupChild = duplicateInCallout(graftedOnChild.doc, s1);
+    expect(dupChild.selectId).not.toBe(s1);
+    expect(findNodeOrCalloutAsMapNode(dupChild.doc, c1)?.children).toHaveLength(3);
+    const dupRoot = duplicateInCallout(dupChild.doc, c1);
+    expect(dupRoot.selectId).not.toBe(c1);
+    expect(dupRoot.doc.root.children[1].callouts).toHaveLength(2);
+
+    // MindManager paste conversions: branch ↔ callout & paste-as-next-sibling across all host kinds
+    expect(pasteNodesAsCallouts(rep.doc, "a", []).doc).toBe(rep.doc);
+    expect(pasteSubtreeAsNextSibling(rep.doc, "a", []).doc).toBe(rep.doc);
+    expect(
+      pasteSubtreeAsNextSibling(rep.doc, "missing", [{ id: "x", topic: "X", children: [] }]).doc,
+    ).toBe(rep.doc);
+    const branchClip = {
+      id: "src-1",
+      topic: "Branch Topic",
+      note: "memo",
+      children: [{ id: "src-c", topic: "Leaf", children: [] }],
+    };
+    const asCallout = pasteNodesAsCallouts(rep.doc, "a", [branchClip]);
+    expect(asCallout.doc.root.children[0].callouts?.[0]).toMatchObject({
+      text: "Branch Topic",
+      note: "memo",
+    });
+    expect(asCallout.doc.root.children[0].callouts?.[0]?.children?.[0]?.topic).toBe("Leaf");
+    const backToNode = calloutToMapNodeFresh(mapNodeToCalloutClip(branchClip));
+    expect(backToNode.topic).toBe("Branch Topic");
+    expect(backToNode.children[0].id).not.toBe("src-c");
+
+    // Paste as next sibling on root (appends child), root child (preserves side), floating topic,
+    // callout root (adds sibling callout), and callout child (inserts sibling child)
+    const nextOnRoot = pasteSubtreeAsNextSibling(rep.doc, "r", [branchClip]);
+    expect(nextOnRoot.doc.root.children.at(-1)?.topic).toBe("Branch Topic");
+    const sidedDoc: MindMapDoc = {
+      ...rep.doc,
+      root: {
+        ...rep.doc.root,
+        children: [
+          { ...rep.doc.root.children[0], side: "left" },
+          ...rep.doc.root.children.slice(1),
+        ],
+      },
+    };
+    const nextOnSided = pasteSubtreeAsNextSibling(sidedDoc, "a", [branchClip]);
+    expect(nextOnSided.doc.root.children[1]).toMatchObject({ topic: "Branch Topic", side: "left" });
+    const nextOnFloat = pasteSubtreeAsNextSibling(rep.doc, "f", [branchClip]);
+    expect(nextOnFloat.doc.floatingTopics).toHaveLength(2);
+    const nextOnCalloutRoot = pasteSubtreeAsNextSibling(rep.doc, c1, [branchClip]);
+    expect(nextOnCalloutRoot.doc.root.children[1].callouts).toHaveLength(2);
+    const nextOnCalloutChild = pasteSubtreeAsNextSibling(rep.doc, s1, [branchClip]);
+    expect(nextOnCalloutChild.doc.root.children[1].callouts?.[0]?.children).toHaveLength(2);
+    const calloutNextOnCallout = pasteCalloutAsNextSibling(rep.doc, c1, { text: "Sib C" });
+    expect(calloutNextOnCallout.doc.root.children[1].callouts).toHaveLength(2);
+    const calloutNextOnTopic = pasteCalloutAsNextSibling(rep.doc, "a", { text: "Sib Topic" });
+    expect(calloutNextOnTopic.doc.root.children[1].topic).toBe("Sib Topic");
+
+    // Delete callout child + callout root prunes dangling links/boundaries/summaries
+    const withLink: MindMapDoc = {
+      ...rep.doc,
+      links: [{ id: "l1", from: "a", to: s1 }],
+      boundaries: [{ id: "bd1", nodeIds: [s1] }],
+      summaries: [{ id: "sm1", nodeIds: [c1] }],
+    };
+    const delChild = removeInCallout(withLink, s1);
+    expect(delChild.doc.links).toBeUndefined();
+    expect(delChild.doc.boundaries).toBeUndefined();
+    expect(delChild.selectId).toBe(c1);
+
+    const delCallout = removeInCallout(delChild.doc, c1);
+    expect(delCallout.doc.root.children[1].callouts).toBeUndefined();
+    expect(delCallout.doc.summaries).toBeUndefined();
+    expect(delCallout.selectId).toBe("b");
+  });
+
+  it("toggles collapse and supports MindManager Expand Levels on callout trees", () => {
+    const r1 = addCalloutToTarget(baseDoc(), "a", "C1");
+    const c1 = r1.selectId ?? "";
+    const r2 = addChildInCallout(r1.doc, c1, "Sub 1");
+    const s1 = r2.selectId ?? "";
+    const r3 = addChildInCallout(r2.doc, s1, "Leaf 1");
+
+    const folded = toggleCollapseInCallout(r3.doc, c1);
+    expect(folded.doc.root.children[0].callouts?.[0].collapsed).toBe(true);
+
+    const lvl1 = expandBranchToLevel(folded.doc, c1, 1);
+    expect(lvl1.doc.root.children[0].callouts?.[0].collapsed).toBe(false);
+    expect(lvl1.doc.root.children[0].callouts?.[0].children?.[0].collapsed).toBe(true);
+
+    const next = expandNextLevel(lvl1.doc, c1);
+    expect(next.doc.root.children[0].callouts?.[0].children?.[0].collapsed).toBe(false);
+
+    const deep = collapseBranchDeep(next.doc, c1);
+    expect(deep.doc.root.children[0].callouts?.[0].collapsed).toBe(true);
+    expect(deep.doc.root.children[0].callouts?.[0].children?.[0].collapsed).toBe(true);
+  });
+});
+
+describe("callout topic projection, layout, SVG export, and interactive HTML5 export", () => {
+  it("projects callout trees as real TopicNodes + calloutStem edges and lays them out with headroom", () => {
+    const r1 = addCalloutToTarget(baseDoc(), "a", "Top Callout", "#cf4d0c");
+    const c1 = r1.selectId ?? "";
+    const r2 = addChildInCallout(r1.doc, c1, "Callout Child 1");
+    const s1 = r2.selectId ?? "";
+    const r3 = addChildInCallout(r2.doc, c1, "Callout Child 2");
+    const s2 = r3.selectId ?? "";
+    const r4 = addCalloutToTarget(r3.doc, c1, "Nested Callout");
+    const nc1 = r4.selectId ?? "";
+
+    const proj = project({ ...r4.doc, meta: { connectorStyle: "elbow" } });
+    const cNode = proj.nodes.find((n) => n.id === c1);
+    const s1Node = proj.nodes.find((n) => n.id === s1);
+    const ncNode = proj.nodes.find((n) => n.id === nc1);
+    expect(cNode?.data.isCallout).toBe(true);
+    expect(cNode?.data.calloutHostId).toBe("a");
+    expect(s1Node?.data.inCallout).toBe(true);
+    expect(ncNode?.data.calloutHostId).toBe(c1);
+    // Callout child branches inherit the map's connectorStyle (e.g. elbow) rather than forcing curved
+    const childEdge = proj.edges.find((e) => e.source === c1 && e.target === s1);
+    expect(childEdge?.data?.connectorStyle).toBe("elbow");
+
+    const stemEdge = proj.edges.find((e) => e.source === "a" && e.target === c1);
+    expect(stemEdge?.data?.calloutStem).toBe(true);
+    expect(isTaperBranch(stemEdge?.data ?? {})).toBe(false);
+
+    const stemPaint = branchRender(
+      { cx: 100, cy: 100, w: 80, h: 30 },
+      { cx: 100, cy: 40, w: 70, h: 26 },
+      "top",
+      { calloutStem: true, branchColor: "#cf4d0c" },
+    );
+    expect(stemPaint.stroke).toBe("#cf4d0c");
+    expect(stemPaint.d).toContain("M ");
+
+    const sizeOf = estimateSizeOf(proj.nodes);
+    const pos = computeLayout(proj.nodes, proj.edges, sizeOf, "side");
+    const aPos = pos.get("a");
+    const cPos = pos.get(c1);
+    const s1Pos = pos.get(s1);
+    const s2Pos = pos.get(s2);
+    const ncPos = pos.get(nc1);
+    if (!aPos || !cPos || !s1Pos || !s2Pos || !ncPos) throw new Error("expected layout positions");
+    // Callout sits above host A; nested callout sits above C1; children sit to the right of C1
+    expect(cPos.y).toBeLessThan(aPos.y);
+    expect(ncPos.y).toBeLessThan(cPos.y);
+    expect(s1Pos.x).toBeGreaterThan(cPos.x);
+    expect(s2Pos.y).toBeGreaterThan(s1Pos.y);
+
+    // Collapsing callout hides its children while keeping the callout itself visible
+    const collapsed = toggleCollapseInCallout(r4.doc, c1).doc;
+    const projCollapsed = project(collapsed);
+    expect(projCollapsed.nodes.some((n) => n.id === c1)).toBe(true);
+    expect(projCollapsed.nodes.some((n) => n.id === s1)).toBe(false);
+
+    // SVG export with live rects renders projected callout nodes cleanly without duplicate legacy bubbles
+    const rects = new Map(
+      proj.nodes.map((n) => {
+        const p = pos.get(n.id) ?? { x: 0, y: 0 };
+        const s = sizeOf(n.id);
+        return [n.id, { x: p.x, y: p.y, w: s.width, h: s.height }];
+      }),
+    );
+    const svg = buildFlowSvg(r4.doc, rects, ["#3b82c4"], {});
+    expect(svg).toContain("Top Callout");
+    expect(svg).toContain("Callout Child 1");
+    expect(svg).toContain("Nested Callout");
+
+    // Interactive HTML5 export serializes recursive callout children & nested callouts
+    const html = buildInteractiveHtml(r4.doc);
+    expect(html).toContain("Top Callout");
+    expect(html).toContain("Callout Child 1");
+    expect(html).toContain("Nested Callout");
+  });
+
+  it("handles deep callout subtrees, left-side/below callouts, and unknown-id no-op guards cleanly", () => {
+    const doc = baseDoc();
+    expect(addCalloutToTarget(doc, "missing").doc).toBe(doc);
+    expect(pasteCalloutToTarget(doc, "missing", { text: "x" }).doc).toBe(doc);
+    expect(addChildInCallout(doc, "missing").doc).toBe(doc);
+    expect(addSiblingInCallout(doc, "missing").doc).toBe(doc);
+    expect(renameInCallout(doc, "missing", "x").doc).toBe(doc);
+    expect(removeInCallout(doc, "missing").doc).toBe(doc);
+    expect(toggleCollapseInCallout(doc, "missing").doc).toBe(doc);
+    expect(moveCalloutById(doc, "missing", 1, 1).doc).toBe(doc);
+    expect(setCalloutColorById(doc, "missing", "#f00").doc).toBe(doc);
+    expect(reparentCalloutHost(doc, "missing", "a").doc).toBe(doc);
+    expect(mutateCalloutTarget(doc, "missing", () => true).doc).toBe(doc);
+    expect(moveSiblingInCallout(doc, "missing", "down").doc).toBe(doc);
+    expect(indentInCallout(doc, "missing").doc).toBe(doc);
+    expect(outdentInCallout(doc, "missing").doc).toBe(doc);
+
+    // Rich callout with grandchildren, nested callout on child, left-side & below offsets
+    const r1 = addCalloutToTarget(doc, "a", "Deep C", "#cf4d0c");
+    const c1 = r1.selectId ?? "";
+    const r2 = addChildInCallout(r1.doc, c1, "Sub A");
+    const sA = r2.selectId ?? "";
+    const r3 = addChildInCallout(r2.doc, sA, "Grand A1");
+    const g1 = r3.selectId ?? "";
+    const r4 = addChildInCallout(r3.doc, sA, "Grand A2");
+    const g2 = r4.selectId ?? "";
+    // Outdent grandchild up to sibling of Sub A, and toggle collapse on leaf vs branch
+    expect(toggleCollapseInCallout(r4.doc, g1).doc).toBe(r4.doc);
+    const sAFold = toggleCollapseInCallout(r4.doc, sA);
+    expect(findNodeOrCalloutAsMapNode(sAFold.doc, sA)?.collapsed).toBe(true);
+    const outG = outdentInCallout(r4.doc, g2);
+    expect(findNodeOrCalloutAsMapNode(outG.doc, c1)?.children.map((x) => x.id)).toContain(g2);
+
+    // Move callout below host + far horizontal stem geometry
+    const belowDoc = moveCalloutById(r4.doc, c1, 180, 90).doc;
+    const styled = mutateCalloutTarget(belowDoc, c1, (t) => {
+      t.side = "left";
+      t.note = "N";
+      t.hyperlink = "https://example.com";
+      t.tags = ["t1"];
+      t.task = { priority: 1, progress: 0.5 };
+      return true;
+    }).doc;
+    const pastedRich = pasteCalloutToTarget(
+      styled,
+      "b",
+      styled.root.children[0].callouts?.[0] ?? { text: "x" },
+    );
+    expect(pastedRich.doc.root.children[1].callouts?.[0]).toMatchObject({
+      side: "left",
+      note: "N",
+      hyperlink: "https://example.com",
+      tags: ["t1"],
+    });
+
+    const proj = project(styled);
+    const pos = computeLayout(proj.nodes, proj.edges, estimateSizeOf(proj.nodes), "freeform");
+    expect(pos.get(c1)).toBeTruthy();
+    expect(pos.get(g1)).toBeTruthy();
+
+    // Callout on a left-side host inherits left growth direction (child sits to the left of callout)
+    const leftDoc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "left-co",
+      title: "Central",
+      root: {
+        id: "r",
+        topic: "Central",
+        children: [{ id: "L", topic: "Left Main", side: "left", children: [] }],
+      },
+    };
+    const lr1 = addCalloutToTarget(leftDoc, "L", "1");
+    const lc1 = lr1.selectId ?? "";
+    const lr2 = addChildInCallout(lr1.doc, lc1, "22");
+    const ls1 = lr2.selectId ?? "";
+    const leftProj = project(lr2.doc);
+    const lcNode = leftProj.nodes.find((n) => n.id === lc1);
+    expect(lcNode?.data.side).toBe("left");
+    expect(lcNode?.data.tipLeft).toBe(true);
+    const leftPos = computeLayout(
+      leftProj.nodes,
+      leftProj.edges,
+      estimateSizeOf(leftProj.nodes),
+      "side",
+    );
+    expect(leftPos.get(ls1)?.x ?? 0).toBeLessThan(leftPos.get(lc1)?.x ?? 0);
+
+    // Far-horizontal + below calloutStem geometry in branchRender
+    const farStem = branchRender(
+      { cx: 100, cy: 100, w: 60, h: 30 },
+      { cx: 280, cy: 180, w: 60, h: 26 },
+      "right",
+      { calloutStem: true, branchColor: "#cf4d0c" },
+    );
+    expect(farStem.stroke).toBe("#cf4d0c");
+    const belowStem = branchRender(
+      { cx: 100, cy: 100, w: 60, h: 30 },
+      { cx: 110, cy: 180, w: 60, h: 26 },
+      "bottom",
+      { calloutStem: true, branchColor: "#cf4d0c" },
+    );
+    expect(belowStem.d).toContain("115"); // bottom edge of parent (100 + 30/2 = 115)
+  });
+
+  it("reserves exact headroom and lifts nested callouts with tall child subtrees so zero boxes overlap", () => {
+    // Reproduces the exact nested callout stress case:
+    // Main A (2 children) sits directly above Main B (1 child + Note1 -> Note2 -> 3 children,
+    // where middle child itself hosts Note3 -> Note4, each with a child).
+    const stressDoc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "stress-co",
+      title: "Central",
+      root: {
+        id: "r",
+        topic: "Central",
+        children: [
+          {
+            id: "a",
+            topic: "a",
+            side: "right",
+            children: [
+              { id: "a1", topic: "副主題", children: [] },
+              { id: "a2", topic: "副主題", children: [] },
+            ],
+          },
+          {
+            id: "b",
+            topic: "主要主題",
+            side: "right",
+            children: [{ id: "b1", topic: "副主題", children: [] }],
+            callouts: [
+              {
+                id: "n1",
+                text: "Note",
+                dx: 0,
+                dy: -22,
+                callouts: [
+                  {
+                    id: "n2",
+                    text: "Note",
+                    dx: 0,
+                    dy: -22,
+                    children: [
+                      { id: "s1", topic: "副主題", children: [] },
+                      {
+                        id: "s2",
+                        topic: "副主題",
+                        children: [{ id: "s2a", topic: "副主題", children: [] }],
+                        callouts: [
+                          {
+                            id: "n3",
+                            text: "Note",
+                            dx: 0,
+                            dy: -22,
+                            children: [{ id: "n3a", topic: "副主題", children: [] }],
+                            callouts: [
+                              {
+                                id: "n4",
+                                text: "Note",
+                                dx: 0,
+                                dy: -22,
+                                children: [{ id: "n4a", topic: "副主題", children: [] }],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                      { id: "s3", topic: "副主題", children: [] },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const proj = project(stressDoc);
+    const sizeOf = estimateSizeOf(proj.nodes);
+    const pos = computeLayout(proj.nodes, proj.edges, sizeOf, "side");
+
+    // Verify ZERO pairwise bounding-box overlap across EVERY node in the entire map!
+    const boxes = proj.nodes.map((n) => {
+      const p = pos.get(n.id);
+      const s = sizeOf(n.id);
+      if (!p) throw new Error(`missing pos for ${n.id}`);
+      return { id: n.id, x1: p.x, y1: p.y, x2: p.x + s.width, y2: p.y + s.height };
+    });
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const A = boxes[i];
+        const B = boxes[j];
+        const overlapX = Math.min(A.x2, B.x2) - Math.max(A.x1, B.x1);
+        const overlapY = Math.min(A.y2, B.y2) - Math.max(A.y1, B.y1);
+        expect(
+          overlapX > 0 && overlapY > 0,
+          `overlap between ${A.id} and ${B.id} (${overlapX}x${overlapY})`,
+        ).toBe(false);
+      }
+    }
+  });
+});

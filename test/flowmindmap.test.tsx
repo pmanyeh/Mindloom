@@ -255,14 +255,22 @@ describe("FlowMindMap canvas", () => {
     onChange.mockClear();
     run(() => fireEvent.keyDown(document, { key: "d", ctrlKey: true }));
     expect((onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children).toHaveLength(3);
-    // Ctrl+Shift+V pastes the copied branch UNDER the selection → "a" gains a child (a1 + paste).
+    // Ctrl+Shift+V converts the copied branch into a Callout on "a" (MindManager "Paste as callout").
     run(() => h.focusNode("a"));
     onChange.mockClear();
     run(() => fireEvent.keyDown(document, { key: "v", ctrlKey: true, shiftKey: true }));
-    const a = (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children.find(
+    const aAfterAlt = (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children.find(
       (n) => n.id === "a",
     );
-    expect(a?.children.length).toBeGreaterThanOrEqual(2);
+    expect(aAfterAlt?.callouts).toHaveLength(1);
+    expect(aAfterAlt?.callouts?.[0]?.text).toBe("Alpha");
+    // Ctrl+Alt+V pastes the copied branch as the next sibling right below "a".
+    run(() => h.focusNode("a"));
+    onChange.mockClear();
+    run(() => fireEvent.keyDown(document, { key: "v", ctrlKey: true, altKey: true }));
+    const afterNextSib = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterNextSib.root.children).toHaveLength(4);
+    expect(afterNextSib.root.children[1]?.topic).toBe("Alpha");
     // Ctrl+X cuts "b" to the branch clipboard and removes it; Ctrl+Z restores it in one step.
     run(() => h.focusNode("b"));
     onChange.mockClear();
@@ -1786,7 +1794,8 @@ describe("FlowMindMap canvas", () => {
       // Two rAF ticks settle the deferred focus into `.mm-note-editor`.
       await waitFor(() => expect(document.activeElement).toBe(noteBox));
 
-      // Right-click "a" → Add callout → bubble opts back into pointer-events, enters edit, drags & deletes.
+      // Right-click "a" → Add callout → spawns as a real Callout TopicNode, enters inline edit,
+      // grows a child subtopic + nested callout, and deletes cleanly.
       run(() => fireEvent.contextMenu(nodeEl(container, "a")));
       run(() => fireEvent.click(within(openMenu() as HTMLElement).getByText("Add callout")));
       const docWithCallout = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
@@ -1794,31 +1803,27 @@ describe("FlowMindMap canvas", () => {
       expect(cid).not.toBe("");
       const bubble = container.querySelector(`[data-mm-callout="${cid}"]`) as HTMLElement;
       expect(bubble).toBeTruthy();
-      expect(bubble.style.pointerEvents).toBe("auto");
 
-      // Commit the auto-opened editor with custom text.
-      const ta = bubble.querySelector("textarea") as HTMLTextAreaElement;
-      expect(ta).toBeTruthy();
+      // Commit the auto-opened inline contentEditable with custom text.
+      const editable = bubble.querySelector('[contenteditable="true"]') as HTMLElement;
+      expect(editable).toBeTruthy();
       run(() => {
-        ta.value = "Updated callout";
-        fireEvent.keyDown(ta, { key: "Enter" });
+        editable.textContent = "Updated callout";
+        fireEvent.keyDown(editable, { key: "Enter" });
       });
       expect(
         (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].callouts?.[0]?.text,
       ).toBe("Updated callout");
 
-      // Drag the bubble to move its (dx, dy) offset.
-      const before = (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].callouts?.[0];
-      run(() => fireEvent.mouseDown(bubble, { button: 0, clientX: 100, clientY: 100 }));
-      run(() => fireEvent.mouseMove(window, { clientX: 160, clientY: 140 }));
-      run(() => fireEvent.mouseUp(window, { clientX: 160, clientY: 140 }));
-      const moved = (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].callouts?.[0];
-      expect(moved?.dx).toBeGreaterThan((before?.dx ?? 0) + 40);
-      expect(moved?.dy).toBeGreaterThan((before?.dy ?? 0) + 25);
+      // Add a child subtopic to the callout via its right-click menu.
+      run(() => fireEvent.contextMenu(nodeEl(container, cid)));
+      run(() => fireEvent.click(within(openMenu() as HTMLElement).getByText("Add child")));
+      const withSub = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+      expect(withSub.root.children[0].callouts?.[0]?.children).toHaveLength(1);
 
-      // Click × deletes the callout cleanly.
-      const delBtn = within(bubble).getByTitle("Delete callout");
-      run(() => fireEvent.click(delBtn));
+      // Select the callout and press Delete → removes the callout cleanly.
+      run(() => fireEvent.click(nodeEl(container, cid)));
+      run(() => fireEvent.keyDown(document, { key: "Delete" }));
       expect(
         (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].callouts,
       ).toBeUndefined();
@@ -1947,5 +1952,120 @@ describe("FlowMindMap canvas", () => {
     const afterDeep = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
     expect(afterDeep.root.children[0].collapsed).toBe(true);
     expect(afterDeep.root.children[0].children[0].collapsed).toBe(true);
+  });
+
+  it("P5-B1: supports inspector edits, colour, keyboard child/sibling, and collapse on Callout Topics", () => {
+    const withCo: MindMapDoc = {
+      schemaVersion: 1,
+      id: "co-full",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            callouts: [{ id: "c1", text: "Note C1", dx: 0, dy: -22 }],
+            children: [],
+          },
+        ],
+      },
+    };
+    const { container, ref, onChange } = mount(withCo);
+    run(() => fireEvent.click(nodeEl(container, "c1")));
+
+    // Inspector metadata mutations on selected Callout Topic
+    run(() => ref.current?.setSelectedNote("Callout note"));
+    run(() => ref.current?.toggleSelectedIcon("flag-red"));
+    run(() => ref.current?.setSelectedTags(["urgent"]));
+    run(() => ref.current?.setSelectedHyperlink("https://example.com"));
+    run(() => ref.current?.setSelectedStyle({ fontWeight: "bold" }));
+    run(() => ref.current?.setSelectedBranchColor("#3f6fb0"));
+    run(() => ref.current?.setSelectedPriority(1));
+    run(() => ref.current?.setSelectedProgress(0.5));
+    run(() => ref.current?.setSelectedDue("2026-12-31"));
+    run(() => ref.current?.setSelectedStart("2026-12-01"));
+
+    const afterMeta = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    const c1 = afterMeta.root.children[0].callouts?.[0];
+    expect(c1).toMatchObject({
+      note: "Callout note",
+      icons: ["flag-red"],
+      tags: ["urgent"],
+      hyperlink: "https://example.com",
+      color: "#3f6fb0",
+      style: { fontWeight: "bold" },
+      task: { priority: 1, progress: 0.5, due: "2026-12-31", start: "2026-12-01" },
+    });
+
+    // Clear metadata fields back to empty
+    run(() => ref.current?.setSelectedNote(""));
+    run(() => ref.current?.toggleSelectedIcon("flag-red"));
+    run(() => ref.current?.setSelectedTags([]));
+    run(() => ref.current?.setSelectedHyperlink(""));
+    run(() => ref.current?.setSelectedStyle({ fontWeight: undefined }));
+    run(() => ref.current?.setSelectedPriority(undefined));
+    run(() => ref.current?.setSelectedProgress(undefined));
+    run(() => ref.current?.setSelectedDue(""));
+    run(() => ref.current?.setSelectedStart(""));
+
+    // Keyboard Insert adds a child subtopic to the Callout; Enter adds a sibling subtopic
+    run(() => fireEvent.keyDown(document, { key: "Insert" }));
+    run(() => fireEvent.keyDown(document, { key: "Enter" }));
+    const afterKids = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterKids.root.children[0].callouts?.[0]?.children).toHaveLength(2);
+
+    // Cut/Copy/Paste & Duplicate subtopics inside a Callout tree
+    const sub0 = afterKids.root.children[0].callouts?.[0]?.children?.[0];
+    const sub1 = afterKids.root.children[0].callouts?.[0]?.children?.[1];
+    if (!sub0 || !sub1) throw new Error("expected two callout children");
+    run(() => fireEvent.click(nodeEl(container, sub0.id)));
+    // Ctrl+C copies callout child → select sub1 → Ctrl+Shift+V pastes as nested Callout;
+    // Ctrl+Alt+V pastes as next sibling directly below sub1.
+    run(() => fireEvent.keyDown(document, { key: "c", ctrlKey: true }));
+    run(() => fireEvent.click(nodeEl(container, sub1.id)));
+    run(() => fireEvent.keyDown(document, { key: "V", ctrlKey: true, shiftKey: true }));
+    const afterPasteAsCallout = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(
+      afterPasteAsCallout.root.children[0].callouts?.[0]?.children?.[1]?.callouts,
+    ).toHaveLength(1);
+    run(() => fireEvent.click(nodeEl(container, sub1.id)));
+    run(() => fireEvent.keyDown(document, { key: "v", ctrlKey: true, altKey: true }));
+    const afterNextSub = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterNextSub.root.children[0].callouts?.[0]?.children).toHaveLength(3);
+
+    // Cut sub0 via Ctrl+X → paste back onto Callout root via addSubtreeToSelected (Ctrl+V path)
+    run(() => fireEvent.click(nodeEl(container, sub0.id)));
+    run(() => fireEvent.keyDown(document, { key: "x", ctrlKey: true }));
+    const afterCutSub = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterCutSub.root.children[0].callouts?.[0]?.children).toHaveLength(2);
+    run(() => fireEvent.click(nodeEl(container, "c1")));
+    run(() => ref.current?.addSubtreeToSelected([{ id: "p1", topic: "Pasted", children: [] }]));
+    const afterPasteOnCallout = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterPasteOnCallout.root.children[0].callouts?.[0]?.children).toHaveLength(3);
+    expect(afterPasteOnCallout.root.children[0].callouts?.[0]?.children?.[2]?.topic).toBe("Pasted");
+
+    // Copy Callout root c1 → select regular topic "a" → Ctrl+Shift+V converts Callout into normal child topic!
+    run(() => fireEvent.click(nodeEl(container, "c1")));
+    run(() => fireEvent.keyDown(document, { key: "c", ctrlKey: true }));
+    run(() => fireEvent.click(nodeEl(container, "a")));
+    run(() => fireEvent.keyDown(document, { key: "v", ctrlKey: true, shiftKey: true }));
+    const afterCalloutAsTopic = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterCalloutAsTopic.root.children[0].children).toHaveLength(1);
+    expect(afterCalloutAsTopic.root.children[0].children[0].topic).toBe("Note C1");
+
+    // Ctrl+Alt+V with Callout clipboard on regular topic "a" → pastes as next sibling topic below "a"!
+    run(() => fireEvent.click(nodeEl(container, "a")));
+    run(() => fireEvent.keyDown(document, { key: "v", ctrlKey: true, altKey: true }));
+    const afterCalloutAsNext = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterCalloutAsNext.root.children).toHaveLength(2);
+    expect(afterCalloutAsNext.root.children[1].topic).toBe("Note C1");
+
+    // Ctrl+D duplicates a callout child as a sibling
+    run(() => fireEvent.click(nodeEl(container, sub1.id)));
+    run(() => fireEvent.keyDown(document, { key: "d", ctrlKey: true }));
+    const afterDup = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    expect(afterDup.root.children[0].callouts?.[0]?.children).toHaveLength(4);
   });
 });

@@ -160,6 +160,9 @@ function collectCallouts(doc: MindMapDoc, rects: Map<string, NodeRect>): Callout
     const r = rects.get(n.id);
     if (r) {
       for (const c of n.callouts ?? []) {
+        // When the callout was projected as a real TopicNode (live canvas export), `emitNode` +
+        // `branchRender(calloutStem)` already draw it and its subtree — skip the legacy bubble pass.
+        if (rects.has(c.id)) continue;
         const text = c.text || "…";
         // Wrap like the canvas bubble (max-width 180, padding 8, font 12) and grow the bubble height
         // to the wrapped line count — so a multi-line callout isn't clipped to one strip in the export.
@@ -549,15 +552,19 @@ export function buildFlowSvg(
     // inside a narrowing outline.
     const shape = d.isRoot ? undefined : st?.shape;
     const geom = isGeometric(shape);
+    const isCalloutTopic = Boolean(d.isCallout || d.inCallout);
+    const calloutStyle = isCalloutTopic ? resolveCalloutStyle(d.calloutColor) : null;
     // Level-based styling — mirrors the canvas TopicNode (canvas == export): depth-1 mains are FILLED
     // with the branch colour; depth-3+ leaves drop the box for a branch-colour underline. Manual style
     // (a set background / border) wins and reverts the node to a normal bordered card.
-    const { filledMain, underlineLeaf } = resolveLevelBox({
-      isRoot: d.isRoot,
-      geom,
-      depth: d.depth,
-      style: st,
-    });
+    const { filledMain, underlineLeaf } = isCalloutTopic
+      ? { filledMain: false, underlineLeaf: false }
+      : resolveLevelBox({
+          isRoot: d.isRoot,
+          geom,
+          depth: d.depth,
+          style: st,
+        });
     // Branch-derived fill (tint/gradient); a gradient emits a per-node <linearGradient> def, the
     // canvas paints the same stops via a CSS linear-gradient (canvas == export).
     const tf = d.isRoot
@@ -579,11 +586,13 @@ export function buildFlowSvg(
         ? gradId
           ? `url(#${gradId})`
           : tf.solid
-        : filledMain
-          ? d.branchColor
-          : underlineLeaf
-            ? "none"
-            : (st?.background ?? nodeBg);
+        : calloutStyle
+          ? (st?.background ?? calloutStyle.bg)
+          : filledMain
+            ? d.branchColor
+            : underlineLeaf
+              ? "none"
+              : (st?.background ?? nodeBg);
     // Image fill: a picture covers the whole card (rounded-clipped), with a scrim so the title reads.
     const imageFill =
       !d.isRoot && !isGeometric(shape) && !underlineLeaf ? st?.fillImage : undefined;
@@ -591,17 +600,23 @@ export function buildFlowSvg(
       ? rootColor
       : imageFill
         ? (st?.color ?? "#ffffff")
-        : (st?.color ?? tf?.text ?? (filledMain ? readableTextOn(d.branchColor) : color));
+        : (st?.color ??
+          tf?.text ??
+          (calloutStyle ? calloutStyle.text : filledMain ? readableTextOn(d.branchColor) : color));
     const radius = d.isRoot
       ? 16
-      : underlineLeaf
-        ? 0
-        : Number.parseFloat(st?.borderRadius ?? "11") || 11;
+      : calloutStyle
+        ? Number.parseFloat(st?.borderRadius ?? (d.isCallout ? "12" : "8")) || 8
+        : underlineLeaf
+          ? 0
+          : Number.parseFloat(st?.borderRadius ?? "11") || 11;
     const border = st?.border
       ? parseBorder(st.border)
-      : d.isRoot || filledMain || underlineLeaf
-        ? null
-        : { width: 1.5, color: d.branchColor };
+      : calloutStyle
+        ? { width: 1.5, color: calloutStyle.stroke }
+        : d.isRoot || filledMain || underlineLeaf
+          ? null
+          : { width: 1.5, color: d.branchColor };
     const strokeAttr = border
       ? ` stroke="${esc(border.color)}" stroke-width="${border.width}"`
       : "";

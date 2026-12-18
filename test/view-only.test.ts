@@ -63,7 +63,8 @@ describe("isViewIntent", () => {
       "delete",
       "rename",
       "typeEdit",
-      "pasteBranch",
+      "pasteAlternate",
+      "pasteNextSibling",
       "undo",
     ] as const)
       expect(isViewIntent(k)).toBe(false);

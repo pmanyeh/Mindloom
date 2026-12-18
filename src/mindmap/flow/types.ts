@@ -89,6 +89,16 @@ export type TopicData = {
   matched?: boolean;
   /** Anchored annotation bubbles on this node; carried for layout headroom reservation. */
   callouts?: readonly Callout[];
+  /** True when this TopicNode represents a MindManager Callout Topic root. */
+  isCallout?: boolean;
+  /** The host node (or host callout) id that this Callout Topic is anchored to. */
+  calloutHostId?: string;
+  /** Offset of the callout's bottom-centre relative to its host's top-centre, in flow units. */
+  calloutOffset?: { dx: number; dy: number };
+  /** Accent colour override inherited by a Callout Topic and its child subtopics. */
+  calloutColor?: string;
+  /** True for child subtopics growing inside a Callout Topic's subtree (excluded from main tree columns). */
+  inCallout?: boolean;
   /** During a drag-to-reparent, the node the dragged topic would become a child of — highlighted as
    *  the drop target (view-only, canvas-only; never exported). */
   dropTarget?: boolean;
@@ -139,6 +149,8 @@ export type EdgeData = {
   /** How many children share this edge's parent origin (the fan size), so the trunk can thin for dense
    *  fans and not blob. Branch edges only. */
   fanCount?: number;
+  /** True when this edge is the straight callout stem connecting a host topic to its Callout Topic. */
+  calloutStem?: boolean;
   /** Whether the parent or child renders as a boxless underline leaf (depth ≥ 3 without explicit
    *  box fill/border/shape): horizontal branches attach flush to the bottom underline instead of the
    *  vertical centre (MindManager-style). Branch edges only. */

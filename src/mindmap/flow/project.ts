@@ -1,11 +1,11 @@
-import type { MapNode, MindMapDoc } from "../../model/types";
+import type { Callout, MapNode, MindMapDoc } from "../../model/types";
 import { outlineNumbers } from "../../outline";
 import { type ProgressInfo, progressMap } from "../../progress";
 import { conditionalActions, conditionalStyle, relationshipTypeIndex } from "../../rules";
 import type { LayoutKind } from "../contract";
 import { assignSides } from "./ops";
 import { isGeometric } from "./shapes";
-import { CROSSLINK_COLOR, fontScaleFactor, resolveLevelBox } from "./style";
+import { CROSSLINK_COLOR, fontScaleFactor, resolveCalloutStyle, resolveLevelBox } from "./style";
 import type { FlowEdge, TopicNode } from "./types";
 
 // Pure projection: canonical MindMapDoc → React Flow nodes + edges (positions are 0,0
@@ -85,6 +85,8 @@ export function project(
     // Whether the parent renders as a boxless underline leaf (so horizontal branches leave from its
     // bottom underline seamlessly, MindManager-style).
     parentUnderline = false,
+    // Callout subtree context: when set, this MapNode is a child subtopic growing inside a Callout.
+    calloutCtx?: { color?: string; stroke: string },
   ): void => {
     // Conditional-formatting *actions* (view-only, like condStyle): rule-applied markers + branch
     // colour. Merged into the projected `icons` / `branchColor` here, so TopicNode AND the SVG export
@@ -101,7 +103,9 @@ export function project(
     // `color` passed down to children); a rule-applied branch colour is next; otherwise it keeps the
     // inherited auto-palette colour. `||` (not `??`): an imported/hand-edited "" branchColor must fall
     // back, not pass through as an empty stroke (setBranchColor already normalises "" → undefined).
-    const nodeColor = node.branchColor || actions.branchColor || color;
+    const nodeColor = calloutCtx
+      ? calloutCtx.stroke
+      : node.branchColor || actions.branchColor || color;
     // Rule markers are unioned onto the node's own (deduped, node's first), so manual + auto coexist.
     const icons = actions.icons.length
       ? [...(node.icons ?? []), ...actions.icons.filter((ic) => !node.icons?.includes(ic))]
@@ -129,12 +133,14 @@ export function project(
       relTypes?.get(node.id),
     );
     const effectiveStyle = condStyle ? { ...condStyle, ...node.style } : node.style;
-    const { underlineLeaf } = resolveLevelBox({
-      isRoot,
-      geom: isGeometric(isRoot ? undefined : effectiveStyle?.shape),
-      depth,
-      style: effectiveStyle,
-    });
+    const { underlineLeaf } = calloutCtx
+      ? { underlineLeaf: false }
+      : resolveLevelBox({
+          isRoot,
+          geom: isGeometric(isRoot ? undefined : effectiveStyle?.shape),
+          depth,
+          style: effectiveStyle,
+        });
     nodes.push({
       id: node.id,
       type: "topic",
@@ -142,7 +148,7 @@ export function project(
       data: {
         topic: node.topic,
         topicRich: node.topicRich,
-        number: numbers?.get(node.id),
+        number: calloutCtx ? undefined : numbers?.get(node.id),
         note: node.note,
         hyperlink: node.hyperlink,
         image: node.image,
@@ -179,6 +185,7 @@ export function project(
         fontScale,
         fontFamily,
         ...(node.callouts?.length ? { callouts: node.callouts } : {}),
+        ...(calloutCtx ? { inCallout: true, calloutColor: calloutCtx.color } : {}),
       },
       // A locked node can't be dragged (move in freeform / reparent in the auto-layouts); undefined
       // leaves React Flow's global `nodesDraggable` in charge for everyone else.
@@ -194,7 +201,7 @@ export function project(
           depth,
           branchColor: nodeColor,
           crosslink: false,
-          elbow: isOrg(edgeLayout),
+          elbow: calloutCtx ? false : isOrg(edgeLayout),
           connectorStyle,
           branchGrowth,
           fanCount: parentFan,
@@ -203,6 +210,11 @@ export function project(
           targetUnderline: underlineLeaf || undefined,
         },
       });
+    }
+    // Emit Callout Topics anchored onto this node (even when this node's own subtopics are collapsed,
+    // matching MindManager: collapsing a topic hides its children, not its own attached callouts).
+    if (node.callouts?.length) {
+      for (const co of node.callouts) emitCallout(co, node.id, side, floating);
     }
     // Collapsed → keep the node (with hasChildren) but omit its descendants. The root is
     // emitted with recurse=false so its children are emitted once, per-branch (colour/side).
@@ -223,7 +235,98 @@ export function project(
         childLayout,
         fan,
         underlineLeaf,
+        calloutCtx,
       );
+    }
+  };
+
+  /** Emit a MindManager Callout Topic as a real TopicNode + straight stem edge, followed by its
+   *  child subtopics (when expanded) and any nested callouts anchored on it. */
+  const emitCallout = (
+    co: Callout,
+    hostId: string,
+    hostSide: "left" | "right",
+    floating: boolean,
+  ): void => {
+    const cs = resolveCalloutStyle(co.color);
+    // MindManager rule: a callout inherits its host branch's side (left-side hosts grow callout
+    // subtopics strictly to the left; right-side hosts grow to the right) unless explicitly pinned.
+    const growSide: "left" | "right" = co.side ?? hostSide;
+    const growLayout: LayoutKind = growSide === "left" ? "left" : "right";
+    const kids = co.children ?? [];
+    nodes.push({
+      id: co.id,
+      type: "topic",
+      position: { x: 0, y: 0 },
+      data: {
+        topic: co.text,
+        topicRich: co.topicRich,
+        note: co.note,
+        hyperlink: co.hyperlink,
+        image: co.image,
+        icons: co.icons,
+        tags: co.tags,
+        style: co.style,
+        isRoot: false,
+        depth: 1,
+        branchColor: cs.stroke,
+        side: growSide,
+        tipLeft: growSide === "left" ? true : undefined,
+        tipSide: growSide === "left" ? "left" : undefined,
+        collapsed: Boolean(co.collapsed),
+        hasChildren: kids.length > 0,
+        hiddenCount: co.collapsed ? kids.length : undefined,
+        childTitles: co.collapsed ? kids.slice(0, 6).map((c) => c.topic) : undefined,
+        due: co.task?.due,
+        start: co.task?.start,
+        durationDays: co.task?.durationDays,
+        resources: co.task?.resources,
+        priority: co.task?.priority,
+        attachmentCount: co.attachments?.length,
+        attachmentNames: co.attachments?.map((a) => a.name),
+        floating,
+        fontScale,
+        fontFamily,
+        isCallout: true,
+        calloutHostId: hostId,
+        calloutOffset: { dx: co.dx, dy: co.dy },
+        calloutColor: co.color,
+        ...(co.callouts?.length ? { callouts: co.callouts } : {}),
+      },
+    });
+    edges.push({
+      id: `e:${hostId}:${co.id}`,
+      source: hostId,
+      target: co.id,
+      type: "branch",
+      data: {
+        depth: 1,
+        branchColor: cs.stroke,
+        crosslink: false,
+        calloutStem: true,
+      },
+    });
+    if (!co.collapsed && kids.length > 0) {
+      const ctx = { color: co.color, stroke: cs.stroke };
+      for (const ch of kids) {
+        emit(
+          ch,
+          co.id,
+          2,
+          growSide,
+          cs.stroke,
+          floating,
+          false,
+          true,
+          growLayout,
+          kids.length,
+          false,
+          ctx,
+        );
+      }
+    }
+    if (co.callouts?.length) {
+      for (const nested of co.callouts) emitCallout(nested, co.id, growSide, floating);
     }
   };
 

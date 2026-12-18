@@ -476,42 +476,130 @@ export const INTERACTIVE_HTML_ENGINE = `
     }
   }
 
-  function renderCalloutsForNode(node) {
-    if (!calloutsG || !node.callouts || !node.callouts.length) return;
-    for (var i = 0; i < node.callouts.length; i++) {
-      var c = node.callouts[i];
-      var m = calloutMetrics(c);
-      var dx = typeof c.dx === 'number' ? c.dx : 0;
-      var dy = typeof c.dy === 'number' ? c.dy : (-18 - i * 44);
-      var below = dy > node._h / 2;
-      var ax = node._x + node._w / 2;
-      var ay = below ? node._y + node._h : node._y;
-      var bx = ax + dx;
-      var by = node._y + dy;
-      var rx = bx - m.w / 2;
-      var ry = by - m.h;
-      var bg = c.color || '#fff8c5';
-      var stroke = c.color || '#d4a72c';
-      var g = svgEl('g', { class: 'callout-group' });
-      g.appendChild(svgEl('line', {
-        x1: ax, y1: ay, x2: bx, y2: below ? ry : by,
-        stroke: stroke, 'stroke-width': 1.5, 'stroke-dasharray': '3 3'
+  function renderCalloutTree(c, hostX, hostY, hostW, hostH, idx, parentDir) {
+    var m = calloutMetrics(c);
+    var dx = typeof c.dx === 'number' ? c.dx : 0;
+    var dy = typeof c.dy === 'number' ? c.dy : (-22 - idx * 44);
+    var below = dy > hostH / 2;
+    var ax = hostX + hostW / 2;
+    var ay = below ? hostY + hostH : hostY;
+    var bx = ax + dx;
+    var by = hostY + dy;
+    var rx = bx - m.w / 2;
+    var ry = by - m.h;
+    var bg = c.color || '#fff8c5';
+    var stroke = c.color || '#d4a72c';
+    var g = svgEl('g', { class: 'callout-group' });
+    g.appendChild(svgEl('line', {
+      x1: ax, y1: ay, x2: bx, y2: below ? ry : by,
+      stroke: stroke, 'stroke-width': 1.5
+    }));
+    g.appendChild(svgEl('rect', {
+      x: rx, y: ry, width: m.w, height: m.h, rx: 9, ry: 9,
+      fill: bg, stroke: stroke, 'stroke-width': 1.5
+    }));
+    var txt = svgEl('text', {
+      x: rx + 9, y: ry + 15, 'font-size': 11.5, fill: '#3b2f00',
+      'font-family': 'var(--font-family)'
+    });
+    for (var li = 0; li < m.lines.length; li++) {
+      var sp = svgEl('tspan', { x: rx + 9, dy: li === 0 ? 0 : 15 });
+      sp.textContent = m.lines[li];
+      txt.appendChild(sp);
+    }
+    g.appendChild(txt);
+    calloutsG.appendChild(g);
+    var dir = c.side === 'left' ? -1 : (c.side === 'right' ? 1 : (parentDir || 1));
+    if (!c.collapsed && c.children && c.children.length) {
+      renderCalloutChildren(c.children, rx, ry, m.w, m.h, dir, bg, stroke);
+    }
+    if (c.callouts && c.callouts.length) {
+      for (var ni = 0; ni < c.callouts.length; ni++) {
+        renderCalloutTree(c.callouts[ni], rx, ry, m.w, m.h, ni, dir);
+      }
+    }
+  }
+
+  function calloutSubHeight(node) {
+    var m = calloutMetrics({ text: node.topic });
+    if (node.collapsed || !node.children || !node.children.length) return m.h;
+    var sum = 0;
+    for (var i = 0; i < node.children.length; i++) {
+      sum += calloutSubHeight(node.children[i]);
+      if (i > 0) sum += 10;
+    }
+    return Math.max(m.h, sum);
+  }
+
+  function renderCalloutChildren(kids, px, py, pw, ph, dir, bg, stroke) {
+    var total = 0;
+    var hs = [];
+    for (var i = 0; i < kids.length; i++) {
+      var sh = calloutSubHeight(kids[i]);
+      hs.push(sh);
+      total += sh;
+      if (i > 0) total += 10;
+    }
+    var curY = py + ph / 2 - total / 2;
+    for (var j = 0; j < kids.length; j++) {
+      var ch = kids[j];
+      var cm = calloutMetrics({ text: ch.topic });
+      var cx = dir > 0 ? px + pw + 26 : px - 26 - cm.w;
+      var cy = curY + hs[j] / 2 - cm.h / 2;
+      var pBox = { _x: px, _y: py, _w: pw, _h: ph };
+      var cBox = { _x: cx, _y: cy, _w: cm.w, _h: cm.h };
+      var side = dir > 0 ? 'right' : 'left';
+      var cs = state.connectorStyle || 'organic';
+      var cg = svgEl('g', { class: 'callout-group' });
+      if (cs === 'organic') {
+        cg.appendChild(svgEl('path', {
+          d: taperedBranchPath(pBox, cBox, side, 2, kids.length, false, false),
+          fill: stroke, stroke: 'none'
+        }));
+      } else {
+        var bd = cs === 'elbow'
+          ? elbowBranchPath(pBox, cBox, side, false, false)
+          : (cs === 'straight'
+            ? straightBranchPath(pBox, cBox, side, false, false)
+            : curvedBranchPath(pBox, cBox, side, false, false));
+        cg.appendChild(svgEl('path', {
+          d: bd,
+          fill: 'none', stroke: stroke, 'stroke-width': r2(2.0 * growthFactor()),
+          'stroke-linejoin': 'round'
+        }));
+      }
+      cg.appendChild(svgEl('rect', {
+        x: cx, y: cy, width: cm.w, height: cm.h, rx: 7, ry: 7,
+        fill: bg, stroke: stroke, 'stroke-width': 1.5
       }));
-      g.appendChild(svgEl('rect', {
-        x: rx, y: ry, width: m.w, height: m.h, rx: 7, ry: 7,
-        fill: bg, stroke: stroke, 'stroke-width': 1
-      }));
-      var txt = svgEl('text', {
-        x: rx + 9, y: ry + 15, 'font-size': 11.5, fill: '#3b2f00',
+      var ctxt = svgEl('text', {
+        x: cx + 9, y: cy + 15, 'font-size': 11.5, fill: '#3b2f00',
         'font-family': 'var(--font-family)'
       });
-      for (var li = 0; li < m.lines.length; li++) {
-        var sp = svgEl('tspan', { x: rx + 9, dy: li === 0 ? 0 : 15 });
-        sp.textContent = m.lines[li];
-        txt.appendChild(sp);
+      for (var li = 0; li < cm.lines.length; li++) {
+        var sp = svgEl('tspan', { x: cx + 9, dy: li === 0 ? 0 : 15 });
+        sp.textContent = cm.lines[li];
+        ctxt.appendChild(sp);
       }
-      g.appendChild(txt);
-      calloutsG.appendChild(g);
+      cg.appendChild(ctxt);
+      calloutsG.appendChild(cg);
+      if (!ch.collapsed && ch.children && ch.children.length) {
+        renderCalloutChildren(ch.children, cx, cy, cm.w, cm.h, dir, bg, stroke);
+      }
+      if (ch.callouts && ch.callouts.length) {
+        for (var ci = 0; ci < ch.callouts.length; ci++) {
+          renderCalloutTree(ch.callouts[ci], cx, cy, cm.w, cm.h, ci, dir);
+        }
+      }
+      curY += hs[j] + 10;
+    }
+  }
+
+  function renderCalloutsForNode(node) {
+    if (!calloutsG || !node.callouts || !node.callouts.length) return;
+    var hostDir = node._dir === 'left' ? -1 : 1;
+    for (var i = 0; i < node.callouts.length; i++) {
+      renderCalloutTree(node.callouts[i], node._x, node._y, node._w, node._h, i, hostDir);
     }
   }
 

@@ -1,0 +1,748 @@
+import type { Callout, MapNode, MindMapDoc } from "../../model/types";
+import type { CopiedCallout } from "./calloutClipboard";
+import type { OpResult } from "./ops";
+
+// Pure recursive Callout-Topic tree helpers (Phase 5 Batch 1 — MindManager Callout parity).
+// Lives inside the lazy FlowMindMap chunk (0 bytes on first load) so callout topics and their
+// subtrees (child MapNodes + nested Callouts to arbitrary depth) behave as first-class MindManager
+// topics without inflating eager `findAnyNode` in `ops.ts`.
+
+export type CalloutHost = MapNode | Callout;
+
+export interface CalloutLoc {
+  kind: "callout";
+  callout: Callout;
+  host: CalloutHost;
+  container: Callout[];
+  index: number;
+}
+
+export interface CalloutSubNodeLoc {
+  kind: "callout-node";
+  node: MapNode;
+  /** Direct parent: either the owning Callout root or an ancestor MapNode inside its subtree. */
+  parent: CalloutHost;
+  container: MapNode[];
+  index: number;
+  /** The nearest enclosing Callout root. */
+  rootCallout: Callout;
+}
+
+export type CalloutHit = CalloutLoc | CalloutSubNodeLoc;
+
+/** Generate a fresh unique id matching `ops.ts`'s crypto/fallback scheme. */
+function nextId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID().slice(0, 8)
+    : Math.random().toString(36).slice(2, 10);
+}
+
+/** Recursively search a callout list (and each callout's children + nested callouts) for `id`. */
+function locateInCalloutList(host: CalloutHost, list: Callout[], id: string): CalloutHit | null {
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (c.id === id) return { kind: "callout", callout: c, host, container: list, index: i };
+    if (c.children?.length) {
+      const sub = locateInChildSubtree(c, c, c.children, id);
+      if (sub) return sub;
+    }
+    if (c.callouts?.length) {
+      const nested = locateInCalloutList(c, c.callouts, id);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+function locateInChildSubtree(
+  rootCallout: Callout,
+  parent: CalloutHost,
+  children: MapNode[],
+  id: string,
+): CalloutHit | null {
+  for (let i = 0; i < children.length; i++) {
+    const ch = children[i];
+    if (ch.id === id) {
+      return { kind: "callout-node", node: ch, parent, container: children, index: i, rootCallout };
+    }
+    if (ch.children.length > 0) {
+      const deeper = locateInChildSubtree(rootCallout, ch, ch.children, id);
+      if (deeper) return deeper;
+    }
+    if (ch.callouts?.length) {
+      const nested = locateInCalloutList(ch, ch.callouts, id);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+function walkMainNodeForCallouts(node: MapNode, id: string): CalloutHit | null {
+  if (node.callouts?.length) {
+    const hit = locateInCalloutList(node, node.callouts, id);
+    if (hit) return hit;
+  }
+  for (const child of node.children) {
+    const hit = walkMainNodeForCallouts(child, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** Locate any Callout or any MapNode living inside a Callout's subtree anywhere in `doc`
+ *  (central tree, floating topics, nested callouts, and callout child subtrees). */
+export function locateInCallouts(doc: MindMapDoc, id: string): CalloutHit | null {
+  const inRoot = walkMainNodeForCallouts(doc.root, id);
+  if (inRoot) return inRoot;
+  for (const f of doc.floatingTopics ?? []) {
+    const inFloat = walkMainNodeForCallouts(f, id);
+    if (inFloat) return inFloat;
+  }
+  return null;
+}
+
+/** Locate a regular MapNode in the central tree or floating topics (excluding callout subtrees). */
+function findMainTreeNode(doc: MindMapDoc, id: string): MapNode | null {
+  const walk = (n: MapNode): MapNode | null => {
+    if (n.id === id) return n;
+    for (const c of n.children) {
+      const hit = walk(c);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const inRoot = walk(doc.root);
+  if (inRoot) return inRoot;
+  for (const f of doc.floatingTopics ?? []) {
+    const hit = walk(f);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** Locate ANY host that can accept a Callout: a central/floating MapNode, a Callout itself,
+ *  or a MapNode inside a Callout subtree. */
+export function findAnyCalloutHost(doc: MindMapDoc, id: string): CalloutHost | null {
+  const main = findMainTreeNode(doc, id);
+  if (main) return main;
+  const hit = locateInCallouts(doc, id);
+  if (!hit) return null;
+  return hit.kind === "callout" ? hit.callout : hit.node;
+}
+
+/** True when `id` refers to a Callout root OR a child node inside a Callout subtree. */
+export function isInsideCallout(doc: MindMapDoc, id: string): boolean {
+  return locateInCallouts(doc, id) !== null;
+}
+
+/** Project a `Callout` into a `MapNode`-shaped read view for inspectors and shared readers
+ *  (without mutating the callout). */
+export function calloutAsMapNode(callout: Callout): MapNode {
+  return {
+    id: callout.id,
+    topic: callout.text,
+    topicRich: callout.topicRich,
+    note: callout.note,
+    hyperlink: callout.hyperlink,
+    hyperlinks: callout.hyperlinks,
+    image: callout.image,
+    icons: callout.icons,
+    tags: callout.tags,
+    attachments: callout.attachments,
+    style: callout.style,
+    collapsed: callout.collapsed,
+    task: callout.task,
+    callouts: callout.callouts,
+    children: callout.children ?? [],
+    side: callout.side,
+  };
+}
+
+/** Resolve any id in the doc (central tree, floating topics, Callout roots, or Callout children)
+ *  to a `MapNode` read view. */
+export function findNodeOrCalloutAsMapNode(doc: MindMapDoc, id: string): MapNode | null {
+  const main = findMainTreeNode(doc, id);
+  if (main) return main;
+  const hit = locateInCallouts(doc, id);
+  if (!hit) return null;
+  return hit.kind === "callout" ? calloutAsMapNode(hit.callout) : hit.node;
+}
+
+/** Collect every id in a Callout's subtree (itself + child MapNodes + nested Callouts). */
+export function collectCalloutSubtreeIds(callout: Callout, out = new Set<string>()): Set<string> {
+  out.add(callout.id);
+  const walkNode = (n: MapNode) => {
+    out.add(n.id);
+    for (const c of n.children) walkNode(c);
+    for (const co of n.callouts ?? []) collectCalloutSubtreeIds(co, out);
+  };
+  for (const ch of callout.children ?? []) walkNode(ch);
+  for (const nested of callout.callouts ?? []) collectCalloutSubtreeIds(nested, out);
+  return out;
+}
+
+function collectNodeSubtreeIds(node: MapNode, out = new Set<string>()): Set<string> {
+  out.add(node.id);
+  for (const c of node.children) collectNodeSubtreeIds(c, out);
+  for (const co of node.callouts ?? []) collectCalloutSubtreeIds(co, out);
+  return out;
+}
+
+/** Prune cross-links, boundaries, and summaries referencing any removed id. */
+function pruneDangling(doc: MindMapDoc, removed: ReadonlySet<string>): void {
+  if (doc.links) {
+    doc.links = doc.links.filter((l) => !removed.has(l.from) && !removed.has(l.to));
+    if (doc.links.length === 0) doc.links = undefined;
+  }
+  if (doc.boundaries) {
+    doc.boundaries = doc.boundaries
+      .map((b) => ({ ...b, nodeIds: b.nodeIds.filter((x) => !removed.has(x)) }))
+      .filter((b) => b.nodeIds.length > 0);
+    if (doc.boundaries.length === 0) doc.boundaries = undefined;
+  }
+  if (doc.summaries) {
+    doc.summaries = doc.summaries
+      .map((s) => ({ ...s, nodeIds: s.nodeIds.filter((x) => !removed.has(x)) }))
+      .filter((s) => s.nodeIds.length > 0);
+    if (doc.summaries.length === 0) doc.summaries = undefined;
+  }
+}
+
+/** Compute the default staggered offset for the `index`-th callout on a host so multiple callouts
+ *  stack upward and fan cleanly above the host's top edge without colliding. */
+function nextCalloutOffset(existingCount: number): { dx: number; dy: number } {
+  if (existingCount === 0) return { dx: 0, dy: -22 };
+  const tier = Math.floor((existingCount - 1) / 2);
+  const sign = existingCount % 2 === 1 ? 1 : -1;
+  return { dx: sign * (54 + tier * 28), dy: -22 - existingCount * 36 };
+}
+
+/** Attach a new Callout topic onto ANY host (central topic, floating topic, Callout, or a child
+ *  topic inside a Callout). Returns `{ doc, selectId: callout.id }`. */
+export function addCalloutToTarget(
+  doc: MindMapDoc,
+  targetId: string,
+  text = "Note",
+  color?: string,
+): OpResult {
+  const next = structuredClone(doc);
+  const host = findAnyCalloutHost(next, targetId);
+  if (!host) return { doc };
+  const list = host.callouts ?? [];
+  const { dx, dy } = nextCalloutOffset(list.length);
+  const callout: Callout = {
+    id: nextId(),
+    text,
+    dx,
+    dy,
+    ...(color ? { color } : {}),
+  };
+  host.callouts = [...list, callout];
+  return { doc: next, selectId: callout.id };
+}
+
+/** Clone a MapNode subtree with freshly generated IDs (preserving nested callouts). */
+function cloneNodeFresh(node: MapNode): MapNode {
+  const copy: MapNode = {
+    ...structuredClone(node),
+    id: nextId(),
+    children: node.children.map(cloneNodeFresh),
+  };
+  if (node.callouts?.length) {
+    copy.callouts = node.callouts.map(cloneCalloutFresh);
+  }
+  return copy;
+}
+
+/** Clone a Callout subtree with freshly generated IDs. */
+function cloneCalloutFresh(c: Callout): Callout {
+  const copy: Callout = {
+    ...structuredClone(c),
+    id: nextId(),
+  };
+  if (c.children?.length) copy.children = c.children.map(cloneNodeFresh);
+  if (c.callouts?.length) copy.callouts = c.callouts.map(cloneCalloutFresh);
+  return copy;
+}
+
+const PASTE_META_KEYS = [
+  "color",
+  "collapsed",
+  "topicRich",
+  "note",
+  "hyperlink",
+  "hyperlinks",
+  "icons",
+  "tags",
+  "style",
+  "task",
+  "side",
+] as const;
+
+const SHARED_TOPIC_KEYS = [
+  "collapsed",
+  "topicRich",
+  "note",
+  "hyperlink",
+  "hyperlinks",
+  "icons",
+  "tags",
+  "style",
+  "task",
+  "side",
+] as const;
+
+function copyKeys(src: object, dst: object, keys: readonly string[]): void {
+  const s = src as Record<string, unknown>;
+  const d = dst as Record<string, unknown>;
+  for (const key of keys) {
+    const val = s[key];
+    if (val !== undefined && (!Array.isArray(val) || val.length > 0)) {
+      d[key] = structuredClone(val);
+    }
+  }
+}
+
+/** Convert a copied Callout into a fresh `MapNode` subtree (regenerating every descendant ID). */
+export function calloutToMapNodeFresh(clip: CopiedCallout): MapNode {
+  const node: MapNode = {
+    id: nextId(),
+    topic: clip.text,
+    children: clip.children?.length ? clip.children.map(cloneNodeFresh) : [],
+    ...(clip.callouts?.length ? { callouts: clip.callouts.map(cloneCalloutFresh) } : {}),
+  };
+  copyKeys(clip, node, SHARED_TOPIC_KEYS);
+  return node;
+}
+
+/** Convert a `MapNode` subtree into a `CopiedCallout` payload (preserving children & metadata). */
+export function mapNodeToCalloutClip(node: MapNode): CopiedCallout {
+  const clip: CopiedCallout = {
+    text: node.topic,
+    ...(node.children.length ? { children: structuredClone(node.children) } : {}),
+    ...(node.callouts?.length ? { callouts: structuredClone(node.callouts) } : {}),
+  };
+  copyKeys(node, clip, SHARED_TOPIC_KEYS);
+  return clip;
+}
+
+/** Convert one or more copied `MapNode` branches into Callout Topics attached onto `targetId`
+ *  (MindManager's `Ctrl+Shift+V` "Paste as callout"). */
+export function pasteNodesAsCallouts(
+  doc: MindMapDoc,
+  targetId: string,
+  nodes: readonly MapNode[],
+): OpResult {
+  if (nodes.length === 0) return { doc };
+  let cur = doc;
+  let selectId: string | undefined;
+  for (const node of nodes) {
+    const r = pasteCalloutToTarget(cur, targetId, mapNodeToCalloutClip(node));
+    if (r.doc !== cur) {
+      cur = r.doc;
+      if (!selectId) selectId = r.selectId;
+    }
+  }
+  return cur === doc ? { doc } : { doc: cur, selectId };
+}
+
+/** Locate a main-tree or floating `MapNode` along with its owning sibling array + index. */
+function locateMainSibling(
+  doc: MindMapDoc,
+  id: string,
+): { node: MapNode; container: MapNode[] | null; index: number; isRootChild: boolean } | null {
+  if (doc.root.id === id) return { node: doc.root, container: null, index: -1, isRootChild: false };
+  const walk = (
+    parent: MapNode,
+    isRoot: boolean,
+  ): { node: MapNode; container: MapNode[]; index: number; isRootChild: boolean } | null => {
+    for (let i = 0; i < parent.children.length; i++) {
+      const ch = parent.children[i];
+      if (ch.id === id)
+        return { node: ch, container: parent.children, index: i, isRootChild: isRoot };
+      const deep = walk(ch, false);
+      if (deep) return deep;
+    }
+    return null;
+  };
+  const inMain = walk(doc.root, true);
+  if (inMain) return inMain;
+  const floats = doc.floatingTopics ?? [];
+  for (let i = 0; i < floats.length; i++) {
+    if (floats[i].id === id) {
+      return { node: floats[i], container: floats, index: i, isRootChild: false };
+    }
+    const deep = walk(floats[i], false);
+    if (deep) return deep;
+  }
+  return null;
+}
+
+/** Insert copied `MapNode`(s) directly after `targetId` at the same sibling level
+ *  (MindManager's `Ctrl+Alt+V` "Paste as next topic"). Works on central topics, floating topics,
+ *  callout children, and callout roots (inserts next sibling callout on the same host). On the
+ *  central root (which has no siblings), appends as children instead. */
+export function pasteSubtreeAsNextSibling(
+  doc: MindMapDoc,
+  targetId: string,
+  nodes: readonly MapNode[],
+): OpResult {
+  if (nodes.length === 0) return { doc };
+  const next = structuredClone(doc);
+  const mainLoc = locateMainSibling(next, targetId);
+  if (mainLoc) {
+    const clones = nodes.map(cloneNodeFresh);
+    if (!mainLoc.container) {
+      next.root.children.push(...clones);
+      next.root.collapsed = false;
+      return { doc: next, selectId: clones[0].id };
+    }
+    if (mainLoc.isRootChild && mainLoc.node.side) {
+      for (const c of clones) c.side = mainLoc.node.side;
+    }
+    mainLoc.container.splice(mainLoc.index + 1, 0, ...clones);
+    return { doc: next, selectId: clones[0].id };
+  }
+  const hit = locateInCallouts(next, targetId);
+  if (!hit) return { doc };
+  if (hit.kind === "callout") {
+    let cur = doc;
+    let selectId: string | undefined;
+    for (const n of nodes) {
+      const r = pasteCalloutToTarget(cur, hit.host.id, mapNodeToCalloutClip(n));
+      if (r.doc !== cur) {
+        cur = r.doc;
+        if (!selectId) selectId = r.selectId;
+      }
+    }
+    return cur === doc ? { doc } : { doc: cur, selectId };
+  }
+  const clones = nodes.map(cloneNodeFresh);
+  hit.container.splice(hit.index + 1, 0, ...clones);
+  return { doc: next, selectId: clones[0].id };
+}
+
+/** Paste a copied Callout directly after `targetId` at the same sibling level
+ *  (MindManager's `Ctrl+Alt+V` "Paste as next topic"): on a Callout root, attaches another sibling
+ *  Callout on the same host; on any topic or Callout child, converts it into a sibling `MapNode`. */
+export function pasteCalloutAsNextSibling(
+  doc: MindMapDoc,
+  targetId: string,
+  clip: CopiedCallout,
+): OpResult {
+  const hit = locateInCallouts(doc, targetId);
+  if (hit?.kind === "callout") {
+    return pasteCalloutToTarget(doc, hit.host.id, clip);
+  }
+  return pasteSubtreeAsNextSibling(doc, targetId, [calloutToMapNodeFresh(clip)]);
+}
+
+/** Paste a copied/cut Callout (including any child subtopics & nested callouts, with fresh IDs)
+ *  onto ANY target topic or Callout. */
+export function pasteCalloutToTarget(
+  doc: MindMapDoc,
+  targetId: string,
+  clip: CopiedCallout,
+): OpResult {
+  const next = structuredClone(doc);
+  const host = findAnyCalloutHost(next, targetId);
+  if (!host) return { doc };
+  const list = host.callouts ?? [];
+  const { dx, dy } = nextCalloutOffset(list.length);
+  const pasted: Callout = {
+    id: nextId(),
+    text: clip.text,
+    dx,
+    dy,
+    ...(clip.children?.length ? { children: clip.children.map(cloneNodeFresh) } : {}),
+    ...(clip.callouts?.length ? { callouts: clip.callouts.map(cloneCalloutFresh) } : {}),
+  };
+  copyKeys(clip, pasted, PASTE_META_KEYS);
+  host.callouts = [...list, pasted];
+  return { doc: next, selectId: pasted.id };
+}
+
+/** Add a child subtopic (`MapNode`) to a Callout root or to a MapNode inside a Callout subtree. */
+export function addChildInCallout(doc: MindMapDoc, id: string, topic = ""): OpResult {
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, id);
+  if (!hit) return { doc };
+  const child: MapNode = { id: nextId(), topic, children: [] };
+  if (hit.kind === "callout") {
+    hit.callout.children = [...(hit.callout.children ?? []), child];
+    hit.callout.collapsed = false;
+  } else {
+    hit.node.children.push(child);
+    hit.node.collapsed = false;
+  }
+  return { doc: next, selectId: child.id };
+}
+
+/** Graft one or more copied/parsed `MapNode` subtrees (with freshly regenerated IDs, including
+ *  nested children and callouts) under a Callout root or a child subtopic inside a Callout. */
+export function addSubtreeInCallout(
+  doc: MindMapDoc,
+  parentId: string,
+  nodes: readonly MapNode[],
+): OpResult {
+  if (nodes.length === 0) return { doc };
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, parentId);
+  if (!hit) return { doc };
+  const clones = nodes.map(cloneNodeFresh);
+  if (hit.kind === "callout") {
+    hit.callout.children = [...(hit.callout.children ?? []), ...clones];
+    hit.callout.collapsed = false;
+  } else {
+    hit.node.children.push(...clones);
+    hit.node.collapsed = false;
+  }
+  return { doc: next, selectId: clones[0].id };
+}
+
+/** Duplicate a Callout root (as another staggered Callout on the same host) or a Callout child
+ *  subtopic (as an adjacent sibling in the same container), with fresh IDs throughout. */
+export function duplicateInCallout(doc: MindMapDoc, id: string): OpResult {
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, id);
+  if (!hit) return { doc };
+  if (hit.kind === "callout") {
+    const { dx, dy } = nextCalloutOffset(hit.container.length);
+    const copy = cloneCalloutFresh(hit.callout);
+    copy.dx = dx;
+    copy.dy = dy;
+    hit.container.splice(hit.index + 1, 0, copy);
+    return { doc: next, selectId: copy.id };
+  }
+  const copy = cloneNodeFresh(hit.node);
+  hit.container.splice(hit.index + 1, 0, copy);
+  return { doc: next, selectId: copy.id };
+}
+
+/** Add a sibling for a Callout root (another Callout on the same host) or a Callout child subtopic
+ *  (a sibling MapNode in the same children list). */
+export function addSiblingInCallout(
+  doc: MindMapDoc,
+  id: string,
+  topic = "",
+  before = false,
+): OpResult {
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, id);
+  if (!hit) return { doc };
+  if (hit.kind === "callout") {
+    const { dx, dy } = nextCalloutOffset(hit.container.length);
+    const sib: Callout = {
+      id: nextId(),
+      text: topic,
+      dx,
+      dy,
+      ...(hit.callout.color ? { color: hit.callout.color } : {}),
+    };
+    hit.container.splice(before ? hit.index : hit.index + 1, 0, sib);
+    return { doc: next, selectId: sib.id };
+  }
+  const sib: MapNode = { id: nextId(), topic, children: [] };
+  hit.container.splice(before ? hit.index : hit.index + 1, 0, sib);
+  return { doc: next, selectId: sib.id };
+}
+
+/** Insert a parent topic directly above a Callout's child subtopic (`callout-node`). No-op on a
+ *  Callout root itself (its anchor is its host topic). */
+export function insertParentInCallout(doc: MindMapDoc, id: string, topic = ""): OpResult {
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, id);
+  if (!hit || hit.kind !== "callout-node") return { doc };
+  const wrapped: MapNode = { id: nextId(), topic, children: [hit.node] };
+  hit.container[hit.index] = wrapped;
+  return { doc: next, selectId: wrapped.id };
+}
+
+/** Rename a Callout root (`text` + optional `topicRich`) or a Callout child subtopic (`topic`). */
+export function renameInCallout(
+  doc: MindMapDoc,
+  id: string,
+  text: string,
+  topicRich?: string,
+): OpResult {
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, id);
+  if (!hit) return { doc };
+  if (hit.kind === "callout") {
+    hit.callout.text = text;
+    hit.callout.topicRich = topicRich || undefined;
+  } else {
+    hit.node.topic = text;
+    hit.node.topicRich = topicRich || undefined;
+  }
+  return { doc: next };
+}
+
+/** Remove a Callout root (and its entire subtree) or a Callout child subtopic, pruning dangling
+ *  relationships/boundaries/summaries and returning focus to a sensible neighbour or host. */
+export function removeInCallout(doc: MindMapDoc, id: string): OpResult {
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, id);
+  if (!hit) return { doc };
+  if (hit.kind === "callout") {
+    const removed = collectCalloutSubtreeIds(hit.callout);
+    hit.container.splice(hit.index, 1);
+    if (hit.container.length === 0) hit.host.callouts = undefined;
+    pruneDangling(next, removed);
+    const selectId =
+      hit.container[hit.index]?.id ?? hit.container[hit.index - 1]?.id ?? hit.host.id;
+    return { doc: next, selectId };
+  }
+  const removed = collectNodeSubtreeIds(hit.node);
+  hit.container.splice(hit.index, 1);
+  if (hit.parent === hit.rootCallout && hit.container.length === 0) {
+    hit.rootCallout.children = undefined;
+    hit.rootCallout.collapsed = undefined;
+  }
+  pruneDangling(next, removed);
+  const selectId =
+    hit.container[hit.index]?.id ?? hit.container[hit.index - 1]?.id ?? hit.parent.id;
+  return { doc: next, selectId };
+}
+
+/** Toggle collapsed state on a Callout root or any child subtopic inside a Callout. */
+export function toggleCollapseInCallout(doc: MindMapDoc, id: string): OpResult {
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, id);
+  if (!hit) return { doc };
+  if (hit.kind === "callout") {
+    if (!hit.callout.children?.length) return { doc };
+    hit.callout.collapsed = !hit.callout.collapsed;
+  } else {
+    if (hit.node.children.length === 0) return { doc };
+    hit.node.collapsed = !hit.node.collapsed;
+  }
+  return { doc: next };
+}
+
+/** Move a Callout root by updating its `(dx, dy)` offset relative to its host's top-centre. */
+export function moveCalloutById(
+  doc: MindMapDoc,
+  calloutId: string,
+  dx: number,
+  dy: number,
+): OpResult {
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, calloutId);
+  if (!hit || hit.kind !== "callout") return { doc };
+  if (hit.callout.dx === dx && hit.callout.dy === dy) return { doc };
+  hit.callout.dx = dx;
+  hit.callout.dy = dy;
+  return { doc: next };
+}
+
+/** Change (or clear with "") the accent colour of a Callout root anywhere in the doc. */
+export function setCalloutColorById(doc: MindMapDoc, calloutId: string, color: string): OpResult {
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, calloutId);
+  if (!hit || hit.kind !== "callout") return { doc };
+  hit.callout.color = color || undefined;
+  return { doc: next };
+}
+
+/** Reparent a Callout root (carrying its full subtree) onto a different host topic or Callout.
+ *  Guards against cycles (dropping onto self or own descendant) and resets offset cleanly. */
+export function reparentCalloutHost(
+  doc: MindMapDoc,
+  calloutId: string,
+  newHostId: string,
+  offset?: { dx: number; dy: number },
+): OpResult {
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, calloutId);
+  if (!hit || hit.kind !== "callout") return { doc };
+  if (hit.host.id === newHostId) return { doc };
+  const subtreeIds = collectCalloutSubtreeIds(hit.callout);
+  if (subtreeIds.has(newHostId)) return { doc };
+  const newHost = findAnyCalloutHost(next, newHostId);
+  if (!newHost) return { doc };
+  const [moved] = hit.container.splice(hit.index, 1);
+  if (hit.container.length === 0) hit.host.callouts = undefined;
+  const destList = newHost.callouts ?? [];
+  const pos = offset ?? nextCalloutOffset(destList.length);
+  moved.dx = pos.dx;
+  moved.dy = pos.dy;
+  newHost.callouts = [...destList, moved];
+  return { doc: next, selectId: moved.id };
+}
+
+/** Apply an arbitrary metadata mutator (notes, hyperlink, icons, tags, style, task) to a Callout
+ *  root OR a MapNode inside a Callout subtree. */
+export function mutateCalloutTarget(
+  doc: MindMapDoc,
+  id: string,
+  mutate: (target: CalloutHost) => boolean | undefined,
+): OpResult {
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, id);
+  if (!hit) return { doc };
+  const target: CalloutHost = hit.kind === "callout" ? hit.callout : hit.node;
+  const changed = mutate(target);
+  return changed === false ? { doc } : { doc: next };
+}
+
+/** Reorder a Callout child subtopic up/down among its siblings, or reorder Callouts on a host. */
+export function moveSiblingInCallout(doc: MindMapDoc, id: string, dir: "up" | "down"): OpResult {
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, id);
+  if (!hit) return { doc };
+  const list = hit.container;
+  const j = dir === "up" ? hit.index - 1 : hit.index + 1;
+  if (j < 0 || j >= list.length) return { doc };
+  [list[hit.index], list[j]] = [list[j], list[hit.index]];
+  return { doc: next, selectId: id };
+}
+
+/** Indent a Callout child subtopic under its previous sibling. */
+export function indentInCallout(doc: MindMapDoc, id: string): OpResult {
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, id);
+  if (!hit || hit.kind !== "callout-node" || hit.index === 0) return { doc };
+  const prev = hit.container[hit.index - 1];
+  hit.container.splice(hit.index, 1);
+  prev.children.push(hit.node);
+  prev.collapsed = false;
+  return { doc: next, selectId: hit.node.id };
+}
+
+/** Outdent a deep Callout child subtopic up to be a sibling of its parent (stops at direct
+ *  children of the Callout root). */
+export function outdentInCallout(doc: MindMapDoc, id: string): OpResult {
+  const next = structuredClone(doc);
+  const hit = locateInCallouts(next, id);
+  if (!hit || hit.kind !== "callout-node" || hit.parent === hit.rootCallout) return { doc };
+  const parentHit = locateInCallouts(next, hit.parent.id);
+  if (!parentHit || parentHit.kind !== "callout-node") return { doc };
+  hit.container.splice(hit.index, 1);
+  parentHit.container.splice(parentHit.index + 1, 0, hit.node);
+  return { doc: next, selectId: hit.node.id };
+}
+
+/** Walk every Callout in `doc` recursively (central tree, floating topics, callout children,
+ *  and nested callouts), invoking `visit(hostId, callout)`. */
+export function walkAllCallouts(
+  doc: MindMapDoc,
+  visit: (hostId: string, callout: Callout) => void,
+  visibleOnly = false,
+): void {
+  const walkCallout = (hostId: string, c: Callout) => {
+    visit(hostId, c);
+    if (!visibleOnly || !c.collapsed) {
+      for (const ch of c.children ?? []) walkNode(ch);
+    }
+    for (const nested of c.callouts ?? []) walkCallout(c.id, nested);
+  };
+  const walkNode = (n: MapNode) => {
+    for (const c of n.callouts ?? []) walkCallout(n.id, c);
+    if (!visibleOnly || !n.collapsed) {
+      for (const ch of n.children) walkNode(ch);
+    }
+  };
+  walkNode(doc.root);
+  for (const f of doc.floatingTopics ?? []) walkNode(f);
+}

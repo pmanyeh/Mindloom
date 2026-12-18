@@ -90,13 +90,17 @@ export function axisForLayoutKind(kind: LayoutKind): "h" | "v" | undefined {
  *  maps a node id to its box (undefined if unknown). `axisHint` (from `axisForLayoutKind`) forces the
  *  axis for every parent when the layout has a fixed orientation; absent → infer per parent. Pure. */
 export function computeAxisByParent(
-  edges: readonly { source: string; target: string; data?: { crosslink?: boolean } | null }[],
+  edges: readonly {
+    source: string;
+    target: string;
+    data?: { crosslink?: boolean; calloutStem?: boolean } | null;
+  }[],
   rectOf: (id: string) => Box | null | undefined,
   axisHint?: "h" | "v",
 ): Map<string, "h" | "v"> {
   const kids = new Map<string, Box[]>();
   for (const e of edges) {
-    if (e.data?.crosslink) continue;
+    if (e.data?.crosslink || e.data?.calloutStem) continue;
     const cb = rectOf(e.target);
     if (!cb) continue;
     const a = kids.get(e.source);
@@ -611,6 +615,7 @@ export function branchRender(
     depth?: number;
     branchColor?: string;
     elbow?: boolean;
+    calloutStem?: boolean;
     connectorStyle?: ConnectorStyle;
     dash?: "solid" | "dashed" | "dotted";
     branchGrowth?: BranchGrowth;
@@ -621,6 +626,26 @@ export function branchRender(
   bow = 0,
 ): BranchRender {
   const color = data.branchColor ?? "#999";
+  if (data.calloutStem) {
+    // MindManager-style callout stem: crisp straight line from host's top/bottom edge (or ray border)
+    // to the callout's facing edge, always cleanly anchored as the callout is dragged anywhere.
+    const above = child.cy <= parent.cy;
+    const sx = parent.cx;
+    const sy = above ? parent.cy - parent.h / 2 : parent.cy + parent.h / 2;
+    const ep = floatingPoints(parent, child);
+    const nearVertical = Math.abs(child.cx - parent.cx) < parent.w * 0.9;
+    const ax = nearVertical ? sx : ep.sx;
+    const ay = nearVertical ? sy : ep.sy;
+    const tx = nearVertical ? child.cx : ep.tx;
+    const ty = nearVertical ? (above ? child.cy + child.h / 2 : child.cy - child.h / 2) : ep.ty;
+    return {
+      d: `M ${r2(ax)} ${r2(ay)} L ${r2(tx)} ${r2(ty)}`,
+      fill: null,
+      stroke: color,
+      width: 1.5,
+      dash: "",
+    };
+  }
   const dashArr = data.dash === "dashed" ? "6 4" : data.dash === "dotted" ? "2 4" : "";
   const cs = data.connectorStyle ?? "organic";
   const effective = cs === "organic" ? (data.elbow ? "elbow" : "taper") : cs;
@@ -658,9 +683,16 @@ export function branchRender(
  *  elbow/straight/curved/dashed branches (where the bow would be discarded). One source of truth. */
 export function isTaperBranch(data: {
   elbow?: boolean;
+  calloutStem?: boolean;
   connectorStyle?: ConnectorStyle;
   dash?: "solid" | "dashed" | "dotted";
 }): boolean {
   const cs = data.connectorStyle ?? "organic";
-  return cs === "organic" && !data.elbow && data.dash !== "dashed" && data.dash !== "dotted";
+  return (
+    !data.calloutStem &&
+    cs === "organic" &&
+    !data.elbow &&
+    data.dash !== "dashed" &&
+    data.dash !== "dotted"
+  );
 }

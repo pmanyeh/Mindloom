@@ -207,8 +207,17 @@ function computeLayoutPlain(
   };
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const branchChildren = new Map<string, string[]>();
+  const calloutChildren = new Map<string, string[]>();
   for (const e of edges) {
-    if (e.data?.crosslink) continue;
+    if (e.data?.crosslink || e.data?.calloutStem) continue;
+    const tgt = byId.get(e.target);
+    if (tgt?.data.inCallout) {
+      const list = calloutChildren.get(e.source) ?? [];
+      list.push(e.target);
+      calloutChildren.set(e.source, list);
+      continue;
+    }
+    if (tgt?.data.isCallout) continue;
     const list = branchChildren.get(e.source) ?? [];
     list.push(e.target);
     branchChildren.set(e.source, list);
@@ -219,9 +228,10 @@ function computeLayoutPlain(
   const ctx: Ctx = { nodes, byId, branchChildren, root, size, positions };
 
   // Free-canvas mode owns positions outright (each node's `pos`), so it bypasses the auto-layouts
-  // and the floating placement entirely.
+  // and the floating placement entirely — callouts still follow their hosts.
   if (kind === "freeform") {
     layoutFreeform(ctx);
+    placeCallouts(ctx, calloutChildren);
     return positions;
   }
 
@@ -264,6 +274,7 @@ function computeLayoutPlain(
   }
 
   placeFloating(ctx, edges);
+  placeCallouts(ctx, calloutChildren);
   return positions;
 }
 
@@ -282,26 +293,138 @@ function tidy(
   return out;
 }
 
-/** Estimate vertical clearance (above top edge / below bottom edge) needed for a node's callouts.
- *  Matches `Callouts.tsx` and `exportSvg.ts` (max-width 180, wrap at 164px / 12px font, bubble
- *  bottom-centre anchored at `(nodeTop + c.dy)`). Returns `{0, 0}` when the node has no callouts. */
+const CALLOUT_COL_GAP = 26;
+const CALLOUT_ROW_GAP = 10;
+const CALLOUT_HOST_CLEARANCE = 10;
+
+interface CalloutLike {
+  id: string;
+  text: string;
+  dx?: number;
+  dy: number;
+  collapsed?: boolean;
+  children?: readonly CalloutChildLike[];
+  callouts?: readonly CalloutLike[];
+}
+
+interface CalloutChildLike {
+  id: string;
+  topic?: string;
+  collapsed?: boolean;
+  children?: readonly CalloutChildLike[];
+  callouts?: readonly CalloutLike[];
+}
+
+interface CalloutExtent {
+  selfH: number;
+  aboveCenter: number;
+  belowCenter: number;
+  hasKids: boolean;
+}
+
+/** Exact asymmetric vertical extent of a Callout's own box + expanded children (including nested
+ *  callouts on any descendant child!) + nested callouts on the Callout itself. Shared by BOTH
+ *  `calloutHeadroom` and `placeCallouts` so reserved sibling headroom and placed positions agree
+ *  to the pixel and never overlap. */
+function measureCalloutExtent(
+  c: CalloutLike,
+  byId?: Map<string, TopicNode>,
+  size?: SizeOf,
+): CalloutExtent {
+  const projected = byId?.get(c.id);
+  const selfH =
+    projected && size ? size(c.id).height : wrapText(c.text || "…", 164, 12).length * 16 + 10;
+  let kidsTotal = 0;
+  let hasKids = false;
+  if (!c.collapsed && c.children?.length) {
+    hasKids = true;
+    const measureChild = (ch: CalloutChildLike): number => {
+      const chSelfH = byId?.get(ch.id) && size ? size(ch.id).height : 28;
+      let subTotal = 0;
+      if (!ch.collapsed && ch.children?.length) {
+        ch.children.forEach((gk, idx) => {
+          subTotal += measureChild(gk);
+          if (idx > 0) subTotal += CALLOUT_ROW_GAP;
+        });
+      }
+      const chPad = calloutHeadroomOfList(ch.callouts, chSelfH, byId, size);
+      const halfSelf = chSelfH / 2;
+      const halfSub = subTotal / 2;
+      const above =
+        chPad.hasKids && chPad.top > 0
+          ? Math.max(halfSelf, halfSub) + chPad.top
+          : Math.max(halfSelf + chPad.top, halfSub);
+      const below = Math.max(halfSelf + chPad.bottom, halfSub);
+      return above + below;
+    };
+    c.children.forEach((ch, idx) => {
+      kidsTotal += measureChild(ch);
+      if (idx > 0) kidsTotal += CALLOUT_ROW_GAP;
+    });
+  }
+  const nestedPad = calloutHeadroomOfList(c.callouts, selfH, byId, size);
+  const halfSelf = selfH / 2;
+  const halfKids = kidsTotal / 2;
+  const aboveCenter =
+    nestedPad.hasKids && nestedPad.top > 0
+      ? Math.max(halfSelf, halfKids) + nestedPad.top
+      : Math.max(halfSelf + nestedPad.top, halfKids);
+  const belowCenter = Math.max(halfSelf + nestedPad.bottom, halfKids);
+  return {
+    selfH,
+    aboveCenter,
+    belowCenter,
+    hasKids: hasKids || nestedPad.hasKids,
+  };
+}
+
+/** Upward lift needed when a Callout sits above its host (`dy < 0`) so its child subtree never
+ *  dips downward into the host topic or the host's own branches. */
+function calloutUpwardLift(dy: number, ext: CalloutExtent, extraClearance = 0): number {
+  if (dy >= 0) return 0;
+  const nomCy = dy - ext.selfH / 2;
+  const nomBottom = nomCy + ext.belowCenter;
+  return Math.max(0, nomBottom + CALLOUT_HOST_CLEARANCE + extraClearance);
+}
+
+function calloutHeadroomOfList(
+  callouts: readonly CalloutLike[] | undefined,
+  nodeHeight: number,
+  byId?: Map<string, TopicNode>,
+  size?: SizeOf,
+): { top: number; bottom: number; hasKids: boolean } {
+  if (!callouts || callouts.length === 0) return { top: 0, bottom: 0, hasKids: false };
+  let top = 0;
+  let bottom = 0;
+  let hasKids = false;
+  for (const c of callouts) {
+    const ext = measureCalloutExtent(c, byId, size);
+    if (ext.hasKids) hasKids = true;
+    const lift = calloutUpwardLift(c.dy, ext);
+    const effCy = c.dy - ext.selfH / 2 - lift;
+    const aboveTop = -(effCy - ext.aboveCenter) + 6;
+    if (aboveTop > top) top = aboveTop;
+    const belowBottom = effCy + ext.belowCenter - nodeHeight + 6;
+    if (belowBottom > bottom) bottom = belowBottom;
+  }
+  return { top, bottom, hasKids };
+}
+
+/** Estimate vertical clearance (above top edge / below bottom edge) needed for a node's callouts,
+ *  recursively accounting for each callout's child subtopics and nested callouts so adjacent
+ *  siblings open up clean vertical headroom automatically. */
 function calloutHeadroom(
   node: TopicNode | undefined,
   nodeHeight: number,
-): { top: number; bottom: number } {
-  const callouts = node?.data.callouts;
-  if (!callouts || callouts.length === 0) return { top: 0, bottom: 0 };
-  let top = 0;
-  let bottom = 0;
-  for (const c of callouts) {
-    const lines = wrapText(c.text || "…", 164, 12);
-    const h = lines.length * 16 + 10;
-    const aboveTop = h - c.dy + 4;
-    if (aboveTop > top) top = aboveTop;
-    const belowBottom = c.dy - nodeHeight + 4;
-    if (belowBottom > bottom) bottom = belowBottom;
-  }
-  return { top, bottom };
+  byId?: Map<string, TopicNode>,
+  size?: SizeOf,
+): { top: number; bottom: number; hasKids: boolean } {
+  return calloutHeadroomOfList(
+    node?.data.callouts as readonly CalloutLike[] | undefined,
+    nodeHeight,
+    byId,
+    size,
+  );
 }
 
 /** Lay out a tidy tree from `rootId`. Two MindManager-isms vs a plain grid:
@@ -349,9 +472,17 @@ function layoutTidyTree(
       if (i > 0) stacked += breadthGap;
     });
     const halfSelf = breadthOf(id) / 2;
-    const pad = horizontal ? calloutHeadroom(byId.get(id), size(id).height) : { top: 0, bottom: 0 };
+    const pad = horizontal
+      ? calloutHeadroom(byId.get(id), size(id).height, byId, size)
+      : { top: 0, bottom: 0, hasKids: false };
     const halfKids = stacked / 2;
-    const above = Math.max(halfSelf + pad.top, halfKids);
+    // When a callout above this node has child subtopics, those children enter the same column as
+    // this node's own children — reserve `pad.top` above `max(halfSelf, halfKids)` so the two
+    // subtrees never collide.
+    const above =
+      pad.hasKids && pad.top > 0
+        ? Math.max(halfSelf, halfKids) + pad.top
+        : Math.max(halfSelf + pad.top, halfKids);
     const below = Math.max(halfSelf + pad.bottom, halfKids);
     aboveMap.set(id, above);
     belowMap.set(id, below);
@@ -409,7 +540,7 @@ function depthCenters(maxExtent: number[], gap: number): number[] {
 function maxExtentAtDepth(ctx: Ctx, axis: "w" | "h"): number[] {
   const out: number[] = [];
   for (const n of ctx.nodes) {
-    if (n.data.floating) continue;
+    if (n.data.floating || n.data.isCallout || n.data.inCallout) continue;
     const s = ctx.size(n.id);
     const v = axis === "w" ? s.width : s.height;
     out[n.data.depth] = Math.max(out[n.data.depth] ?? 0, v);
@@ -638,7 +769,11 @@ function layoutFishbone(ctx: Ctx): void {
 function placeFloating(ctx: Ctx, edges: FlowEdge[]): void {
   const { branchChildren, size, positions, nodes } = ctx;
   const floatingRoots = nodes.filter(
-    (n) => n.data.floating && !edges.some((e) => !e.data?.crosslink && e.target === n.id),
+    (n) =>
+      n.data.floating &&
+      !n.data.isCallout &&
+      !n.data.inCallout &&
+      !edges.some((e) => !e.data?.crosslink && !e.data?.calloutStem && e.target === n.id),
   );
   if (floatingRoots.length === 0) return;
   const maxW = Math.max(DEFAULT_SIZE.width, ...nodes.map((n) => size(n.id).width));
@@ -655,5 +790,129 @@ function placeFloating(ctx: Ctx, edges: FlowEdge[]): void {
     const offset = bottom + slot + FLOAT_GAP - minB;
     for (const [id, b] of breadth) place(ctx, id, b.depth * (maxW + COL_GAP), b.breadth + offset);
     bottom += maxB - minB + slot + FLOAT_GAP;
+  }
+}
+
+// --- callout topic trees: anchored to host top-centre + compact horizontal subtrees ---
+function placeCallouts(ctx: Ctx, calloutChildren: Map<string, string[]>): void {
+  const { nodes, byId, branchChildren, size, positions } = ctx;
+  // Build a lookup from callout id → its CalloutLike descriptor on its host so we reuse the exact
+  // `measureCalloutExtent` + `calloutUpwardLift` math that `calloutHeadroom` reserved.
+  const calloutById = new Map<string, CalloutLike>();
+  const indexCallouts = (list: readonly CalloutLike[] | undefined): void => {
+    if (!list) return;
+    for (const c of list) {
+      calloutById.set(c.id, c);
+      indexCallouts(c.callouts);
+      for (const ch of c.children ?? []) indexChild(ch);
+    }
+  };
+  const indexChild = (ch: CalloutChildLike): void => {
+    indexCallouts(ch.callouts);
+    for (const gk of ch.children ?? []) indexChild(gk);
+  };
+  for (const n of nodes) {
+    if (n.data.callouts?.length) {
+      indexCallouts(n.data.callouts as readonly CalloutLike[]);
+    }
+  }
+
+  /** Highest y (smallest value) occupied by `hostId`'s own non-callout children (or its callout
+   *  children if `hostId` is itself a callout), so an above-host callout with children clears them. */
+  const hostChildrenTopY = (hostId: string, hostTopY: number): number => {
+    const kids = branchChildren.get(hostId) ?? calloutChildren.get(hostId) ?? [];
+    if (kids.length === 0) return hostTopY;
+    let minY = hostTopY;
+    const walk = (id: string): void => {
+      const p = positions.get(id);
+      if (p && p.y < minY) minY = p.y;
+      for (const k of branchChildren.get(id) ?? []) walk(k);
+      for (const k of calloutChildren.get(id) ?? []) walk(k);
+    };
+    for (const k of kids) walk(k);
+    return minY;
+  };
+
+  // Projection emits each host before its callouts, and each callout before its children and nested
+  // callouts, so a single forward pass resolves arbitrary nesting cleanly.
+  const placeSubtree = (rootId: string, rootCx: number, rootCy: number, sign: 1 | -1): void => {
+    const kids = calloutChildren.get(rootId) ?? [];
+    if (kids.length === 0) return;
+    const aboveMap = new Map<string, number>();
+    const belowMap = new Map<string, number>();
+    const measure = (id: string): number => {
+      let stacked = 0;
+      const ch = calloutChildren.get(id) ?? [];
+      ch.forEach((k, i) => {
+        stacked += measure(k);
+        if (i > 0) stacked += CALLOUT_ROW_GAP;
+      });
+      const halfSelf = size(id).height / 2;
+      const pad = calloutHeadroom(byId.get(id), size(id).height, byId, size);
+      const halfKids = stacked / 2;
+      const above =
+        pad.hasKids && pad.top > 0
+          ? Math.max(halfSelf, halfKids) + pad.top
+          : Math.max(halfSelf + pad.top, halfKids);
+      const below = Math.max(halfSelf + pad.bottom, halfKids);
+      aboveMap.set(id, above);
+      belowMap.set(id, below);
+      return above + below;
+    };
+    let totalSpan = 0;
+    kids.forEach((k, i) => {
+      totalSpan += measure(k);
+      if (i > 0) totalSpan += CALLOUT_ROW_GAP;
+    });
+    const assign = (id: string, cx: number, cy: number): void => {
+      place(ctx, id, cx, cy);
+      const ch = calloutChildren.get(id) ?? [];
+      if (ch.length === 0) return;
+      let span = 0;
+      ch.forEach((k, i) => {
+        span += (aboveMap.get(k) ?? 0) + (belowMap.get(k) ?? 0);
+        if (i > 0) span += CALLOUT_ROW_GAP;
+      });
+      let cursor = cy - span / 2;
+      for (const k of ch) {
+        const a = aboveMap.get(k) ?? 0;
+        const b = belowMap.get(k) ?? 0;
+        const nextCx = cx + sign * (size(id).width / 2 + CALLOUT_COL_GAP + size(k).width / 2);
+        assign(k, nextCx, cursor + a);
+        cursor += a + b + CALLOUT_ROW_GAP;
+      }
+    };
+    let cursor = rootCy - totalSpan / 2;
+    for (const k of kids) {
+      const a = aboveMap.get(k) ?? 0;
+      const b = belowMap.get(k) ?? 0;
+      const nextCx = rootCx + sign * (size(rootId).width / 2 + CALLOUT_COL_GAP + size(k).width / 2);
+      assign(k, nextCx, cursor + a);
+      cursor += a + b + CALLOUT_ROW_GAP;
+    }
+  };
+
+  for (const n of nodes) {
+    if (!n.data.isCallout || !n.data.calloutHostId) continue;
+    const hostPos = positions.get(n.data.calloutHostId);
+    if (!hostPos) continue;
+    const hostSize = size(n.data.calloutHostId);
+    const selfSize = size(n.id);
+    const dx = n.data.calloutOffset?.dx ?? 0;
+    const dy = n.data.calloutOffset?.dy ?? -22;
+    const desc = calloutById.get(n.id);
+    const ext = desc ? measureCalloutExtent(desc, byId, size) : null;
+    const extraClearance =
+      ext?.hasKids && dy < 0
+        ? Math.max(0, hostPos.y - hostChildrenTopY(n.data.calloutHostId, hostPos.y))
+        : 0;
+    const lift = ext ? calloutUpwardLift(dy, ext, extraClearance) : 0;
+    // Bottom-centre of the callout sits at (hostTopCentre + (dx, dy)), lifted upward when its
+    // child subtree would otherwise dip down into the host or the host's own branches.
+    const cx = hostPos.x + hostSize.width / 2 + dx;
+    const cy = hostPos.y + dy - selfSize.height / 2 - lift;
+    place(ctx, n.id, cx, cy);
+    const sign: 1 | -1 = n.data.side === "left" ? -1 : 1;
+    placeSubtree(n.id, cx, cy, sign);
   }
 }

@@ -1,8 +1,19 @@
 import type { MapNode, MindMapDoc } from "../../model/types";
+import { locateInCallouts } from "./calloutTree";
 import { type OpResult, findAnyNode } from "./ops";
 
 // Branch-scoped level expand/collapse (MindManager right-click "Expand" + Shift+Alt+0..9 / . / ,).
 // Kept in its own lazy module under flow/ so ops.ts (eager entry chunk) stays at 0 bytes delta.
+
+type FoldableTarget = { collapsed?: boolean; children?: MapNode[] };
+
+function findFoldTarget(doc: MindMapDoc, id: string): FoldableTarget | null {
+  const main = findAnyNode(doc, id);
+  if (main) return main;
+  const hit = locateInCallouts(doc, id);
+  if (!hit) return null;
+  return hit.kind === "callout" ? hit.callout : hit.node;
+}
 
 /** Count total descendants and maximum relative depth below `node` (0 for a leaf). */
 export function branchDepthInfo(node: MapNode): { maxDepth: number; descendants: number } {
@@ -26,14 +37,14 @@ export function branchDepthInfo(node: MapNode): { maxDepth: number; descendants:
  *  - `Infinity`: expand `nodeId` and every descendant under it.
  *  Returns `{ doc }` unchanged (same reference) when no fold state changes. */
 export function expandBranchToLevel(doc: MindMapDoc, nodeId: string, levels: number): OpResult {
-  const existing = findAnyNode(doc, nodeId);
-  if (!existing || existing.children.length === 0) return { doc };
+  const existing = findFoldTarget(doc, nodeId);
+  if (!existing || !existing.children?.length) return { doc };
   const next = structuredClone(doc);
-  const target = findAnyNode(next, nodeId);
+  const target = findFoldTarget(next, nodeId);
   if (!target) return { doc };
   let changed = false;
 
-  const setFold = (n: MapNode, collapsed: boolean): void => {
+  const setFold = (n: FoldableTarget, collapsed: boolean): void => {
     if (Boolean(n.collapsed) !== collapsed) {
       n.collapsed = collapsed;
       changed = true;
@@ -43,14 +54,14 @@ export function expandBranchToLevel(doc: MindMapDoc, nodeId: string, levels: num
   if (levels <= 0) {
     setFold(target, true);
   } else if (!Number.isFinite(levels)) {
-    const walkAll = (n: MapNode): void => {
-      if (n.children.length > 0) setFold(n, false);
-      for (const ch of n.children) walkAll(ch);
+    const walkAll = (n: FoldableTarget): void => {
+      if (n.children?.length) setFold(n, false);
+      for (const ch of n.children ?? []) walkAll(ch);
     };
     walkAll(target);
   } else {
-    const walk = (n: MapNode, depth: number): void => {
-      if (n.children.length === 0) return;
+    const walk = (n: FoldableTarget, depth: number): void => {
+      if (!n.children?.length) return;
       if (depth < levels) {
         setFold(n, false);
         for (const ch of n.children) walk(ch, depth + 1);
@@ -69,13 +80,13 @@ export function expandBranchToLevel(doc: MindMapDoc, nodeId: string, levels: num
  *  - Otherwise finds the shallowest visible collapsed node(s) with children inside `nodeId`'s
  *    subtree, expands them, and folds their subtopic-bearing children so only 1 deeper level opens. */
 export function expandNextLevel(doc: MindMapDoc, nodeId: string): OpResult {
-  const existing = findAnyNode(doc, nodeId);
-  if (!existing || existing.children.length === 0) return { doc };
+  const existing = findFoldTarget(doc, nodeId);
+  if (!existing || !existing.children?.length) return { doc };
   if (existing.collapsed) return expandBranchToLevel(doc, nodeId, 1);
 
   let minDepth = Number.POSITIVE_INFINITY;
-  const findShallowest = (n: MapNode, depth: number): void => {
-    if (n.children.length === 0) return;
+  const findShallowest = (n: FoldableTarget, depth: number): void => {
+    if (!n.children?.length) return;
     if (n.collapsed) {
       if (depth < minDepth) minDepth = depth;
       return;
@@ -86,12 +97,12 @@ export function expandNextLevel(doc: MindMapDoc, nodeId: string): OpResult {
   if (!Number.isFinite(minDepth)) return { doc };
 
   const next = structuredClone(doc);
-  const target = findAnyNode(next, nodeId);
+  const target = findFoldTarget(next, nodeId);
   if (!target) return { doc };
   let changed = false;
 
-  const openAtDepth = (n: MapNode, depth: number): void => {
-    if (n.children.length === 0) return;
+  const openAtDepth = (n: FoldableTarget, depth: number): void => {
+    if (!n.children?.length) return;
     if (n.collapsed) {
       if (depth === minDepth) {
         n.collapsed = false;
@@ -113,15 +124,15 @@ export function expandNextLevel(doc: MindMapDoc, nodeId: string): OpResult {
 /** Collapse `nodeId` AND every descendant with children (MindManager "Collapse branch", Shift+Alt+,)
  *  so sub-branches stay neatly folded when `nodeId` is later reopened. */
 export function collapseBranchDeep(doc: MindMapDoc, nodeId: string): OpResult {
-  const existing = findAnyNode(doc, nodeId);
-  if (!existing || existing.children.length === 0) return { doc };
+  const existing = findFoldTarget(doc, nodeId);
+  if (!existing || !existing.children?.length) return { doc };
   const next = structuredClone(doc);
-  const target = findAnyNode(next, nodeId);
+  const target = findFoldTarget(next, nodeId);
   if (!target) return { doc };
   let changed = false;
 
-  const walk = (n: MapNode): void => {
-    if (n.children.length > 0) {
+  const walk = (n: FoldableTarget): void => {
+    if (n.children?.length) {
       if (!n.collapsed) {
         n.collapsed = true;
         changed = true;

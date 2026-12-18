@@ -1,6 +1,7 @@
 import type { MindMapDoc } from "../../model/types";
 import type { SelectedEdge, SelectedNode, SelectedOverlay } from "../contract";
-import { findAnyNode, findNode } from "./ops";
+import { findNodeOrCalloutAsMapNode, locateInCallouts } from "./calloutTree";
+import { findAnyNode } from "./ops";
 import { CROSSLINK_COLOR, CROSSLINK_WIDTH } from "./style";
 
 // The PURE "resolve a selection to the inspector payload" logic lifted out of FlowMindMap's fire*
@@ -8,9 +9,10 @@ import { CROSSLINK_COLOR, CROSSLINK_WIDTH } from "./style";
 // defaults. The component keeps the React-coupled part (the setState + the mutual-exclusivity clears).
 // Pure → unit-testable (the default-filling was previously only exercised through the canvas).
 
-/** The selected node surfaced to the Notes/Details inspector, or null. */
+/** The selected node surfaced to the Notes/Details inspector, or null. Works for central topics,
+ *  floating topics, Callout roots, and child topics inside a Callout subtree. */
 export function resolveSelectedNode(doc: MindMapDoc, id: string | null): SelectedNode | null {
-  const n = id ? findNode(doc, id) : null;
+  const n = id ? findNodeOrCalloutAsMapNode(doc, id) : null;
   return n ? { id: n.id, topic: n.topic, note: n.note ?? "" } : null;
 }
 
@@ -62,7 +64,12 @@ export function resolveSelectedOverlay(
     color = s?.color;
   } else {
     const node = sel.nodeId ? findAnyNode(doc, sel.nodeId) : null;
-    const found = node?.callouts?.find((c) => c.id === sel.id);
+    const found =
+      node?.callouts?.find((c) => c.id === sel.id) ??
+      (() => {
+        const hit = locateInCallouts(doc, sel.id);
+        return hit?.kind === "callout" ? hit.callout : undefined;
+      })();
     if (!found) return null; // callout gone
     label = found.text;
     color = found.color;
