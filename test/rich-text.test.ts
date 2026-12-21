@@ -48,6 +48,9 @@ describe("richText sanitiser", () => {
     expect(richToPlain("Line 1<br>Line 2")).toBe("Line 1\nLine 2");
     expect(richToPlain('Line 1<br>Line 2<br data-mm-pad="">')).toBe("Line 1\nLine 2");
     expect(sanitizeRich('Line 1<br>Line 2<br data-mm-pad="">')).toBe("Line 1<br>Line 2");
+    // Browser contentEditable trailing <br> without data-mm-pad must not become a ghost blank line
+    expect(richToPlain("123<br>456<br>789<br>")).toBe("123\n456\n789");
+    expect(sanitizeRich("123<br>456<br>789<br>")).toBe("123<br>456<br>789");
   });
 
   it("hasFormatting distinguishes formatted from plain", () => {

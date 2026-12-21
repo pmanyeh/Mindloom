@@ -95,7 +95,9 @@ describe("supportsFileSystemAccess", () => {
 });
 
 describe("isNativeExt", () => {
-  it("treats .mmst and .json as native (case-insensitive)", () => {
+  it("treats .mindloom, legacy .mmst, and .json as native (case-insensitive)", () => {
+    expect(isNativeExt("plan.mindloom")).toBe(true);
+    expect(isNativeExt("PLAN.MINDLOOM")).toBe(true);
     expect(isNativeExt("plan.mmst")).toBe(true);
     expect(isNativeExt("PLAN.MMST")).toBe(true);
     expect(isNativeExt("export.json")).toBe(true);

@@ -21,13 +21,13 @@ const FLOATING: CSSProperties = {
   display: "flex",
   alignItems: "center",
   gap: 12,
-  padding: "8px 16px",
+  padding: "9px 18px",
   maxWidth: "calc(100% - 24px)",
   borderRadius: 10,
-  color: "var(--ed-toast-ink, #26215c)",
+  color: "#f8fafc",
   fontSize: 13,
-  border: "1px solid var(--ed-toast-border, #cecbf6)",
-  boxShadow: "0 6px 24px rgba(38, 33, 92, 0.18)",
+  fontWeight: 500,
+  boxShadow: "0 8px 28px rgba(15, 23, 42, 0.34)",
 };
 
 export function ToastBar({
@@ -39,13 +39,13 @@ export function ToastBar({
   variant?: "inline" | "floating";
 }) {
   if (!toast) return null;
-  const background =
-    toast.kind === "success"
-      ? "var(--ed-toast-success-bg, #eafaf0)"
-      : "var(--ed-toast-info-bg, #eef2fc)";
+  const isSuccess = toast.kind === "success";
   const style: CSSProperties = {
     ...FLOATING,
-    background,
+    background: isSuccess ? "#14532d" : "#1e293b",
+    border: isSuccess
+      ? "1px solid rgba(134, 239, 172, 0.35)"
+      : "1px solid rgba(255, 255, 255, 0.16)",
     pointerEvents: toast.action ? "auto" : "none",
   };
   return (

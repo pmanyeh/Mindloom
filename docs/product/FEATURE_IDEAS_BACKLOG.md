@@ -36,3 +36,28 @@
      - **讀取（Resources / Read Tools）**：讀取心智圖目錄、樹狀大綱、指定節點／分支詳情、備註、標籤、標註、任務狀態與搜尋結果。
      - **寫入（Mutation Tools）**：新增／編輯／移動／收合節點、批次生成分支、掛載備註／標註／關聯線、套用模板，並完整走現有 Undo/Redo 與資料安全檢查。
      - **權限與安全邊界**：須考量本機綁定（`127.0.0.1`）、顯式授權／Token、唯讀 vs 可寫模式切換，以及與未來 `IDEA-001` 修改紀錄／Commit 機制的整合（標記 AI 修改來源與可預覽回溯）。
+
+
+---
+
+## IDEA-003：測試站與部署方案（Staging / Hosting Options）
+
+- **紀錄日期**：2026-12-18
+- **歸屬階段**：基礎設施／部署決策（開發期先採本機方案 A，未來評估對外測試站時再選型）
+- **狀態**：`IDEA / BACKLOG`（**開發期目前採用：方案 A**）
+- **前置技術條件**：Mindloom 為純前端靜態 PWA（無後端），`vite.config.ts` 已設定 `base: "./"`，編譯產物 `dist/` 可直接託管於任意靜態主機或子路徑。
+- **備選方案一覽**：
+  1. **方案 A-1：本機／區網開發模式（即時熱更新）** — *開發中優先使用*
+     - 指令：`corepack pnpm dev --host`（連 `http://<本機IP>:5173/`）
+     - 優點：免帳號、即時 HMR 更新，適合日常開發與區網快速驗證。
+  2. **方案 A-2：本機／區網正式編譯預覽（含 PWA 與 CSP）** — *開發中驗證上線狀態使用*
+     - 指令：`corepack pnpm build; corepack pnpm preview --host`（連 `http://<本機IP>:4173/`）
+     - 優點：實際跑生產版 bundle、Content-Security-Policy 與 Service Worker，最貼近真實部署環境。
+  3. **方案 B：GitHub Pages（直接掛於 `pmanyeh/Mindloom`）**
+     - 步驟：GitHub Repo **Settings → Pages → Source** 改選 **GitHub Actions**，並調整 `.github/workflows/deploy.yml` 第 30 行之 repository 條件為 `pmanyeh/Mindloom`（或手動 `workflow_dispatch` 觸發）。
+     - 優點：免額外平台帳號、推送 `main` 通過 `pnpm gate` 即自動更新固定測試網址（`https://pmanyeh.github.io/Mindloom/`）。
+  4. **方案 C：Cloudflare Pages / Vercel / Netlify**
+     - 建置參數：Build command `pnpm build`、Output directory `dist`、Node `22`。
+     - 優點：每個分支／PR 自動產生獨立 Preview URL，且易於加上存取保護（例如 Cloudflare Access 登入限制）。
+- **授權與發布提醒（`AGENTS.md`）**：
+  - 目前預設 `dist/` 包含上游 CC BY-NC 4.0 授權之電子書檔案；個人非商業測試站需保留 `LICENSE-BOOK`，若未來要對外公開發行或商用，須先於建置／部署流程排除書籍產物。

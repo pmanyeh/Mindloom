@@ -358,7 +358,7 @@ function calloutXml(
     `<ap:TopicViewGroup ViewIndex="0"><ap:Collapsed Collapsed="${callout.collapsed ? "true" : "false"}"/></ap:TopicViewGroup>`,
   );
   parts.push(
-    `<ap:Text PlainText="${esc(callout.text ?? "")}" ReadOnly="false"><ap:Font/></ap:Text>`,
+    `<ap:Text PlainText="${esc((callout.text ?? "").replace(/\r?\n+$/, ""))}" ReadOnly="false"><ap:Font/></ap:Text>`,
   );
   const argb = hexToArgb(callout.color);
   if (argb) {
@@ -369,9 +369,9 @@ function calloutXml(
       `<ap:NotesGroup><ap:NotesXhtmlData PreviewPlainText="${esc(callout.note)}"/></ap:NotesGroup>`,
     );
   }
-  // MindManager callout offsets are in mm with Cartesian +Y up; add clearance so bubbles sit above host.
+  // MindManager callout offsets are in mm with screen Y (+Y down, -Y up; verified on MindManager 20.1.231).
   const cxMm = ((callout.dx * 25.4) / 96).toFixed(2);
-  const cyPx = callout.dy <= 0 ? -callout.dy + 18 : -(callout.dy + 18);
+  const cyPx = callout.dy <= 0 ? callout.dy - 18 : callout.dy + 18;
   const cyMm = ((cyPx * 25.4) / 96).toFixed(2);
   parts.push(`<ap:Offset CX="${cxMm}" CY="${cyMm}"/>`);
   const iconTypes = (callout.icons ?? [])
@@ -457,7 +457,9 @@ function topicXml(
   parts.push(
     `<ap:TopicViewGroup ViewIndex="0"><ap:Collapsed Collapsed="${node.collapsed ? "true" : "false"}"/></ap:TopicViewGroup>`,
   );
-  parts.push(`<ap:Text PlainText="${esc(node.topic ?? "")}" ReadOnly="false"><ap:Font/></ap:Text>`);
+  parts.push(
+    `<ap:Text PlainText="${esc((node.topic ?? "").replace(/\r?\n+$/, ""))}" ReadOnly="false"><ap:Font/></ap:Text>`,
+  );
   if (node.note) {
     parts.push(
       `<ap:NotesGroup><ap:NotesXhtmlData PreviewPlainText="${esc(node.note)}"/></ap:NotesGroup>`,

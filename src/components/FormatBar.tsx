@@ -1,4 +1,4 @@
-import type { MouseEvent as ReactMouseEvent } from "react";
+import { type MouseEvent as ReactMouseEvent, useEffect, useRef } from "react";
 import { t } from "../i18n";
 import type { NodeShape, NodeStyle } from "../model/types";
 import { type InlineTag, applyColor, toggleInline } from "../richTextCommands";
@@ -49,6 +49,62 @@ export interface FormatBarProps {
   /** Open/toggle the right-hand Topic Info inspector for advanced style & metadata controls. */
   infoOpen: boolean;
   onToggleInfo: () => void;
+}
+
+/** Uncontrolled-while-focused `<input type="color">` so rAF-coalesced state updates never fight
+ *  Chromium's live native ColorChooser popup (mutating `input.value` mid-drag or leaving focus
+ *  stuck after closing can lock Chromium's picker so subsequent clicks fail to reopen it). */
+function ColorSwatchInput({
+  glyph,
+  glyphBold,
+  title,
+  value,
+  disabled,
+  ariaLabel,
+  onPick,
+}: {
+  glyph: string;
+  glyphBold?: boolean;
+  title: string;
+  value: string;
+  disabled: boolean;
+  ariaLabel: string;
+  onPick: (hex: string) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el && document.activeElement !== el && el.value !== value) el.value = value;
+  }, [value]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Native `change` fires once when the browser's colour-picker dialog closes; blurring releases
+    // Chromium's picker activation state cleanly so clicking again always reopens the dialog.
+    const onNativeClose = () => {
+      if (document.activeElement === el) el.blur();
+    };
+    el.addEventListener("change", onNativeClose);
+    return () => el.removeEventListener("change", onNativeClose);
+  }, []);
+  return (
+    <label className="mm-fmt-color" title={title}>
+      <span aria-hidden="true" style={glyphBold ? { fontWeight: 700 } : undefined}>
+        {glyph}
+      </span>
+      <input
+        ref={ref}
+        type="color"
+        aria-label={ariaLabel}
+        disabled={disabled}
+        defaultValue={value}
+        onChange={(e) => onPick(e.target.value)}
+        onBlur={(e) => {
+          if (e.currentTarget.value !== value) e.currentTarget.value = value;
+        }}
+      />
+    </label>
+  );
 }
 
 /** Docked MindManager-style Format ribbon strip sitting cleanly above the canvas (never floating
@@ -132,16 +188,14 @@ export default function FormatBar({
         ))}
       </select>
 
-      <label className="mm-fmt-color" title={t("panel.fillColour")}>
-        <span aria-hidden="true">■</span>
-        <input
-          type="color"
-          aria-label={t("panel.fillColour")}
-          disabled={!hasSelection}
-          value={hexOr(s?.background, "#ffffff")}
-          onChange={(e) => onStyle({ background: e.target.value })}
-        />
-      </label>
+      <ColorSwatchInput
+        glyph="■"
+        title={t("panel.fillColour")}
+        ariaLabel={t("panel.fillColour")}
+        disabled={!hasSelection}
+        value={hexOr(s?.background, "#ffffff")}
+        onPick={(hex) => onStyle({ background: hex })}
+      />
       {s?.background || s?.fill ? (
         <button
           type="button"
@@ -156,16 +210,14 @@ export default function FormatBar({
         </button>
       ) : null}
 
-      <label className="mm-fmt-color" title={t("panel.borderColour")}>
-        <span aria-hidden="true">▢</span>
-        <input
-          type="color"
-          aria-label={t("panel.borderColour")}
-          disabled={!hasSelection}
-          value={hexOr(borderHex(s?.border), "#3f6fb0")}
-          onChange={(e) => onStyle({ border: `2px solid ${e.target.value}` })}
-        />
-      </label>
+      <ColorSwatchInput
+        glyph="▢"
+        title={t("panel.borderColour")}
+        ariaLabel={t("panel.borderColour")}
+        disabled={!hasSelection}
+        value={hexOr(borderHex(s?.border), "#3f6fb0")}
+        onPick={(hex) => onStyle({ border: `2px solid ${hex}` })}
+      />
       {s?.border ? (
         <button
           type="button"
@@ -180,16 +232,14 @@ export default function FormatBar({
         </button>
       ) : null}
 
-      <label className="mm-fmt-color" title={t("panel.branchConnectorColour")}>
-        <span aria-hidden="true">⟿</span>
-        <input
-          type="color"
-          aria-label={t("common.branchColour")}
-          disabled={!hasSelection}
-          value={hexOr(branchColor, "#3f6fb0")}
-          onChange={(e) => onBranchColor(e.target.value)}
-        />
-      </label>
+      <ColorSwatchInput
+        glyph="⟿"
+        title={t("panel.branchConnectorColour")}
+        ariaLabel={t("common.branchColour")}
+        disabled={!hasSelection}
+        value={hexOr(branchColor, "#3f6fb0")}
+        onPick={onBranchColor}
+      />
 
       <span className="mm-vdiv" />
 
@@ -336,18 +386,15 @@ export default function FormatBar({
             style={{ background: c }}
           />
         ))}
-        <label className="mm-fmt-color" title={t("panel.textColour")}>
-          <span aria-hidden="true" style={{ fontWeight: 700 }}>
-            A
-          </span>
-          <input
-            type="color"
-            aria-label={t("panel.textColour")}
-            disabled={!hasSelection}
-            value={hexOr(s?.color, "#23211c")}
-            onChange={(e) => applyTextColor(e.target.value)}
-          />
-        </label>
+        <ColorSwatchInput
+          glyph="A"
+          glyphBold
+          title={t("panel.textColour")}
+          ariaLabel={t("panel.textColour")}
+          disabled={!hasSelection}
+          value={hexOr(s?.color, "#23211c")}
+          onPick={applyTextColor}
+        />
       </div>
 
       <span className="mm-vdiv" />

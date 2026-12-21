@@ -957,6 +957,7 @@ describe("toMmap", () => {
     const xml = docXml(bytes);
     // Callouts emitted with XSD-valid CalloutFloatingTopicShape and Bezier relationship routing
     expect(xml).toContain('PlainText="Callout 1&#xA;Line 2"');
+    expect(xml).toContain('<ap:Offset CX="2.65" CY="-11.11"/>');
     expect(xml).toContain('CalloutFloatingTopicShape="urn:mindjet:Capsule"');
     expect(xml).toContain('FillColor="ffd98a2b"');
     expect(xml).toContain('<ap:AutoRoute AutoRouting="true"/>');

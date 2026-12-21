@@ -2632,14 +2632,14 @@ export function App() {
                 }}
               />
             )
-          ) : panels.infoMinimized ? (
+          ) : (
             <InspectorRail
               onExpand={() => {
                 panels.setInfoMinimized(false);
                 panels.setInfoOpen(true);
               }}
             />
-          ) : null}
+          )}
         </div>
 
         {openIds.length > 0 && (

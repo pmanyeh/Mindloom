@@ -782,7 +782,7 @@ export function Toolbar({
                   ref={importInputRef}
                   id="mmap-input"
                   type="file"
-                  accept=".mmst,.mmap,.mmp,.md,.markdown,.json,.opml,.mm,.mmd,.mermaid,.xmind,.smmx,.docx,.xlsx,.itmz,.mind,.mup,.textpack,.textbundle"
+                  accept=".mindloom,.mmst,.mmap,.mmp,.md,.markdown,.json,.opml,.mm,.mmd,.mermaid,.xmind,.smmx,.docx,.xlsx,.itmz,.mind,.mup,.textpack,.textbundle"
                   multiple
                   onChange={(e) => {
                     io.handleFile(e);

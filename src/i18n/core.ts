@@ -118,7 +118,7 @@ export const CORE_EN = {
   "io.err.notStudioLibrary": "Not a MindMap Studio library backup",
   "io.err.libraryInvalidMap": "Library backup contains an invalid map",
   "io.err.notMermaid": "Not a Mermaid mindmap (no nodes found)",
-  "io.picker.studioMap": "MindMap Studio map",
+  "io.picker.studioMap": "Mindloom map",
   "io.picker.mindManagerMap": "MindManager map (import)",
   "common.colourNamed": "Colour {colour}",
   "common.openNamed": "Open {name}",
@@ -1244,7 +1244,7 @@ export const CORE_EN = {
   "app.restoreThisVersion": "Restore this version?",
   "app.yourCurrentMapIsSaved": "Your current map is saved to history first, so you can undo.",
   "app.importedFromMindmanagerSavedTo":
-    "Imported from MindManager — saved to your library. You can't save back to .mmap; use “Save as…” to keep it as a .mmst file.",
+    "Imported from MindManager — saved to your library. You can't save back to .mmap; use “Save as…” to keep it as a .mindloom file.",
   "app.thatFileIsNoLonger": "That file is no longer available — its handle was lost.",
   "app.couldnTOpenPermissionTo": "Couldn't open — permission to access the file was denied.",
   "app.couldnTSavePermissionTo": "Couldn't save — permission to write the file was denied.",
@@ -1295,7 +1295,7 @@ export const CORE_EN = {
   "app.meetingAgenda": "Meeting agenda",
   "app.actionItems": "Action items",
   "app.nextSteps": "Next steps",
-  "hint.importedUseSaveAs": "Imported {name} — use “Save as…” to keep it as a .mmst file.",
+  "hint.importedUseSaveAs": "Imported {name} — use “Save as…” to keep it as a .mindloom file.",
   "dialog.fileChanged.body":
     "“{name}” was modified since you opened it (edited elsewhere, or synced). Overwrite it with this version? Your map stays in the library either way.",
   "hint.fileChangedOnDisk":

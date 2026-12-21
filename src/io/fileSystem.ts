@@ -16,12 +16,12 @@ import { safeFileStem } from "./fileName";
 import { parseDoc, serializeDoc } from "./json";
 
 /** Native file extension (a custom extension is what lets Windows associate the PWA with it). */
-export const NATIVE_EXT = ".mmst";
+export const NATIVE_EXT = ".mindloom";
 /** MIME type recorded for the native file — the content is JSON. */
 export const NATIVE_MIME = "application/json";
 
-/** Extensions we can open *natively* (parse losslessly + bind for save-back): our own format + JSON. */
-const NATIVE_EXTS = [NATIVE_EXT, ".json"];
+/** Extensions we can open *natively* (parse losslessly + bind for save-back): our own format + legacy .mmst + JSON. */
+const NATIVE_EXTS = [NATIVE_EXT, ".mmst", ".json"];
 /** Extensions we open as a one-way *import* (converted to a library map, never written back). */
 const IMPORT_EXTS = [".mmap", ".mmp"];
 

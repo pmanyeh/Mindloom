@@ -206,7 +206,7 @@ export default defineConfig({
         // Chromium only), double-clicking such a file launches it and hands the file to
         // `window.launchQueue`. Chromium desktop only.
         file_handlers: [
-          { action: "./", accept: { "application/json": [".mmst"] } },
+          { action: "./", accept: { "application/json": [".mindloom", ".mmst"] } },
           { action: "./", accept: { "application/octet-stream": [".mmap", ".mmp"] } },
         ],
         // Route an opened file into the already-running window instead of spawning a new one.

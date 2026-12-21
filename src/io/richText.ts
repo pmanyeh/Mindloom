@@ -77,7 +77,12 @@ function cleanNode(node: Node): string {
 /** Return a safe inline-HTML subset of `html` (allowlisted tags + style; scripts/handlers gone). */
 export function sanitizeRich(html: string): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
-  return Array.from(doc.body.childNodes).map(cleanNode).join("");
+  // Drop trailing browser contentEditable sentinel <br>s that are visually invisible in HTML
+  // but become ghost blank lines when exported to plain text / MindManager .mmap.
+  return Array.from(doc.body.childNodes)
+    .map(cleanNode)
+    .join("")
+    .replace(/(?:<br>)+$/i, "");
 }
 
 /** The plain-text equivalent of a rich-text fragment (for the `topic` fallback). */
@@ -87,8 +92,9 @@ export function richToPlain(html: string): string {
     if (br.hasAttribute("data-mm-pad")) br.remove();
     else br.replaceWith("\n");
   }
-  // Contenteditable inserts non-breaking spaces; normalise them to plain spaces.
-  return (doc.body.textContent ?? "").split(NBSP).join(" ");
+  // Contenteditable inserts non-breaking spaces and trailing <br>s; normalise spaces and trim
+  // invisible trailing newlines so plain text matches what the user sees on the canvas.
+  return (doc.body.textContent ?? "").split(NBSP).join(" ").replace(/\n+$/, "");
 }
 
 /** True if sanitised HTML carries any real inline formatting (else the plain topic suffices). */

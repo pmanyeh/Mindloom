@@ -2568,17 +2568,62 @@ function FlowInner({
     return true;
   }, []);
 
+  // Leading+trailing rAF coalescer for continuous drag controls (color pickers, range sliders,
+  // zoom slider). First event runs synchronously (zero click/test latency); burst events arriving
+  // before the next painted frame replace the pending callback so at most ONE heavy layout/sync
+  // executes per animation frame — eliminating lag spirals on large maps.
+  const rafDragRef = useRef<Map<string, { id: number; pending: (() => void) | null }>>(new Map());
+  useEffect(
+    () => () => {
+      for (const slot of rafDragRef.current.values()) cancelAnimationFrame(slot.id);
+      rafDragRef.current.clear();
+    },
+    [],
+  );
+  const runCoalesced = useCallback((key: string, fn: () => void, immediate = false) => {
+    const map = rafDragRef.current;
+    if (immediate) {
+      const existing = map.get(key);
+      if (existing) {
+        cancelAnimationFrame(existing.id);
+        map.delete(key);
+      }
+      fn();
+      return;
+    }
+    const existing = map.get(key);
+    if (existing) {
+      existing.pending = fn;
+      return;
+    }
+    fn();
+    const arm = (): number =>
+      requestAnimationFrame(() => {
+        const slot = map.get(key);
+        if (!slot) return;
+        if (slot.pending) {
+          const next = slot.pending;
+          slot.pending = null;
+          next();
+          slot.id = arm();
+        } else {
+          map.delete(key);
+        }
+      });
+    map.set(key, { id: arm(), pending: null });
+  }, []);
+
   // Fold a pure op over every selected node and commit the result as ONE undo step. Used by the
   // value-setting bulk edits (style / progress / dates / priority) — for a single selection this is
   // identical to the old single-node path (the set is {anchor}). Per-item edits (note / image /
   // hyperlink / attachments / tags / markers) stay on `withSelected` (the anchor only).
   const withSelectedAll = useCallback(
-    (op: (doc: MindMapDoc, id: string) => OpResult): boolean => {
+    (op: (doc: MindMapDoc, id: string) => OpResult, coalesceKey?: string): boolean => {
       const ids = [...selectedIdsRef.current];
       if (ids.length === 0) return false;
       let doc = docRef.current;
       for (const id of ids) doc = op(doc, id).doc;
-      if (doc !== docRef.current) apply({ doc });
+      if (doc !== docRef.current) apply({ doc }, false, false, coalesceKey);
       return true;
     },
     [apply],
@@ -2595,10 +2640,10 @@ function FlowInner({
   // Apply a pure cross-link op to the selected relationship edge (the edge-inspector path); false if
   // no edge is selected. Mirrors withSelected for nodes.
   const withSelectedLink = useCallback(
-    (op: (doc: MindMapDoc, id: string) => OpResult): boolean => {
+    (op: (doc: MindMapDoc, id: string) => OpResult, coalesceKey?: string): boolean => {
       const id = selectedEdgeIdRef.current;
       if (!id) return false;
-      apply(op(docRef.current, id));
+      apply(op(docRef.current, id), false, false, coalesceKey);
       // Re-resolve the selected edge from the UPDATED doc so the inspector's controls (direction /
       // width / dash / curve highlights) reflect the edit live — the SelectedEdge handed to the app
       // is otherwise captured at selection time and would show stale state after a preset / control.
@@ -2611,10 +2656,10 @@ function FlowInner({
 
   // Apply a pure op to the selected overlay (the op picks the right transform by kind); false if none.
   const withSelectedOverlay = useCallback(
-    (op: (sel: SelectedOverlay) => OpResult): boolean => {
+    (op: (sel: SelectedOverlay) => OpResult, coalesceKey?: string): boolean => {
       const sel = selectedOverlayRef.current;
       if (!sel) return false;
-      apply(op(sel));
+      apply(op(sel), false, false, coalesceKey);
       return true;
     },
     [apply],
@@ -2860,9 +2905,30 @@ function FlowInner({
         apply({ doc: setFreeform(res.doc, true, positions).doc });
         if (res.selectId) selectShape(res.selectId);
       },
-      setSelectedStyle: (patch) => withSelectedAll((doc, id) => mergeStyleAny(doc, id, patch)),
-      setSelectedBranchColor: (color) =>
-        withSelectedAll((doc, id) => setBranchColorAny(doc, id, color)),
+      setSelectedStyle: (patch) => {
+        if (selectedIdsRef.current.size === 0) return false;
+        const keys = Object.keys(patch);
+        if (keys.length === 1) {
+          const k = `style:${keys[0]}`;
+          const val = (patch as Record<string, unknown>)[keys[0]];
+          runCoalesced(
+            k,
+            () => withSelectedAll((doc, id) => mergeStyleAny(doc, id, patch), k),
+            val === "" || val === undefined,
+          );
+          return true;
+        }
+        return withSelectedAll((doc, id) => mergeStyleAny(doc, id, patch));
+      },
+      setSelectedBranchColor: (color) => {
+        if (selectedIdsRef.current.size === 0) return false;
+        runCoalesced(
+          "branchColor",
+          () => withSelectedAll((doc, id) => setBranchColorAny(doc, id, color), "branchColor"),
+          color === "",
+        );
+        return true;
+      },
       copySelectedStyle: () => {
         const id = selectedRef.current;
         return id ? (findNodeOrCalloutAsMapNode(docRef.current, id)?.style ?? {}) : null;
@@ -2925,8 +2991,14 @@ function FlowInner({
         if (res.selectId) apply(res);
         return res.selectId ?? null;
       },
-      setBackground: (color) => apply(setBackground(docRef.current, color)),
-      setAccentColor: (color) => apply(setAccentColor(docRef.current, color)),
+      setBackground: (color) =>
+        runCoalesced("mapBg", () =>
+          apply(setBackground(docRef.current, color), false, false, "mapBg"),
+        ),
+      setAccentColor: (color) =>
+        runCoalesced("mapAccent", () =>
+          apply(setAccentColor(docRef.current, color), false, false, "mapAccent"),
+        ),
       setBackgroundImage: (url) => apply(setBackgroundImage(docRef.current, url)),
       setLineJumps: (on) => apply(setLineJumps(docRef.current, on)),
       setSavedViews: (views) => apply({ doc: setSavedViews(docRef.current, views) }),
@@ -2934,7 +3006,10 @@ function FlowInner({
       setBranchGrowth: (growth) => apply(setBranchGrowth(docRef.current, growth)),
       setNumberStyle: (style) => apply(setNumberStyle(docRef.current, style)),
       setFontFamily: (family) => apply(setFontFamily(docRef.current, family)),
-      setFontScale: (scale) => apply(setFontScale(docRef.current, scale)),
+      setFontScale: (scale) =>
+        runCoalesced("fontScale", () =>
+          apply(setFontScale(docRef.current, scale), false, false, "fontScale"),
+        ),
       setLegend: (on) => apply(setLegend(docRef.current, on)),
       setShowLinkTypes: (on) => {
         apply(setShowLinkTypes(docRef.current, on));
@@ -3023,7 +3098,16 @@ function FlowInner({
       // Relationship (cross-link) edits — applied to the selected edge (false if none selected).
       setLinkLabel: (label) => withSelectedLink((doc, id) => setLinkLabel(doc, id, label)),
       setLinkArrow: (arrow) => withSelectedLink((doc, id) => setLinkArrow(doc, id, arrow)),
-      setLinkStyle: (patch) => withSelectedLink((doc, id) => setLinkStyle(doc, id, patch)),
+      setLinkStyle: (patch) => {
+        if (!selectedEdgeIdRef.current) return false;
+        const keys = Object.keys(patch);
+        if (keys.length === 1) {
+          const k = `link:${keys[0]}`;
+          runCoalesced(k, () => withSelectedLink((doc, id) => setLinkStyle(doc, id, patch), k));
+          return true;
+        }
+        return withSelectedLink((doc, id) => setLinkStyle(doc, id, patch));
+      },
       deleteLink: () => {
         const ok = withSelectedLink((doc, id) => deleteLink(doc, id));
         if (ok) {
@@ -3037,10 +3121,20 @@ function FlowInner({
         withSelectedOverlay((sel) => OVERLAY_OPS[sel.kind].label(docRef.current, sel, label)),
       setOverlayColor: (color) => {
         const sel = selectedOverlayRef.current;
-        const ok = withSelectedOverlay((s) => OVERLAY_OPS[s.kind].color(docRef.current, s, color));
-        // Re-emit the (unchanged) selection so the inspector's swatch reflects the new colour.
-        if (ok && sel) fireSelectOverlay({ kind: sel.kind, id: sel.id, nodeId: sel.nodeId });
-        return ok;
+        if (!sel) return false;
+        runCoalesced(
+          "overlayColor",
+          () => {
+            const cur = selectedOverlayRef.current;
+            const ok = withSelectedOverlay(
+              (s) => OVERLAY_OPS[s.kind].color(docRef.current, s, color),
+              "overlayColor",
+            );
+            if (ok && cur) fireSelectOverlay({ kind: cur.kind, id: cur.id, nodeId: cur.nodeId });
+          },
+          color === "",
+        );
+        return true;
       },
       setOverlayShape: (shape) => {
         const sel = selectedOverlayRef.current;
@@ -3057,9 +3151,13 @@ function FlowInner({
         return ok;
       },
       deleteOverlay: () => deleteSelectedOverlay(),
-      setBackdropColor: (color) => apply(setBackdropColor(docRef.current, color)),
+      setBackdropColor: (color) =>
+        runCoalesced("backdropColor", () =>
+          apply(setBackdropColor(docRef.current, color), false, false, "backdropColor"),
+        ),
     }),
     [
+      runCoalesced,
       fitView,
       getNodes,
       getViewport,
@@ -4431,7 +4529,7 @@ function FlowInner({
                 void zoomIn({ duration: reducedMotionRef.current ? 0 : motion.dur.viewport }),
               zoomOut: () =>
                 void zoomOut({ duration: reducedMotionRef.current ? 0 : motion.dur.viewport }),
-              setZoom: (z) => void zoomTo(z, { duration: 0 }),
+              setZoom: (z) => runCoalesced("zoom", () => void zoomTo(z, { duration: 0 })),
               reset: () =>
                 zoomTo(1, { duration: reducedMotionRef.current ? 0 : motion.dur.viewport }),
               fitMap: () =>
