@@ -959,7 +959,7 @@ describe("toMmap", () => {
           dash: "dotted",
           width: 2,
         },
-        { id: "l2", from: "c1", to: "b", curve: 48 },
+        { id: "l2", from: "c1", to: "b", c1: { x: 24, y: 96 }, c2: { x: 144, y: -48 } },
       ],
     };
     const bytes = toMmap(doc);
@@ -997,6 +997,10 @@ describe("toMmap", () => {
       width: 2,
     });
     expect(back.links).toHaveLength(2);
+    expect(back.links?.[1]?.c1?.x).toBeCloseTo(24, 0);
+    expect(back.links?.[1]?.c1?.y).toBeCloseTo(96, 0);
+    expect(back.links?.[1]?.c2?.x).toBeCloseTo(144, 0);
+    expect(back.links?.[1]?.c2?.y).toBeCloseTo(-48, 0);
   });
 
   it("strips XML-illegal control characters so the document stays well-formed", () => {

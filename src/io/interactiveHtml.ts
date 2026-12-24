@@ -204,6 +204,8 @@ function embedJson(doc: MindMapDoc): string {
             ...(l.width ? { width: l.width } : {}),
             ...(l.dash ? { dash: l.dash } : {}),
             ...(l.curve !== undefined ? { curve: l.curve } : {}),
+            ...(l.c1 ? { c1: l.c1 } : {}),
+            ...(l.c2 ? { c2: l.c2 } : {}),
           })),
         }
       : {}),

@@ -192,6 +192,10 @@ export interface CrossLink {
    *  curve handle / inspector sets it to bow the relationship around clutter. Absent = a gentle
    *  auto-bow. Lossless in .json, ignored by flat exporters. */
   curve?: number;
+  /** Independent cubic-Bezier control-handle offsets (px) relative to the source/target anchors
+   *  (MindManager-style dual tangent handles, mapped 1:1 to `.mmap` `<ap:Connection CX/CY>`). */
+  c1?: { x: number; y: number };
+  c2?: { x: number; y: number };
   /** Semantic category of the relationship (a small fixed vocabulary). Absent = "relates-to" (the
    *  historical plain relationship). Drives the optional on-canvas type pill, conditional formatting
    *  ("relationshipType" rules), and the Power Filter's "has relationship" query. Lossless in .json,

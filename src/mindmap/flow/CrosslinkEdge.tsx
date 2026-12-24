@@ -9,15 +9,9 @@ import {
   useNodes,
   useReactFlow,
 } from "@xyflow/react";
-import { memo, useMemo, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, memo, useMemo, useRef, useState } from "react";
 import { arrowHeadPath } from "./arrowhead";
-import {
-  type Box,
-  crosslinkBezier,
-  curveFromHandle,
-  floatingPoints,
-  getFloatingPoints,
-} from "./floating";
+import { type Box, crosslinkGeometry, curveFromHandle, floatingPoints, nodeBox } from "./floating";
 import { type HopSegment, hopPath } from "./lineJumps";
 import { useLinkEdit } from "./linkEdit";
 import { resolveLinkStyle } from "./style";
@@ -69,10 +63,17 @@ function collectSegments(
 function CrosslinkEdgeImpl({ id, source, target, label, data, selected }: EdgeProps<FlowEdge>) {
   const linkEdit = useLinkEdit();
   const { screenToFlowPosition } = useReactFlow();
-  // While the midpoint handle is dragged, preview the new bow locally (re-bend the line live) and
-  // only commit to the doc on pointer-up — one undo step instead of one per pointermove.
-  const [previewCurve, setPreviewCurve] = useState<number | null>(null);
-  const dragging = useRef(false);
+  // While either Bezier handle is dragged, preview locally at 60fps and commit ONCE on pointer-up.
+  const [previewHandles, setPreviewHandles] = useState<{
+    c1: { x: number; y: number };
+    c2: { x: number; y: number };
+  } | null>(null);
+  const dragRef = useRef<{
+    which: 1 | 2;
+    c1: { x: number; y: number };
+    c2: { x: number; y: number };
+    moved: boolean;
+  } | null>(null);
   const s = useInternalNode(source);
   // `tgt`, not `t` — a local named `t` shadows the imported translation function, which makes
   // t("…") uncallable in this component. tsc catches it as "not callable"; the rename avoids it.
@@ -98,11 +99,15 @@ function CrosslinkEdgeImpl({ id, source, target, label, data, selected }: EdgePr
     return self ? hopPath(self, segs) : null;
   }, [nodes, edges, id, lineJumps]);
   if (!s || !tgt) return null;
-  const { sx, sy, tx, ty } = getFloatingPoints(s, tgt);
-  // The bezier carries the wide invisible hit-area (and is the visible line when line-jumps is off).
-  // Built from the SHARED helper the exporter uses, so the curve bows along the same (horizontal) axis
-  // on screen and in exports — canvas == export.
+  const sBox = nodeBox(s);
+  const tBox = nodeBox(tgt);
+  // Built from the SHARED helper the exporter uses, so the cubic Bezier and perimeter-sliding
+  // anchors match on screen and in SVG/HTML5 exports (canvas == export).
   const {
+    sx,
+    sy,
+    tx,
+    ty,
     path: bezier,
     labelX,
     labelY,
@@ -110,7 +115,13 @@ function CrosslinkEdgeImpl({ id, source, target, label, data, selected }: EdgePr
     c1y,
     c2x,
     c2y,
-  } = crosslinkBezier(sx, sy, tx, ty, previewCurve ?? data?.curve);
+  } = crosslinkGeometry(
+    sBox,
+    tBox,
+    data?.curve,
+    previewHandles?.c1 ?? data?.c1,
+    previewHandles?.c2 ?? data?.c2,
+  );
   const { color, width, dasharray, arrowAtTarget, arrowAtSource } = resolveLinkStyle(
     data ?? {},
     data?.accent,
@@ -118,6 +129,68 @@ function CrosslinkEdgeImpl({ id, source, target, label, data, selected }: EdgePr
   const dimOpacity = data?.dimmed ? 0.12 : 1;
 
   const visiblePath = hopPathStr ?? bezier;
+  const showHandles = selected && !hopPathStr && linkEdit?.editingId !== id;
+  const HANDLE_BLUE = "#2b86f6";
+
+  const makeHandleProps = (which: 1 | 2) => ({
+    className: "nodrag nopan",
+    title: t("canvas.dragToReshapeTheRelationship"),
+    "aria-label": `${t("canvas.reshapeRelationship")} ${which}`,
+    onPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => {
+      e.stopPropagation();
+      (e.target as Element).setPointerCapture?.(e.pointerId);
+      const init = {
+        which,
+        c1: { x: c1x - sBox.cx, y: c1y - sBox.cy },
+        c2: { x: c2x - tBox.cx, y: c2y - tBox.cy },
+        moved: false,
+      };
+      dragRef.current = init;
+      setPreviewHandles({ c1: init.c1, c2: init.c2 });
+    },
+    onPointerMove: (e: ReactPointerEvent<HTMLDivElement>) => {
+      const d = dragRef.current;
+      if (!d || d.which !== which) return;
+      const p = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      const next =
+        which === 1
+          ? { c1: { x: p.x - sBox.cx, y: p.y - sBox.cy }, c2: d.c2 }
+          : { c1: d.c1, c2: { x: p.x - tBox.cx, y: p.y - tBox.cy } };
+      d.c1 = next.c1;
+      d.c2 = next.c2;
+      d.moved = true;
+      setPreviewHandles(next);
+    },
+    onPointerUp: (e: ReactPointerEvent<HTMLDivElement>) => {
+      const d = dragRef.current;
+      if (!d || d.which !== which) return;
+      dragRef.current = null;
+      (e.target as Element).releasePointerCapture?.(e.pointerId);
+      if (d.moved) {
+        if (linkEdit?.setHandles) {
+          linkEdit.setHandles(id, d.c1, d.c2);
+        } else {
+          const midX = (sx + 3 * (sBox.cx + d.c1.x) + 3 * (tBox.cx + d.c2.x) + tx) / 8;
+          const midY = (sy + 3 * (sBox.cy + d.c1.y) + 3 * (tBox.cy + d.c2.y) + ty) / 8;
+          linkEdit?.setCurve(id, curveFromHandle(sx, sy, tx, ty, midX, midY));
+        }
+      }
+      setPreviewHandles(null);
+    },
+    style: {
+      position: "absolute" as const,
+      transform: `translate(-50%, -50%) translate(${which === 1 ? c1x : c2x}px, ${which === 1 ? c1y : c2y}px)`,
+      width: 11,
+      height: 11,
+      borderRadius: "50%",
+      background: HANDLE_BLUE,
+      border: "1.5px solid #ffffff",
+      boxShadow: "0 1px 4px rgba(0, 0, 0, 0.32)",
+      cursor: "grab",
+      pointerEvents: "all" as const,
+      zIndex: 7,
+    },
+  });
 
   return (
     <>
@@ -153,49 +226,19 @@ function CrosslinkEdgeImpl({ id, source, target, label, data, selected }: EdgePr
           style={{ opacity: dimOpacity }}
         />
       ) : null}
-      {selected && linkEdit?.editingId !== id ? (
-        // Draggable midpoint handle (#1): drag perpendicular to the chord to bow the relationship.
+      {showHandles ? (
+        // MindManager-style dual cubic-Bezier tangent arms + blue endpoint rings (◎───●).
+        <g style={{ pointerEvents: "none" }}>
+          <line x1={sx} y1={sy} x2={c1x} y2={c1y} stroke={HANDLE_BLUE} strokeWidth={1.5} />
+          <line x1={tx} y1={ty} x2={c2x} y2={c2y} stroke={HANDLE_BLUE} strokeWidth={1.5} />
+          <circle cx={sx} cy={sy} r={5} fill="#ffffff" stroke={HANDLE_BLUE} strokeWidth={2.5} />
+          <circle cx={tx} cy={ty} r={5} fill="#ffffff" stroke={HANDLE_BLUE} strokeWidth={2.5} />
+        </g>
+      ) : null}
+      {showHandles ? (
         <EdgeLabelRenderer>
-          <div
-            className="nodrag nopan"
-            title={t("canvas.dragToReshapeTheRelationship")}
-            aria-label={t("canvas.reshapeRelationship")}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              (e.target as Element).setPointerCapture?.(e.pointerId);
-              dragging.current = true;
-            }}
-            onPointerMove={(e) => {
-              if (!dragging.current) return;
-              const p = screenToFlowPosition({ x: e.clientX, y: e.clientY });
-              setPreviewCurve(curveFromHandle(sx, sy, tx, ty, p.x, p.y));
-            }}
-            onPointerUp={(e) => {
-              if (!dragging.current) return;
-              dragging.current = false;
-              (e.target as Element).releasePointerCapture?.(e.pointerId);
-              if (previewCurve != null) linkEdit?.setCurve(id, previewCurve);
-              setPreviewCurve(null);
-            }}
-            onDoubleClick={(e) => {
-              e.stopPropagation();
-              linkEdit?.startEdit?.(id);
-            }}
-            style={{
-              position: "absolute",
-              // When a label chip is visible at (labelX, labelY), drop the handle slightly below it
-              // so the drag grip never obscures the relationship text.
-              transform: `translate(-50%, -50%) translate(${labelX}px, ${label ? labelY + 18 : labelY}px)`,
-              width: 12,
-              height: 12,
-              borderRadius: "50%",
-              background: "var(--mm-node-bg, #ffffff)",
-              border: `2px solid ${color}`,
-              cursor: "grab",
-              pointerEvents: "all",
-              zIndex: 6,
-            }}
-          />
+          <div {...makeHandleProps(1)} />
+          <div {...makeHandleProps(2)} />
         </EdgeLabelRenderer>
       ) : null}
       {linkEdit?.editingId === id ? (

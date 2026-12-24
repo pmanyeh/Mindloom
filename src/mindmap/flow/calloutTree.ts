@@ -1,4 +1,4 @@
-import type { Callout, MapNode, MindMapDoc } from "../../model/types";
+import type { Callout, CrossLink, MapNode, MindMapDoc } from "../../model/types";
 import type { CopiedCallout } from "./calloutClipboard";
 import type { OpResult } from "./ops";
 
@@ -760,16 +760,46 @@ export function addLinkAny(doc: MindMapDoc, from: string, to: string, label?: st
   return { doc: next };
 }
 
-/** Reverse a relationship's endpoints (`from` ↔ `to`), negating any explicit curve bow so the arc
- *  stays on the same visual side of the chord. */
+/** Reverse a relationship's endpoints (`from` ↔ `to`), swapping explicit Bezier handles (`c1` ↔ `c2`)
+ *  or negating any symmetric `curve` bow so the arc stays on the exact same visual side of the chord. */
 export function reverseLink(doc: MindMapDoc, id: string): OpResult {
   if (!(doc.links ?? []).some((l) => l.id === id)) return { doc };
   const next = structuredClone(doc);
   next.links = (next.links ?? []).map((l) => {
     if (l.id !== id) return l;
     const swapped = { ...l, from: l.to, to: l.from };
-    if (typeof swapped.curve === "number" && swapped.curve !== 0) swapped.curve = -swapped.curve;
-    return swapped;
+    if (l.c1 || l.c2) {
+      swapped.c1 = l.c2 ? { ...l.c2 } : undefined;
+      swapped.c2 = l.c1 ? { ...l.c1 } : undefined;
+    } else if (typeof swapped.curve === "number" && swapped.curve !== 0) {
+      swapped.curve = -swapped.curve;
+    }
+    return Object.fromEntries(
+      Object.entries(swapped).filter(([, v]) => v !== undefined),
+    ) as unknown as CrossLink;
+  });
+  return { doc: next };
+}
+
+/** Set independent cubic-Bezier control-handle offsets (relative to source/target anchors, px).
+ *  Replaces any legacy symmetric `curve` bow with explicit MindManager-style dual handles. */
+export function setLinkHandles(
+  doc: MindMapDoc,
+  id: string,
+  c1: { x: number; y: number },
+  c2: { x: number; y: number },
+): OpResult {
+  if (!(doc.links ?? []).some((l) => l.id === id)) return { doc };
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+  const next = structuredClone(doc);
+  next.links = (next.links ?? []).map((l) => {
+    if (l.id !== id) return l;
+    const { curve: _dropCurve, ...rest } = l;
+    return {
+      ...rest,
+      c1: { x: round1(c1.x), y: round1(c1.y) },
+      c2: { x: round1(c2.x), y: round1(c2.y) },
+    };
   });
   return { doc: next };
 }

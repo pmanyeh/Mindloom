@@ -16,6 +16,8 @@ export interface LinkEditApi {
   startEdit?: (id: string) => void;
   /** Set a relationship's perpendicular bow (the draggable midpoint reshape handle). One undo step. */
   setCurve: (id: string, curve: number) => void;
+  /** Set independent source/target cubic-Bezier tangent handles (MindManager-style). One undo step. */
+  setHandles?: (id: string, c1: { x: number; y: number }, c2: { x: number; y: number }) => void;
 }
 
 export const LinkEditContext = createContext<LinkEditApi | null>(null);

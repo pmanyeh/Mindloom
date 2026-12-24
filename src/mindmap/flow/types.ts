@@ -124,6 +124,9 @@ export type EdgeData = {
   accent?: string;
   /** Relationship arc bow: signed perpendicular offset of the midpoint (crosslink edges only). */
   curve?: number;
+  /** Independent cubic-Bezier control-handle offsets relative to source/target anchors (px). */
+  c1?: { x: number; y: number };
+  c2?: { x: number; y: number };
   /** Relationship semantic type (crosslink edges only); absent = the default "relates-to". */
   linkType?: RelationshipType;
   /** Show the type pill on this relationship (per-map meta.showLinkTypes). Crosslink edges only. */

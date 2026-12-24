@@ -113,6 +113,7 @@ import {
   reparentCalloutHost,
   reverseLink,
   setCalloutColorById,
+  setLinkHandles,
   toggleCollapseInCallout,
 } from "./flow/calloutTree";
 import { resolveDropTarget } from "./flow/dropTarget";
@@ -1912,8 +1913,13 @@ function FlowInner({
       },
       // The on-canvas midpoint reshape handle (#1): set this relationship's perpendicular bow.
       setCurve: (id: string, curve: number) => apply(setLinkStyle(docRef.current, id, { curve })),
+      // MindManager-style dual cubic-Bezier control handles: set independent source/target tangents.
+      setHandles: (id: string, c1: { x: number; y: number }, c2: { x: number; y: number }) => {
+        apply(setLinkHandles(docRef.current, id, c1, c2));
+        fireSelectEdge(id);
+      },
     }),
-    [editingLinkId, apply],
+    [editingLinkId, apply, fireSelectEdge],
   );
 
   // Brace-map fork connectors — only in the brace layout; positions resolve in the overlay.
@@ -3633,7 +3639,7 @@ function FlowInner({
                           setEdgeMenu(null);
                         }}
                       />
-                      {link?.curve !== undefined ? (
+                      {link?.curve !== undefined || link?.c1 || link?.c2 ? (
                         <MenuItem
                           label={t("canvas.link.resetCurve")}
                           onSelect={() => {

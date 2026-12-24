@@ -29,6 +29,7 @@ import {
   reparentCalloutHost,
   reverseLink,
   setCalloutColorById,
+  setLinkHandles,
   toggleCollapseInCallout,
   walkAllCallouts,
 } from "../src/mindmap/flow/calloutTree";
@@ -39,7 +40,9 @@ import {
 } from "../src/mindmap/flow/expandLevels";
 import { buildFlowSvg } from "../src/mindmap/flow/exportSvg";
 import { branchRender, isTaperBranch } from "../src/mindmap/flow/floating";
+import { crosslinkBezier, crosslinkGeometry } from "../src/mindmap/flow/floating";
 import { computeLayout, estimateSizeOf } from "../src/mindmap/flow/layout";
+import { setLinkStyle } from "../src/mindmap/flow/ops";
 import { project } from "../src/mindmap/flow/project";
 import { resolveSelectedEdge } from "../src/mindmap/flow/selectionResolve";
 import { resolveSelectedNode, resolveSelectedOverlay } from "../src/mindmap/flow/selectionResolve";
@@ -628,5 +631,35 @@ describe("callout topic projection, layout, SVG export, and interactive HTML5 ex
     expect(html).toContain('id="map-rels-g"');
     expect(html).toContain('"relationships"');
     expect(html).toContain('"see callout"');
+
+    // Dual cubic-Bezier handles (MindManager-style): set, reverse-swap, geometry, HTML5, reset
+    const handled = setLinkHandles(rev, linkId, { x: 40, y: 80 }, { x: 120, y: -30 }).doc;
+    expect(handled.links?.[0]).toMatchObject({
+      c1: { x: 40, y: 80 },
+      c2: { x: 120, y: -30 },
+    });
+    expect(handled.links?.[0]?.curve).toBeUndefined();
+    const swapped = reverseLink(handled, linkId).doc;
+    expect(swapped.links?.[0]).toMatchObject({
+      c1: { x: 120, y: -30 },
+      c2: { x: 40, y: 80 },
+    });
+    const bez = crosslinkBezier(10, 20, 210, 20, undefined, { x: 40, y: 80 }, { x: 120, y: -30 });
+    expect(bez.c1x).toBe(50);
+    expect(bez.c1y).toBe(100);
+    expect(bez.c2x).toBe(330);
+    expect(bez.c2y).toBe(-10);
+    // Perimeter-sliding anchor: dragging source handle LEFT slides sx to the LEFT border (cx - w/2)
+    const sBox = { cx: 100, cy: 100, w: 100, h: 40 };
+    const tBox = { cx: 400, cy: 100, w: 100, h: 40 };
+    const slid = crosslinkGeometry(sBox, tBox, undefined, { x: -160, y: 0 }, { x: 160, y: 0 });
+    expect(slid.sx).toBe(50); // left border of sBox (100 - 50)
+    expect(slid.tx).toBe(450); // right border of tBox (400 + 50)
+    expect(slid.c1x).toBe(-60); // sBox.cx + (-160)
+    expect(slid.c2x).toBe(560); // tBox.cx + 160
+    expect(buildInteractiveHtml(handled)).toContain('"c1":{"x":40,"y":80}');
+    const reset = setLinkStyle(handled, linkId, { curve: undefined }).doc;
+    expect(reset.links?.[0]?.c1).toBeUndefined();
+    expect(reset.links?.[0]?.c2).toBeUndefined();
   });
 });

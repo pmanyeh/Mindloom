@@ -47,10 +47,6 @@ export function nodeBox(node: InternalNode): Box {
   return { cx: x + w / 2, cy: y + h / 2, w, h };
 }
 
-export function getFloatingPoints(source: InternalNode, target: InternalNode): FloatingPoints {
-  return floatingPoints(nodeBox(source), nodeBox(target));
-}
-
 // ── Organic branch connectors (the MindManager "trunk that fans" look) ───────────────────────────
 // A parent's child branches all spring from ONE point on the side its children sit, leave straight
 // out (so the fan never crosses), enter each child at its near end, overlap both boxes (always touch),
@@ -259,6 +255,8 @@ export function crosslinkBezier(
   tx: number,
   ty: number,
   curve?: number,
+  c1?: { x: number; y: number },
+  c2?: { x: number; y: number },
 ): {
   path: string;
   labelX: number;
@@ -269,23 +267,82 @@ export function crosslinkBezier(
   c2y: number;
 } {
   // Bow PERPENDICULAR to the chord (not a fixed axis), so the arc leaves/enters each end smoothly
-  // instead of looking pinned. `curve` is the signed perpendicular offset of the arc's midpoint (a
-  // draggable handle / the inspector sets it); absent = a gentle auto-bow proportional to the span.
+  // instead of looking pinned. Explicit `c1`/`c2` (MindManager-style endpoint-relative tangent
+  // handles) override the symmetric bow so each end can curve independently in any direction.
   const dx = tx - sx;
   const dy = ty - sy;
   const len = Math.hypot(dx, dy) || 1;
   const nx = -dy / len; // unit perpendicular (left of the chord)
   const ny = dx / len;
   const bow = curve ?? len * 0.14;
-  const c1x = sx + dx / 3 + nx * bow;
-  const c1y = sy + dy / 3 + ny * bow;
-  const c2x = tx - dx / 3 + nx * bow;
-  const c2y = ty - dy / 3 + ny * bow;
+  const c1x = c1 ? sx + c1.x : sx + dx / 3 + nx * bow;
+  const c1y = c1 ? sy + c1.y : sy + dy / 3 + ny * bow;
+  const c2x = c2 ? tx + c2.x : tx - dx / 3 + nx * bow;
+  const c2y = c2 ? ty + c2.y : ty - dy / 3 + ny * bow;
   const path = `M ${r2(sx)} ${r2(sy)} C ${r2(c1x)} ${r2(c1y)} ${r2(c2x)} ${r2(c2y)} ${r2(tx)} ${r2(ty)}`;
   // Label at the cubic's midpoint (t=0.5).
   const labelX = (sx + 3 * c1x + 3 * c2x + tx) / 8;
   const labelY = (sy + 3 * c1y + 3 * c2y + ty) / 8;
   return { path, labelX, labelY, c1x, c1y, c2x, c2y };
+}
+
+/** MindManager-style cross-link geometry: when custom Bezier handles `c1`/`c2` (offsets from each
+ *  endpoint's box centre) are set, the start/end anchors slide continuously along the outer
+ *  perimeter of each node box to face their respective control handle so the curve always leaves
+ *  outward cleanly without cutting back across the topic. */
+export function crosslinkGeometry(
+  s: Box,
+  t: Box,
+  curve?: number,
+  c1?: { x: number; y: number },
+  c2?: { x: number; y: number },
+): {
+  sx: number;
+  sy: number;
+  tx: number;
+  ty: number;
+  path: string;
+  labelX: number;
+  labelY: number;
+  c1x: number;
+  c1y: number;
+  c2x: number;
+  c2y: number;
+} {
+  const def = floatingPoints(s, t);
+  const anchorFor = (
+    box: Box,
+    handle: { x: number; y: number } | undefined,
+    fx: number,
+    fy: number,
+  ) => {
+    if (!handle || Math.hypot(handle.x, handle.y) <= 1) return { x: fx, y: fy };
+    return borderPoint(box, { cx: box.cx + handle.x, cy: box.cy + handle.y, w: 0, h: 0 });
+  };
+  const clampOutside = (
+    box: Box,
+    anchor: { x: number; y: number },
+    handle: { x: number; y: number } | undefined,
+  ) => {
+    if (!handle) return undefined;
+    // If the user drags the handle inside the node's own box, clamp the control point to the border
+    // anchor so the tangent arm never inverts back across the topic text.
+    const inside = Math.abs(handle.x) < box.w / 2 && Math.abs(handle.y) < box.h / 2;
+    if (inside) return { x: 0, y: 0 };
+    return { x: box.cx + handle.x - anchor.x, y: box.cy + handle.y - anchor.y };
+  };
+  const start = anchorFor(s, c1, def.sx, def.sy);
+  const end = anchorFor(t, c2, def.tx, def.ty);
+  const bez = crosslinkBezier(
+    start.x,
+    start.y,
+    end.x,
+    end.y,
+    curve,
+    clampOutside(s, start, c1),
+    clampOutside(t, end, c2),
+  );
+  return { sx: start.x, sy: start.y, tx: end.x, ty: end.y, ...bez };
 }
 
 /** A React-Flow node reduced to what hit-testing needs: its top-left position + measured size. */

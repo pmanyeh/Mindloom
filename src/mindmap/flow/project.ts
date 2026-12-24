@@ -371,6 +371,8 @@ export function project(
         width: link.width,
         dash: link.dash,
         curve: link.curve,
+        c1: link.c1,
+        c2: link.c2,
         linkType: link.type,
         showLinkTypes: Boolean(doc.meta?.showLinkTypes),
       },

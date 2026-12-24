@@ -518,8 +518,10 @@ function topicXml(
 function relationshipXml(link: CrossLink, index: number, oid: (id: string) => string): string {
   // Supply non-zero Bezier tangent handles (CX/CY in mm) + AutoRoute + Bezier LineShape so
   // MindManager curves the relationship smoothly instead of collapsing it into a straight line.
+  const hasExplicitHandles = Boolean(link.c1 || link.c2);
   const hasExplicitCurve = link.curve !== undefined && Number.isFinite(link.curve);
-  const bowMm = hasExplicitCurve ? (((link.curve as number) * 25.4) / 96).toFixed(2) : "18.";
+  const pxToMm = (px: number) => ((px * 25.4) / 96).toFixed(2);
+  const bowMm = hasExplicitCurve ? pxToMm(link.curve as number) : "18.";
   const arrowFor = (connIdx: number): string => {
     if (!link.arrow) return "";
     const on =
@@ -528,8 +530,12 @@ function relationshipXml(link: CrossLink, index: number, oid: (id: string) => st
         : link.arrow === "to" || link.arrow === "both";
     return `<ap:ConnectionStyle ConnectionShape="urn:mindjet:${on ? "Arrow" : "NoArrow"}" Index="${connIdx}"/>`;
   };
-  const conn = (id: string, connIdx: number) =>
-    `<ap:ConnectionGroup Index="${connIdx}"><ap:Connection CX="${bowMm}" CY="0."><ap:ObjectReference OIdRef="${oid(id)}"/></ap:Connection>${arrowFor(connIdx)}</ap:ConnectionGroup>`;
+  const conn = (id: string, connIdx: number) => {
+    const h = connIdx === 0 ? link.c1 : link.c2;
+    const cx = h ? pxToMm(h.x) : bowMm;
+    const cy = h ? pxToMm(h.y) : "0.";
+    return `<ap:ConnectionGroup Index="${connIdx}"><ap:Connection CX="${cx}" CY="${cy}"><ap:ObjectReference OIdRef="${oid(id)}"/></ap:Connection>${arrowFor(connIdx)}</ap:ConnectionGroup>`;
+  };
   const label = link.label
     ? `<ap:FloatingTopics><ap:Topic ${META} OId="${oidFor(` rel-label:${index}:${link.id}`)}"><ap:Text PlainText="${esc(link.label)}" ReadOnly="false"><ap:Font/></ap:Text></ap:Topic></ap:FloatingTopics>`
     : "";
@@ -542,7 +548,7 @@ function relationshipXml(link: CrossLink, index: number, oid: (id: string) => st
   const colorArgb = hexToArgb(link.color);
   const colorEl = colorArgb ? `<ap:Color LineColor="${colorArgb}"/>` : "";
   const lineStyle = styleAttrs.length > 0 ? `<ap:LineStyle ${styleAttrs.join(" ")}/>` : "";
-  const autoRoute = `<ap:AutoRoute AutoRouting="${hasExplicitCurve ? "false" : "true"}"/>`;
+  const autoRoute = `<ap:AutoRoute AutoRouting="${hasExplicitHandles || hasExplicitCurve ? "false" : "true"}"/>`;
   const lineShape = '<ap:RelationshipLineShape LineShape="urn:mindjet:Bezier"/>';
   // Strictly follows MindManagerApplication.xsd Relationship sequence:
   // ConnectionGroup → FloatingTopics → Color → LineStyle → AutoRoute → RelationshipLineShape.

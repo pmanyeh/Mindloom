@@ -1469,7 +1469,11 @@ export function setLinkStyle(
       // Curve bow (perpendicular offset, px). `curve: 0` is an explicit STRAIGHT line; `undefined`
       // resets to the gentle auto-bow (so a default link serialises field-free).
       ...("curve" in patch
-        ? { curve: patch.curve == null ? undefined : Math.round(patch.curve) }
+        ? {
+            curve: patch.curve == null ? undefined : Math.round(patch.curve),
+            c1: undefined,
+            c2: undefined,
+          }
         : {}),
       // Arrow: "to" (or falsy) is the implicit default → dropped, like setLinkArrow.
       ...("arrow" in patch

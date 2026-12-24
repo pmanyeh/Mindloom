@@ -773,7 +773,7 @@ export const ZH_TW: Catalogue = {
   // Relationship inspector, presets & canvas controls (P5-B2)
   "canvas.link.reverse": "交換起迄方向",
   "canvas.link.resetCurve": "重設曲線弧度",
-  "canvas.dragToReshapeTheRelationship": "拖曳以調整關聯線弧度（雙擊編輯標籤）",
+  "canvas.dragToReshapeTheRelationship": "拖曳貝茲控制點以調整關聯線曲線",
   "canvas.reshapeRelationship": "調整關聯線弧度",
   "common.colourNamed": "色彩 {colour}",
   "panel.presets": "快速預設",

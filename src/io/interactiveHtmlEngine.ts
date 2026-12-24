@@ -785,23 +785,29 @@ export const INTERACTIVE_HTML_ENGINE = `
       var sb = boxes[rel.from];
       var tb = boxes[rel.to];
       if (!sb || !tb) continue;
-      var p1 = boxEdgePoint(sb, tb.cx, tb.cy);
-      var p2 = boxEdgePoint(tb, sb.cx, sb.cy);
+      var p1 = rel.c1 && Math.hypot(rel.c1.x, rel.c1.y) > 1
+        ? boxEdgePoint(sb, sb.cx + rel.c1.x, sb.cy + rel.c1.y)
+        : boxEdgePoint(sb, tb.cx, tb.cy);
+      var p2 = rel.c2 && Math.hypot(rel.c2.x, rel.c2.y) > 1
+        ? boxEdgePoint(tb, tb.cx + rel.c2.x, tb.cy + rel.c2.y)
+        : boxEdgePoint(tb, sb.cx, sb.cy);
       var dx = p2.x - p1.x;
       var dy = p2.y - p1.y;
       var len = Math.hypot(dx, dy) || 1;
-      var bow = typeof rel.curve === 'number' ? rel.curve : 36;
+      var bow = typeof rel.curve === 'number' ? rel.curve : len * 0.14;
       var nx = -dy / len;
       var ny = dx / len;
-      var cpx = (p1.x + p2.x) / 2 + nx * bow;
-      var cpy = (p1.y + p2.y) / 2 + ny * bow;
-      var midX = 0.25 * p1.x + 0.5 * cpx + 0.25 * p2.x;
-      var midY = 0.25 * p1.y + 0.5 * cpy + 0.25 * p2.y;
+      var c1x = rel.c1 ? sb.cx + rel.c1.x : p1.x + dx / 3 + nx * bow;
+      var c1y = rel.c1 ? sb.cy + rel.c1.y : p1.y + dy / 3 + ny * bow;
+      var c2x = rel.c2 ? tb.cx + rel.c2.x : p2.x - dx / 3 + nx * bow;
+      var c2y = rel.c2 ? tb.cy + rel.c2.y : p2.y - dy / 3 + ny * bow;
+      var midX = (p1.x + 3 * c1x + 3 * c2x + p2.x) / 8;
+      var midY = (p1.y + 3 * c1y + 3 * c2y + p2.y) / 8;
       var col = rel.color || '#cf4d0c';
       var sw = rel.width || 1.6;
       var dash = rel.dash === 'solid' ? '' : (rel.dash === 'dotted' ? '2 4' : '6 4');
       var pathAttrs = {
-        d: 'M ' + r2(p1.x) + ' ' + r2(p1.y) + ' Q ' + r2(cpx) + ' ' + r2(cpy) + ' ' + r2(p2.x) + ' ' + r2(p2.y),
+        d: 'M ' + r2(p1.x) + ' ' + r2(p1.y) + ' C ' + r2(c1x) + ' ' + r2(c1y) + ' ' + r2(c2x) + ' ' + r2(c2y) + ' ' + r2(p2.x) + ' ' + r2(p2.y),
         fill: 'none',
         stroke: col,
         'stroke-width': sw,
@@ -812,10 +818,10 @@ export const INTERACTIVE_HTML_ENGINE = `
       var arrow = rel.arrow || 'to';
       var head = 6 + sw * 2;
       if (arrow === 'to' || arrow === 'both') {
-        relsG.appendChild(svgEl('path', { d: relArrowPath(p2.x, p2.y, cpx, cpy, head), fill: col }));
+        relsG.appendChild(svgEl('path', { d: relArrowPath(p2.x, p2.y, c2x, c2y, head), fill: col }));
       }
       if (arrow === 'from' || arrow === 'both') {
-        relsG.appendChild(svgEl('path', { d: relArrowPath(p1.x, p1.y, cpx, cpy, head), fill: col }));
+        relsG.appendChild(svgEl('path', { d: relArrowPath(p1.x, p1.y, c1x, c1y, head), fill: col }));
       }
       if (rel.label) {
         var lw = Math.max(28, strUnits(rel.label) * 7.5 + 14);

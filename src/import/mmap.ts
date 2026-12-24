@@ -601,6 +601,25 @@ function extractRelationships(map: Xml): { links: CrossLink[]; labelTopicCount: 
     if (dash) link.dash = dash;
     const arrow = relArrow(cgs);
     if (arrow) link.arrow = arrow;
+    if (String(rel?.AutoRoute?.[`${ATTR}AutoRouting`] ?? "").toLowerCase() === "false") {
+      const c0 = cgs[0]?.Connection;
+      const c1 = cgs[1]?.Connection;
+      const cx0 = Number(c0?.[`${ATTR}CX`]);
+      const cy0 = Number(c0?.[`${ATTR}CY`]);
+      const cx1 = Number(c1?.[`${ATTR}CX`]);
+      const cy1 = Number(c1?.[`${ATTR}CY`]);
+      if (
+        Number.isFinite(cx0) &&
+        Number.isFinite(cy0) &&
+        Number.isFinite(cx1) &&
+        Number.isFinite(cy1) &&
+        (cy0 !== 0 || cy1 !== 0 || cx0 !== cx1)
+      ) {
+        const mmToPx = (mm: number) => Math.round(((mm * 96) / 25.4) * 10) / 10;
+        link.c1 = { x: mmToPx(cx0), y: mmToPx(cy0) };
+        link.c2 = { x: mmToPx(cx1), y: mmToPx(cy1) };
+      }
+    }
     links.push(link);
   });
   return { links, labelTopicCount };

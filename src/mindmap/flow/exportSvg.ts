@@ -17,7 +17,7 @@ import {
   bowToClear,
   branchRender,
   computeAxisByParent,
-  crosslinkBezier,
+  crosslinkGeometry,
   floatingPoints,
   isTaperBranch,
 } from "./floating";
@@ -472,9 +472,11 @@ export function buildFlowSvg(
       } = resolveLinkStyle(e.data, doc.meta?.accentColor);
       // Hopped chord when line-jumps is on; otherwise the gentle S-bezier from the SAME helper the
       // canvas edge uses, so the relationship bows identically on screen and here (canvas == export).
+      const sBox = boxOf(sr);
+      const tBox = boxOf(tr);
       const self = lineJumps ? hopSegments.find((seg) => seg.id === e.id) : undefined;
-      const bez = crosslinkBezier(sx, sy, tx, ty, e.data?.curve);
-      const linePath = self ? hopPath(self, hopSegments) : bez.path;
+      const geom = crosslinkGeometry(sBox, tBox, e.data?.curve, e.data?.c1, e.data?.c2);
+      const linePath = self ? hopPath(self, hopSegments) : geom.path;
       const dashAttr = dasharray ? ` stroke-dasharray="${dasharray}"` : "";
       parts.push(
         `<path d="${linePath}" fill="none" stroke="${esc(clColor)}" stroke-width="${clWidth}"${dashAttr}/>`,
@@ -484,16 +486,18 @@ export function buildFlowSvg(
       const headSize = 6 + clWidth * 2;
       if (arrowAtTarget)
         parts.push(
-          `<path d="${arrowHeadPath(tx, ty, self ? sx : bez.c2x, self ? sy : bez.c2y, headSize)}" fill="${esc(clColor)}"/>`,
+          `<path d="${arrowHeadPath(geom.tx, geom.ty, self ? sx : geom.c2x, self ? sy : geom.c2y, headSize)}" fill="${esc(clColor)}"/>`,
         );
       if (arrowAtSource)
         parts.push(
-          `<path d="${arrowHeadPath(sx, sy, self ? tx : bez.c1x, self ? ty : bez.c1y, headSize)}" fill="${esc(clColor)}"/>`,
+          `<path d="${arrowHeadPath(geom.sx, geom.sy, self ? tx : geom.c1x, self ? ty : geom.c1y, headSize)}" fill="${esc(clColor)}"/>`,
         );
       const label = typeof e.label === "string" ? e.label : "";
       if (label) {
+        const lx = self ? (sx + tx) / 2 : geom.labelX;
+        const ly = self ? (sy + ty) / 2 - 4 : geom.labelY - 4;
         parts.push(
-          `<text x="${r2((sx + tx) / 2)}" y="${r2((sy + ty) / 2 - 4)}" text-anchor="middle" font-family="sans-serif" font-size="12" fill="${esc(clColor)}">${esc(label)}</text>`,
+          `<text x="${r2(lx)}" y="${r2(ly)}" text-anchor="middle" font-family="sans-serif" font-size="12" fill="${esc(clColor)}">${esc(label)}</text>`,
         );
       }
     } else if (!braces) {
