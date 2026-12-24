@@ -1044,7 +1044,7 @@ describe("FlowMindMap canvas", () => {
     expect(lastBoundary()?.shape).toBe("rect");
     // …Outline sets the dash style…
     menu = reopen();
-    run(() => fireEvent.click(within(menu).getByText("dashed")));
+    run(() => fireEvent.click(within(menu).getByText("Dashed")));
     expect(lastBoundary()?.dash).toBe("dashed");
     // …and Delete removes the boundary.
     menu = reopen();

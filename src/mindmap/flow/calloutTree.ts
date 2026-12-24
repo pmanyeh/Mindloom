@@ -803,3 +803,40 @@ export function setLinkHandles(
   });
   return { doc: next };
 }
+
+/** Collect every node id in a list of MapNode subtrees. */
+export function collectSubtreeIds(nodes: readonly MapNode[]): string[] {
+  const out: string[] = [];
+  const walk = (n: MapNode) => {
+    out.push(n.id);
+    for (const c of n.children) walk(c);
+  };
+  for (const n of nodes) walk(n);
+  return out;
+}
+
+/** MindManager subtree-boundary growth: when new child node(s) are inserted under `parentId`,
+ *  automatically expand any boundary that already encloses `parentId` and all of its prior
+ *  children so the boundary stays wrapped around the full branch. */
+export function expandBoundariesForNewChildren(
+  prevDoc: MindMapDoc,
+  res: OpResult,
+  parentId: string,
+  addedIds: readonly string[],
+): OpResult {
+  if (res.doc === prevDoc || !res.doc.boundaries?.length || addedIds.length === 0) return res;
+  const prevParent = findNodeOrCalloutAsMapNode(prevDoc, parentId);
+  if (!prevParent) return res;
+  const priorChildIds = prevParent.children.map((c) => c.id);
+  let changed = false;
+  const nextBoundaries = res.doc.boundaries.map((b) => {
+    const set = new Set(b.nodeIds);
+    if (!set.has(parentId)) return b;
+    if (!priorChildIds.every((cid) => set.has(cid))) return b;
+    const toAdd = addedIds.filter((id) => !set.has(id));
+    if (toAdd.length === 0) return b;
+    changed = true;
+    return { ...b, nodeIds: [...b.nodeIds, ...toAdd] };
+  });
+  return changed ? { ...res, doc: { ...res.doc, boundaries: nextBoundaries } } : res;
+}

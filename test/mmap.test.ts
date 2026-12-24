@@ -961,6 +961,16 @@ describe("toMmap", () => {
         },
         { id: "l2", from: "c1", to: "b", c1: { x: 24, y: 96 }, c2: { x: 144, y: -48 } },
       ],
+      boundaries: [
+        {
+          id: "b1",
+          nodeIds: ["a"],
+          label: "Phase A",
+          color: "#3f9e6e",
+          shape: "cloud",
+          dash: "dashed",
+        },
+      ],
     };
     const bytes = toMmap(doc);
     const xml = docXml(bytes);
@@ -1001,6 +1011,12 @@ describe("toMmap", () => {
     expect(back.links?.[1]?.c1?.y).toBeCloseTo(96, 0);
     expect(back.links?.[1]?.c2?.x).toBeCloseTo(144, 0);
     expect(back.links?.[1]?.c2?.y).toBeCloseTo(-48, 0);
+    // Boundary styling round-trips even on a topic carrying a Callout Topic
+    expect(back.boundaries?.[0]).toMatchObject({
+      color: "#3f9e6e",
+      shape: "cloud",
+      dash: "dashed",
+    });
   });
 
   it("strips XML-illegal control characters so the document stays well-formed", () => {

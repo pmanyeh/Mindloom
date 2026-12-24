@@ -94,7 +94,9 @@ import {
   addSubtreeInCallout,
   calloutToMapNodeFresh,
   collectCalloutSubtreeIds,
+  collectSubtreeIds,
   duplicateInCallout,
+  expandBoundariesForNewChildren,
   findNodeOrCalloutAsMapNode,
   indentInCallout,
   insertParentInCallout,
@@ -321,12 +323,14 @@ const OVERLAY_OPS: Record<
 // Callout-aware tree op wrappers: route seamlessly to `calloutTree.ts` whenever `id` is a Callout
 // root or lives inside a Callout subtree, otherwise delegate to standard `ops.ts`.
 function addChildAny(doc: MindMapDoc, id: string, topic = "") {
-  return isInsideCallout(doc, id) ? addChildInCallout(doc, id, topic) : addChild(doc, id, topic);
+  if (isInsideCallout(doc, id)) return addChildInCallout(doc, id, topic);
+  const res = addChild(doc, id, topic);
+  return res.selectId ? expandBoundariesForNewChildren(doc, res, id, [res.selectId]) : res;
 }
 function addSubtreeAny(doc: MindMapDoc, id: string, nodes: MapNode[]) {
-  return isInsideCallout(doc, id)
-    ? addSubtreeInCallout(doc, id, nodes)
-    : addSubtree(doc, id, nodes);
+  if (isInsideCallout(doc, id)) return addSubtreeInCallout(doc, id, nodes);
+  const res = addSubtree(doc, id, nodes);
+  return expandBoundariesForNewChildren(doc, res, id, collectSubtreeIds(nodes));
 }
 function addSiblingAny(doc: MindMapDoc, id: string, topic = "", before = false) {
   if (isInsideCallout(doc, id)) return addSiblingInCallout(doc, id, topic, before);
@@ -636,6 +640,7 @@ function FlowInner({
   const [guides, setGuides] = useState<GuideLine[]>([]);
   // The cross-link whose label is being inline-edited on the canvas (double-click), or null.
   const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
+  const [editingBoundaryId, setEditingBoundaryId] = useState<string | null>(null);
   const {
     fitView,
     getNodes,
@@ -1946,6 +1951,20 @@ function FlowInner({
   // Stable overlay callbacks (deps: the stable `apply`) so the memoised Summaries aren't
   // re-rendered by a fresh inline closure every render. Each reads docRef.current for live state.
   // Summary labels edit IN PLACE on the canvas (Summaries owns the input; this just commits) — an
+  const handleCommitBoundaryLabel = useCallback(
+    (bid: string, next: string) => {
+      apply(setBoundaryLabel(docRef.current, bid, next));
+      setEditingBoundaryId(null);
+      if (
+        selectedOverlayRef.current?.kind === "boundary" &&
+        selectedOverlayRef.current.id === bid
+      ) {
+        fireSelectOverlay({ kind: "boundary", id: bid });
+      }
+    },
+    [apply, fireSelectOverlay],
+  );
+
   // empty committed label removes the summary, same semantics as the old prompt.
   const handleCommitSummaryLabel = useCallback(
     (sid: string, next: string) => {
@@ -3574,7 +3593,13 @@ function FlowInner({
               <Boundaries
                 boundaries={boundaries}
                 selectedId={selectedOverlay?.kind === "boundary" ? selectedOverlay.id : null}
+                editingId={editingBoundaryId}
                 onSelect={handleSelectBoundary}
+                onStartEdit={(id) => {
+                  if (!readOnlyRef.current) setEditingBoundaryId(id);
+                }}
+                onCommitLabel={handleCommitBoundaryLabel}
+                onCancelEdit={() => setEditingBoundaryId(null)}
                 onContextMenu={(e, id) => openOverlayMenu(e, { kind: "boundary", id })}
                 accent={renderDoc.meta?.accentColor}
               />
@@ -4445,14 +4470,31 @@ function FlowInner({
                     setOverlayMenu(null);
                   };
                   const SHAPES = [
-                    ["roundRect", "Rounded"],
-                    ["rect", "Square"],
-                    ["ellipse", "Ellipse"],
-                    ["cloud", "Cloud"],
-                    ["polygon", "Polygon"],
+                    ["roundRect", t("panel.rounded")],
+                    ["rect", t("canvas.shape.square")],
+                    ["ellipse", t("toolbar.ellipse")],
+                    ["cloud", t("canvas.shape.cloud")],
+                    ["polygon", t("canvas.shape.polygon")],
+                  ] as const;
+                  const DASHES = [
+                    ["solid", t("panel.solid")],
+                    ["dashed", t("panel.dashed")],
+                    ["dotted", t("panel.dotted")],
                   ] as const;
                   return (
                     <>
+                      {ov.kind === "boundary" ? (
+                        <>
+                          <MenuItem
+                            label={t("canvas.link.editLabel")}
+                            onSelect={() => {
+                              setEditingBoundaryId(ov.id);
+                              setOverlayMenu(null);
+                            }}
+                          />
+                          <MenuSeparator />
+                        </>
+                      ) : null}
                       <MenuLabel>{t("canvas.shape.recolour")}</MenuLabel>
                       <div className="mm-menu-row">
                         {colors.strokeSwatches.map((c) => (
@@ -4492,7 +4534,7 @@ function FlowInner({
                           </div>
                           <MenuLabel>{t("panel.outline")}</MenuLabel>
                           <div className="mm-menu-row">
-                            {(["solid", "dashed", "dotted"] as const).map((d) => (
+                            {DASHES.map(([d, dLbl]) => (
                               <button
                                 key={d}
                                 type="button"
@@ -4505,7 +4547,7 @@ function FlowInner({
                                   setOverlayMenu(null);
                                 }}
                               >
-                                {d}
+                                {dLbl}
                               </button>
                             ))}
                           </div>

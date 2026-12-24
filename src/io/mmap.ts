@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import { emojiToMindManagerIcon } from "../icons";
-import type { Callout, CrossLink, MapNode, MindMapDoc, NodeId } from "../model/types";
+import type { Boundary, Callout, CrossLink, MapNode, MindMapDoc, NodeId } from "../model/types";
 import { isDangerousUrl } from "./urlSafety";
 import { escapeXmlAttr } from "./xml";
 
@@ -284,12 +284,43 @@ function setEq(a: Set<string>, b: Set<string>): boolean {
 // inverse is only faithful when a boundary's node set equals some topic's full subtree. Returns that
 // topic's id, or null (the boundary is then dropped — an arbitrary cross-branch selection has no
 // lossless representation in MindManager's subtree model).
+function collectTreeIds(node: MapNode, into: Set<string>): void {
+  into.add(node.id);
+  for (const c of node.children) collectTreeIds(c, into);
+}
+
+function boundaryXml(nodeId: string, b: Boundary): string {
+  const bParts: string[] = [];
+  const argb = hexToArgb(b.color);
+  if (argb) {
+    bParts.push(`<ap:Color FillColor="26${argb.slice(2)}" LineColor="${argb}"/>`);
+  }
+  if (b.dash) {
+    const dashMap = { solid: "Solid", dashed: "Dash", dotted: "RoundDot" } as const;
+    bParts.push(`<ap:LineStyle LineDashStyle="urn:mindjet:${dashMap[b.dash]}"/>`);
+  }
+  if (b.shape) {
+    const shapeMap = {
+      roundRect: "CurvedRectangle",
+      rect: "Rectangle",
+      ellipse: "CurvedLine",
+      cloud: "Scallops",
+      polygon: "Zigzag",
+    } as const;
+    bParts.push(`<ap:BoundaryShape BoundaryShape="urn:mindjet:${shapeMap[b.shape]}"/>`);
+  }
+  const inner = bParts.join("");
+  return inner
+    ? `<ap:OneBoundary><ap:Boundary ${META} OId="${oidFor(` boundary:${nodeId}`)}">${inner}</ap:Boundary></ap:OneBoundary>`
+    : `<ap:OneBoundary><ap:Boundary ${META} OId="${oidFor(` boundary:${nodeId}`)}"/></ap:OneBoundary>`;
+}
+
 function findSubtreeMatch(roots: MapNode[], target: Set<string>): NodeId | null {
   const stack = [...roots];
   while (stack.length > 0) {
     const n = stack.pop() as MapNode;
     const sub = new Set<string>();
-    collectIds(n, sub);
+    collectTreeIds(n, sub);
     if (setEq(sub, target)) return n.id;
     for (const c of n.children) stack.push(c);
   }
@@ -320,7 +351,7 @@ function reverseLeftMains(children: readonly MapNode[]): MapNode[] {
 function calloutXml(
   callout: Callout,
   oid: (id: string) => string,
-  boundaryHeads: Set<NodeId>,
+  boundaryHeads: Map<NodeId, Boundary>,
   imageInfo: Map<string, ImageEntry>,
 ): string {
   // Emit Callout Topic strictly in MindManagerApplication.xsd `<ap:Topic>` xsd:sequence order:
@@ -339,11 +370,8 @@ function calloutXml(
       .join("");
     parts.push(`<ap:FloatingTopics>${nested}</ap:FloatingTopics>`);
   }
-  if (boundaryHeads.has(callout.id)) {
-    parts.push(
-      `<ap:OneBoundary><ap:Boundary ${META} OId="${oidFor(` boundary:${callout.id}`)}"/></ap:OneBoundary>`,
-    );
-  }
+  const coBnd = boundaryHeads.get(callout.id);
+  if (coBnd) parts.push(boundaryXml(callout.id, coBnd));
   const img = imageInfo.get(callout.id);
   if (img) {
     const size =
@@ -412,7 +440,7 @@ function topicXml(
   node: MapNode,
   depth: number,
   oid: (id: string) => string,
-  boundaryHeads: Set<NodeId>,
+  boundaryHeads: Map<NodeId, Boundary>,
   central: boolean,
   imageInfo: Map<string, ImageEntry>,
   extraFloatingInner = "",
@@ -437,11 +465,8 @@ function topicXml(
   }
   // A child element is required: an empty self-closing <ap:OneBoundary/> parses to "" (falsy), which
   // the importer's `if (topic.OneBoundary)` would skip — the real file nests an <ap:Boundary>.
-  if (boundaryHeads.has(node.id)) {
-    parts.push(
-      `<ap:OneBoundary><ap:Boundary ${META} OId="${oidFor(` boundary:${node.id}`)}"/></ap:OneBoundary>`,
-    );
-  }
+  const bnd = boundaryHeads.get(node.id);
+  if (bnd) parts.push(boundaryXml(node.id, bnd));
   // Embedded image → OneImage referencing the bin entry (bytes added to the zip by the caller). The
   // ImageSize (mm) lets MindManager + our importer restore the display size.
   const img = imageInfo.get(node.id);
@@ -571,11 +596,11 @@ export function toMmap(doc: MindMapDoc): Uint8Array {
   const allRoots = [doc.root, ...(doc.floatingTopics ?? [])];
 
   // Boundaries -> the topic whose full subtree they enclose (others dropped).
-  const boundaryHeads = new Set<NodeId>();
+  const boundaryHeads = new Map<NodeId, Boundary>();
   for (const b of doc.boundaries ?? []) {
     if (!b.nodeIds?.length) continue;
     const head = findSubtreeMatch(allRoots, new Set(b.nodeIds));
-    if (head) boundaryHeads.add(head);
+    if (head && !boundaryHeads.has(head)) boundaryHeads.set(head, b);
   }
 
   // Embedded images: decode each node's data-URL picture to bin bytes (deterministic filename), and

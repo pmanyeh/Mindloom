@@ -820,6 +820,19 @@ export const ZH_TW: Catalogue = {
   "panel.preset.double": "雙向",
   "panel.preset.doubleTitle": "實心線、雙向箭頭",
   "panel.preset.thickTitle": "粗實心線、單向箭頭",
+
+  // Boundary & overlay inspector / context menu (P5-B3)
+  "canvas.shape.recolour": "更改色彩",
+  "canvas.shape.square": "方角",
+  "canvas.shape.cloud": "雲朵",
+  "canvas.shape.polygon": "多邊形",
+  "panel.boundaryLabel": "邊界框標籤",
+  "panel.summaryLabel": "摘要標籤",
+  "panel.calloutText": "標註文字",
+  "panel.calloutOn": "附著於「{caption}」的標註",
+  "panel.minimizeOverlayInfo": "收合覆蓋物資訊",
+  "panel.overlayKindLabel": "{kind} 標籤",
+  "panel.deleteKindLower": "刪除 {kind}",
 };
 
 registerMessages("zh-TW", ZH_TW);

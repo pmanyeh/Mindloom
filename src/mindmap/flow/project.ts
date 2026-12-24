@@ -5,7 +5,13 @@ import { conditionalActions, conditionalStyle, relationshipTypeIndex } from "../
 import type { LayoutKind } from "../contract";
 import { assignSides } from "./ops";
 import { isGeometric } from "./shapes";
-import { CROSSLINK_COLOR, fontScaleFactor, resolveCalloutStyle, resolveLevelBox } from "./style";
+import {
+  BOUNDARY_PAD,
+  CROSSLINK_COLOR,
+  fontScaleFactor,
+  resolveCalloutStyle,
+  resolveLevelBox,
+} from "./style";
 import type { FlowEdge, TopicNode } from "./types";
 
 // Pure projection: canonical MindMapDoc → React Flow nodes + edges (positions are 0,0
@@ -66,6 +72,52 @@ export function project(
   )
     ? relationshipTypeIndex(doc.links)
     : undefined;
+
+  // Per-node boundary headroom: reserve outer padding on the minimal top-level member node(s) of
+  // each boundary so boundary boxes, cloud scallops, and title tabs never collide with neighbours.
+  const boundaryPadByNode = new Map<string, { top: number; bottom: number; outer: number }>();
+  if (doc.boundaries?.length) {
+    const parentOf = new Map<string, string>();
+    const order: string[] = [];
+    const indexTree = (n: MapNode, pid?: string) => {
+      if (pid !== undefined) parentOf.set(n.id, pid);
+      order.push(n.id);
+      for (const c of n.children) indexTree(c, n.id);
+    };
+    indexTree(doc.root);
+    for (const f of doc.floatingTopics ?? []) indexTree(f);
+    const addPad = (id: string, top: number, bottom: number, outer: number) => {
+      const prev = boundaryPadByNode.get(id);
+      if (prev) {
+        prev.top += top;
+        prev.bottom += bottom;
+        prev.outer += outer;
+      } else {
+        boundaryPadByNode.set(id, { top, bottom, outer });
+      }
+    };
+    for (const b of doc.boundaries) {
+      const set = new Set(b.nodeIds);
+      const heads = order.filter((id) => {
+        if (!set.has(id) || id === doc.root.id) return false;
+        const pid = parentOf.get(id);
+        return !pid || !set.has(pid);
+      });
+      if (heads.length === 0) continue;
+      const cloudExtra = b.shape === "cloud" ? 10 : 0;
+      const tabExtra = b.label?.trim() ? 20 : 0;
+      const padTop = BOUNDARY_PAD + cloudExtra + tabExtra + 14;
+      const padBottom = BOUNDARY_PAD + cloudExtra + 14;
+      const padOuter = BOUNDARY_PAD + cloudExtra + 8;
+      if (heads.length === 1) {
+        addPad(heads[0], padTop, padBottom, padOuter);
+      } else {
+        addPad(heads[0], padTop, 0, padOuter);
+        addPad(heads[heads.length - 1], 0, padBottom, padOuter);
+        for (let i = 1; i < heads.length - 1; i++) addPad(heads[i], 0, 0, padOuter);
+      }
+    }
+  }
 
   const emit = (
     node: MapNode,
@@ -185,6 +237,7 @@ export function project(
         fontScale,
         fontFamily,
         ...(node.callouts?.length ? { callouts: node.callouts } : {}),
+        ...(boundaryPadByNode.has(node.id) ? { boundaryPad: boundaryPadByNode.get(node.id) } : {}),
         ...(calloutCtx ? { inCallout: true, calloutColor: calloutCtx.color } : {}),
       },
       // A locked node can't be dragged (move in freeform / reparent in the auto-layouts); undefined

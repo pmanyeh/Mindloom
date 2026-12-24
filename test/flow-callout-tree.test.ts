@@ -8,7 +8,9 @@ import {
   addSubtreeInCallout,
   calloutToMapNodeFresh,
   collectCalloutSubtreeIds,
+  collectSubtreeIds,
   duplicateInCallout,
+  expandBoundariesForNewChildren,
   findAnyCalloutHost,
   findNodeOrCalloutAsMapNode,
   indentInCallout,
@@ -42,7 +44,7 @@ import { buildFlowSvg } from "../src/mindmap/flow/exportSvg";
 import { branchRender, isTaperBranch } from "../src/mindmap/flow/floating";
 import { crosslinkBezier, crosslinkGeometry } from "../src/mindmap/flow/floating";
 import { computeLayout, estimateSizeOf } from "../src/mindmap/flow/layout";
-import { setLinkStyle } from "../src/mindmap/flow/ops";
+import { addChild, setLinkStyle } from "../src/mindmap/flow/ops";
 import { project } from "../src/mindmap/flow/project";
 import { resolveSelectedEdge } from "../src/mindmap/flow/selectionResolve";
 import { resolveSelectedNode, resolveSelectedOverlay } from "../src/mindmap/flow/selectionResolve";
@@ -661,5 +663,61 @@ describe("callout topic projection, layout, SVG export, and interactive HTML5 ex
     const reset = setLinkStyle(handled, linkId, { curve: undefined }).doc;
     expect(reset.links?.[0]?.c1).toBeUndefined();
     expect(reset.links?.[0]?.c2).toBeUndefined();
+  });
+
+  it("P5-B3: expands subtree boundaries for new children and exports boundaries in interactive HTML5", () => {
+    const doc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "bnd-doc",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            children: [{ id: "a1", topic: "A1", children: [] }],
+          },
+          { id: "b", topic: "Beta", children: [] },
+        ],
+      },
+      boundaries: [
+        {
+          id: "b-sub",
+          nodeIds: ["a", "a1"],
+          label: "Scope A",
+          color: "#3f9e6e",
+          shape: "cloud",
+          dash: "dashed",
+        },
+        { id: "b-leaf", nodeIds: ["a1", "b"], label: "Pair" },
+      ],
+    };
+    const added = addChild(doc, "a", "A2");
+    const expanded = expandBoundariesForNewChildren(doc, added, "a", [added.selectId ?? ""]);
+    // b-sub enclosed "a" and all its prior children ("a1"), so it grows to include "A2"
+    expect(expanded.doc.boundaries?.[0]?.nodeIds).toContain(added.selectId);
+    // b-leaf did NOT enclose "a", so it stays unchanged
+    expect(expanded.doc.boundaries?.[1]?.nodeIds).toEqual(["a1", "b"]);
+    expect(collectSubtreeIds(expanded.doc.root.children)).toContain(added.selectId);
+    // Interactive HTML5 serializes boundaries and mounts map-boundaries-g
+    const html = buildInteractiveHtml(expanded.doc);
+    expect(html).toContain('id="map-boundaries-g"');
+    expect(html).toContain('"boundaries"');
+    expect(html).toContain('"Scope A"');
+
+    // Layout headroom: a cloud boundary on a sibling branch must clear the adjacent sibling node
+    // (including BOUNDARY_PAD=16 + cloud scallop=10 + label tab=20) with zero overlap.
+    const proj = project(expanded.doc);
+    const sizeOf = estimateSizeOf(proj.nodes);
+    const pos = computeLayout(proj.nodes, proj.edges, sizeOf, "right");
+    const bPos = pos.get("b");
+    const aPos = pos.get("a");
+    const a1Pos = pos.get("a1");
+    if (!bPos || !aPos || !a1Pos) throw new Error("missing positions");
+    const scopeBottom =
+      Math.max(aPos.y + sizeOf("a").height, a1Pos.y + sizeOf("a1").height) + 16 + 10;
+    expect(bPos.y).toBeGreaterThan(scopeBottom);
   });
 });

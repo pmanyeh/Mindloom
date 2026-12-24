@@ -20,10 +20,12 @@ export const INTERACTIVE_HTML_ENGINE = `
   var viewport = document.getElementById('canvas-viewport');
   var svg = document.getElementById('map-svg');
   var rootG = document.getElementById('map-root-g');
+  var boundsG = document.getElementById('map-boundaries-g');
   var linksG = document.getElementById('map-links-g');
   var nodesG = document.getElementById('map-nodes-g');
   var calloutsG = document.getElementById('map-callouts-g');
   var relsG = document.getElementById('map-rels-g');
+  var BOUNDARIES = Array.isArray(DATA.boundaries) ? DATA.boundaries : [];
   var RELATIONSHIPS = Array.isArray(DATA.relationships) ? DATA.relationships : [];
   if (!viewport || !svg || !rootG || !linksG || !nodesG) return;
 
@@ -772,13 +774,117 @@ export const INTERACTIVE_HTML_ENGINE = `
     }
   }
 
-  function renderRelationships() {
-    if (!relsG || !RELATIONSHIPS.length) return;
-    var boxes = {};
-    collectVisibleBoxes(state.effectiveRoot, boxes);
-    if (!state.focusedId && FLOATING.length) {
-      for (var fi = 0; fi < FLOATING.length; fi++) collectVisibleBoxes(FLOATING[fi], boxes);
+  function boundaryShapePath(shape, x, y, w, h) {
+    if (shape === 'rect') {
+      return 'M ' + r2(x) + ' ' + r2(y) + ' H ' + r2(x + w) + ' V ' + r2(y + h) + ' H ' + r2(x) + ' Z';
     }
+    if (shape === 'ellipse') {
+      var rx = w / 2, ry = h / 2, cx = x + rx, cy = y + ry;
+      return 'M ' + r2(cx - rx) + ' ' + r2(cy) +
+        ' A ' + r2(rx) + ' ' + r2(ry) + ' 0 1 0 ' + r2(cx + rx) + ' ' + r2(cy) +
+        ' A ' + r2(rx) + ' ' + r2(ry) + ' 0 1 0 ' + r2(cx - rx) + ' ' + r2(cy) + ' Z';
+    }
+    if (shape === 'polygon') {
+      var c = Math.min(18, w * 0.16, h * 0.16);
+      return 'M ' + r2(x + c) + ' ' + r2(y) + ' L ' + r2(x + w - c) + ' ' + r2(y) +
+        ' L ' + r2(x + w) + ' ' + r2(y + c) + ' L ' + r2(x + w) + ' ' + r2(y + h - c) +
+        ' L ' + r2(x + w - c) + ' ' + r2(y + h) + ' L ' + r2(x + c) + ' ' + r2(y + h) +
+        ' L ' + r2(x) + ' ' + r2(y + h - c) + ' L ' + r2(x) + ' ' + r2(y + c) + ' Z';
+    }
+    if (shape === 'cloud') {
+      var pts = [];
+      var nx = Math.max(3, Math.round(w / 32));
+      var ny = Math.max(2, Math.round(h / 32));
+      var bump = 8;
+      var i, sx, sy, ex, ey, mx, my;
+      pts.push('M ' + r2(x) + ' ' + r2(y));
+      for (i = 0; i < nx; i++) {
+        sx = x + (w * i) / nx; ex = x + (w * (i + 1)) / nx; mx = (sx + ex) / 2;
+        pts.push('Q ' + r2(mx) + ' ' + r2(y - bump) + ' ' + r2(ex) + ' ' + r2(y));
+      }
+      for (i = 0; i < ny; i++) {
+        sy = y + (h * i) / ny; ey = y + (h * (i + 1)) / ny; my = (sy + ey) / 2;
+        pts.push('Q ' + r2(x + w + bump) + ' ' + r2(my) + ' ' + r2(x + w) + ' ' + r2(ey));
+      }
+      for (i = nx; i > 0; i--) {
+        sx = x + (w * i) / nx; ex = x + (w * (i - 1)) / nx; mx = (sx + ex) / 2;
+        pts.push('Q ' + r2(mx) + ' ' + r2(y + h + bump) + ' ' + r2(ex) + ' ' + r2(y + h));
+      }
+      for (i = ny; i > 0; i--) {
+        sy = y + (h * i) / ny; ey = y + (h * (i - 1)) / ny; my = (sy + ey) / 2;
+        pts.push('Q ' + r2(x - bump) + ' ' + r2(my) + ' ' + r2(x) + ' ' + r2(ey));
+      }
+      return pts.join(' ') + ' Z';
+    }
+    var r = Math.min(12, w / 2, h / 2);
+    return 'M ' + r2(x + r) + ' ' + r2(y) + ' H ' + r2(x + w - r) +
+      ' Q ' + r2(x + w) + ' ' + r2(y) + ' ' + r2(x + w) + ' ' + r2(y + r) +
+      ' V ' + r2(y + h - r) +
+      ' Q ' + r2(x + w) + ' ' + r2(y + h) + ' ' + r2(x + w - r) + ' ' + r2(y + h) +
+      ' H ' + r2(x + r) +
+      ' Q ' + r2(x) + ' ' + r2(y + h) + ' ' + r2(x) + ' ' + r2(y + h - r) +
+      ' V ' + r2(y + r) +
+      ' Q ' + r2(x) + ' ' + r2(y) + ' ' + r2(x + r) + ' ' + r2(y) + ' Z';
+  }
+
+  function renderBoundaries(boxes) {
+    if (!boundsG || !BOUNDARIES.length) return;
+    var theme = getTheme();
+    var pad = 16;
+    for (var i = 0; i < BOUNDARIES.length; i++) {
+      var b = BOUNDARIES[i];
+      var ids = Array.isArray(b.nodeIds) ? b.nodeIds : [];
+      var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, found = 0;
+      for (var j = 0; j < ids.length; j++) {
+        var box = boxes[ids[j]];
+        if (!box) continue;
+        minX = Math.min(minX, box.cx - box.w / 2);
+        minY = Math.min(minY, box.cy - box.h / 2);
+        maxX = Math.max(maxX, box.cx + box.w / 2);
+        maxY = Math.max(maxY, box.cy + box.h / 2);
+        found++;
+      }
+      if (!found) continue;
+      var x = minX - pad, y = minY - pad;
+      var w = maxX - minX + 2 * pad, h = maxY - minY + 2 * pad;
+      var col = b.color || theme.primary || '#5b6ce0';
+      var dash = b.dash === 'dashed' ? '6 4' : (b.dash === 'dotted' ? '2 4' : '');
+      var attrs = {
+        d: boundaryShapePath(b.shape || 'roundRect', x, y, w, h),
+        fill: col,
+        'fill-opacity': 0.1,
+        stroke: col,
+        'stroke-width': 1.5
+      };
+      if (dash) attrs['stroke-dasharray'] = dash;
+      boundsG.appendChild(svgEl('path', attrs));
+      if (b.label) {
+        var tw = Math.max(32, strUnits(b.label) * 7.2 + 18);
+        var th = 20;
+        boundsG.appendChild(svgEl('rect', {
+          x: r2(x + 14),
+          y: r2(y - th + 1),
+          width: r2(tw),
+          height: th,
+          rx: 6,
+          fill: col
+        }));
+        var bt = svgEl('text', {
+          x: r2(x + 14 + tw / 2),
+          y: r2(y - 5),
+          'text-anchor': 'middle',
+          fill: '#ffffff',
+          'font-size': 11.5,
+          'font-weight': 600
+        });
+        bt.textContent = b.label;
+        boundsG.appendChild(bt);
+      }
+    }
+  }
+
+  function renderRelationships(boxes) {
+    if (!relsG || !RELATIONSHIPS.length) return;
     var theme = getTheme();
     for (var i = 0; i < RELATIONSHIPS.length; i++) {
       var rel = RELATIONSHIPS[i];
@@ -852,10 +958,17 @@ export const INTERACTIVE_HTML_ENGINE = `
 
   function render() {
     computeLayout();
+    if (boundsG) clearEl(boundsG);
     clearEl(linksG);
     clearEl(nodesG);
     clearEl(calloutsG);
     if (relsG) clearEl(relsG);
+    var boxes = {};
+    collectVisibleBoxes(state.effectiveRoot, boxes);
+    if (!state.focusedId && FLOATING.length) {
+      for (var fi = 0; fi < FLOATING.length; fi++) collectVisibleBoxes(FLOATING[fi], boxes);
+    }
+    renderBoundaries(boxes);
     renderBranches(state.effectiveRoot, null);
     renderNode(state.effectiveRoot);
     if (!state.focusedId && FLOATING.length) {
@@ -866,7 +979,7 @@ export const INTERACTIVE_HTML_ENGINE = `
         renderNode(FLOATING[i]);
       }
     }
-    renderRelationships();
+    renderRelationships(boxes);
     updateTransform();
     updateMinimap();
     updateFocusBar();

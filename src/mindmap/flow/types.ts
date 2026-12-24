@@ -89,6 +89,9 @@ export type TopicData = {
   matched?: boolean;
   /** Anchored annotation bubbles on this node; carried for layout headroom reservation. */
   callouts?: readonly Callout[];
+  /** Extra spacing reserved around this node/subtree when it anchors a Boundary box (layout headroom
+   *  so boundary outlines, cloud scallops, and title tabs never overlap neighbouring sibling branches). */
+  boundaryPad?: { top: number; bottom: number; outer: number };
   /** True when this TopicNode represents a MindManager Callout Topic root. */
   isCallout?: boolean;
   /** The host node (or host callout) id that this Callout Topic is anchored to. */

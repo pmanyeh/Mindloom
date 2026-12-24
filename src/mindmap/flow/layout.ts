@@ -479,11 +479,12 @@ function layoutTidyTree(
     // When a callout above this node has child subtopics, those children enter the same column as
     // this node's own children — reserve `pad.top` above `max(halfSelf, halfKids)` so the two
     // subtrees never collide.
+    const bPad = horizontal ? byId.get(id)?.data.boundaryPad : undefined;
     const above =
-      pad.hasKids && pad.top > 0
+      (pad.hasKids && pad.top > 0
         ? Math.max(halfSelf, halfKids) + pad.top
-        : Math.max(halfSelf + pad.top, halfKids);
-    const below = Math.max(halfSelf + pad.bottom, halfKids);
+        : Math.max(halfSelf + pad.top, halfKids)) + (bPad?.top ?? 0);
+    const below = Math.max(halfSelf + pad.bottom, halfKids) + (bPad?.bottom ?? 0);
     aboveMap.set(id, above);
     belowMap.set(id, below);
     return above + below;
@@ -516,8 +517,10 @@ function layoutTidyTree(
   const major = new Map<string, number>();
   const assignMajor = (id: string, m: number): void => {
     major.set(id, m);
-    for (const k of childrenOf(id))
-      assignMajor(k, m + sign * (majorOf(id) / 2 + majorGap + majorOf(k) / 2));
+    for (const k of childrenOf(id)) {
+      const outer = horizontal ? (byId.get(k)?.data.boundaryPad?.outer ?? 0) : 0;
+      assignMajor(k, m + sign * (majorOf(id) / 2 + majorGap + outer + majorOf(k) / 2));
+    }
   };
   assignMajor(rootId, 0);
 

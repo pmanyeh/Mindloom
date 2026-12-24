@@ -8,6 +8,7 @@ import type { LayoutKind } from "../contract";
 import { arrowHeadPath } from "./arrowhead";
 import { backdropGeometry } from "./backdrop";
 import { type BraceGroup, braceGeometry, bracePath } from "./brace";
+import { collectCalloutSubtreeIds, walkAllCallouts } from "./calloutTree";
 import { canvasShapeGeometry } from "./canvasShapes";
 import {
   type AttachSide,
@@ -201,13 +202,24 @@ function collectCallouts(doc: MindMapDoc, rects: Map<string, NodeRect>): Callout
  *  rects — the same geometry + resolver the canvas overlay uses (canvas == export). */
 function emitBoundaries(doc: MindMapDoc, rects: Map<string, NodeRect>): string[] {
   const out: string[] = [];
+  const calloutMembersByHost = new Map<string, string[]>();
+  walkAllCallouts(doc, (hostId, co) => {
+    const ids = collectCalloutSubtreeIds(co);
+    const prev = calloutMembersByHost.get(hostId);
+    if (prev) prev.push(...ids);
+    else calloutMembersByHost.set(hostId, [...ids]);
+  });
   for (const b of doc.boundaries ?? []) {
+    const enclosed = new Set(b.nodeIds);
+    for (const id of b.nodeIds) {
+      for (const coId of calloutMembersByHost.get(id) ?? []) enclosed.add(coId);
+    }
     let bx = Number.POSITIVE_INFINITY;
     let by = Number.POSITIVE_INFINITY;
     let bX = Number.NEGATIVE_INFINITY;
     let bY = Number.NEGATIVE_INFINITY;
     let found = 0;
-    for (const id of b.nodeIds) {
+    for (const id of enclosed) {
       const r = rects.get(id);
       if (!r) continue;
       bx = Math.min(bx, r.x);

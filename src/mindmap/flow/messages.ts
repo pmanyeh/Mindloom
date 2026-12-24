@@ -192,6 +192,9 @@ export const CANVAS_EN = {
 
   // Canvas-shape toolbar
   "canvas.shape.recolour": "Recolour",
+  "canvas.shape.square": "Square",
+  "canvas.shape.cloud": "Cloud",
+  "canvas.shape.polygon": "Polygon",
   // Trailing space is deliberate: the label reads "New tag: #foo", with the `#tag` in its own span.
   "canvas.slash.newTagPrefix": "New tag: ",
   // Context-menu accessible names, and the chip labels prettier wrapped onto their own lines.
