@@ -539,12 +539,14 @@ function relationshipXml(link: CrossLink, index: number, oid: (id: string) => st
     styleAttrs.push(`LineDashStyle="urn:mindjet:${dashMap[link.dash]}"`);
   }
   if (link.width && link.width > 0) styleAttrs.push(`LineWidth="${link.width}"`);
+  const colorArgb = hexToArgb(link.color);
+  const colorEl = colorArgb ? `<ap:Color LineColor="${colorArgb}"/>` : "";
   const lineStyle = styleAttrs.length > 0 ? `<ap:LineStyle ${styleAttrs.join(" ")}/>` : "";
   const autoRoute = `<ap:AutoRoute AutoRouting="${hasExplicitCurve ? "false" : "true"}"/>`;
   const lineShape = '<ap:RelationshipLineShape LineShape="urn:mindjet:Bezier"/>';
   // Strictly follows MindManagerApplication.xsd Relationship sequence:
   // ConnectionGroup → FloatingTopics → Color → LineStyle → AutoRoute → RelationshipLineShape.
-  return `<ap:Relationship ${META} OId="${oidFor(` rel:${index}:${link.id}`)}">${conn(link.from, 0)}${conn(link.to, 1)}${label}${lineStyle}${autoRoute}${lineShape}</ap:Relationship>`;
+  return `<ap:Relationship ${META} OId="${oidFor(` rel:${index}:${link.id}`)}">${conn(link.from, 0)}${conn(link.to, 1)}${label}${colorEl}${lineStyle}${autoRoute}${lineShape}</ap:Relationship>`;
 }
 
 /** Canonical model -> a MindManager `.mmap` ZIP (`Document.xml`). Pure + deterministic. */

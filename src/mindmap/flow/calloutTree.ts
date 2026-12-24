@@ -746,3 +746,30 @@ export function walkAllCallouts(
   walkNode(doc.root);
   for (const f of doc.floatingTopics ?? []) walkNode(f);
 }
+
+/** Add a relationship between ANY two distinct nodes in `doc` (central topics, floating topics,
+ *  Callout roots, or Callout child subtopics). No-op on self-link, missing endpoint, or duplicate. */
+export function addLinkAny(doc: MindMapDoc, from: string, to: string, label?: string): OpResult {
+  if (from === to) return { doc };
+  if (!findNodeOrCalloutAsMapNode(doc, from) || !findNodeOrCalloutAsMapNode(doc, to)) {
+    return { doc };
+  }
+  if ((doc.links ?? []).some((l) => l.from === from && l.to === to)) return { doc };
+  const next = structuredClone(doc);
+  next.links = [...(next.links ?? []), { id: nextId(), from, to, ...(label ? { label } : {}) }];
+  return { doc: next };
+}
+
+/** Reverse a relationship's endpoints (`from` ↔ `to`), negating any explicit curve bow so the arc
+ *  stays on the same visual side of the chord. */
+export function reverseLink(doc: MindMapDoc, id: string): OpResult {
+  if (!(doc.links ?? []).some((l) => l.id === id)) return { doc };
+  const next = structuredClone(doc);
+  next.links = (next.links ?? []).map((l) => {
+    if (l.id !== id) return l;
+    const swapped = { ...l, from: l.to, to: l.from };
+    if (typeof swapped.curve === "number" && swapped.curve !== 0) swapped.curve = -swapped.curve;
+    return swapped;
+  });
+  return { doc: next };
+}

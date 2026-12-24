@@ -31,6 +31,8 @@ export function resolveSelectedEdge(doc: MindMapDoc, id: string | null): Selecte
     curve: l.curve,
     type: l.type ?? "relates-to",
     showTypes: !!doc.meta?.showLinkTypes,
+    fromTopic: findNodeOrCalloutAsMapNode(doc, l.from)?.topic,
+    toTopic: findNodeOrCalloutAsMapNode(doc, l.to)?.topic,
   };
 }
 

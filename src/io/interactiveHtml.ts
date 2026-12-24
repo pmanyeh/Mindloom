@@ -193,6 +193,20 @@ function embedJson(doc: MindMapDoc): string {
     editorTheme,
     tree: toExportNode(doc.root),
     ...(doc.floatingTopics?.length ? { floating: doc.floatingTopics.map(toExportNode) } : {}),
+    ...(doc.links?.length
+      ? {
+          relationships: doc.links.map((l) => ({
+            from: l.from,
+            to: l.to,
+            ...(l.label ? { label: l.label } : {}),
+            ...(l.arrow ? { arrow: l.arrow } : {}),
+            ...(l.color ? { color: l.color } : {}),
+            ...(l.width ? { width: l.width } : {}),
+            ...(l.dash ? { dash: l.dash } : {}),
+            ...(l.curve !== undefined ? { curve: l.curve } : {}),
+          })),
+        }
+      : {}),
     ui: {
       fullMap: t("io.html.fullMap"),
       markdownCopied: t("io.html.markdownCopied"),
@@ -290,6 +304,7 @@ export function buildInteractiveHtml(doc: MindMapDoc, _svg?: string): string {
         <g id="map-links-g"></g>
         <g id="map-nodes-g"></g>
         <g id="map-callouts-g"></g>
+        <g id="map-rels-g"></g>
       </g>
     </svg>
   </div>

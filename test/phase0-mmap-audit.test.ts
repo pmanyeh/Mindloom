@@ -109,7 +109,8 @@ describe("Maploom Phase 0 — upstream MMAP loss witnesses", () => {
     const second = parseMmap(toMmap(first)).doc;
     expect(second.links?.[0].from).toBe(second.root.id);
     expect(second.links?.[0].to).toBe(second.root.children[0].id);
-    expect(second.links?.[0].color).toBeUndefined();
+    // P5-B2 preserves relationship line color on round-trip; boundary styling remains a loss witness.
+    expect(second.links?.[0].color).toBe("#123456");
     expect(second.boundaries?.[0].nodeIds).toEqual([second.root.id, second.root.children[0].id]);
     expect(second.boundaries?.[0].color).toBeUndefined();
   });

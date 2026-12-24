@@ -104,6 +104,8 @@ export const CANVAS_EN = {
 
   // Relationship (edge) menu
   "canvas.link.editLabel": "Edit label",
+  "canvas.link.reverse": "Reverse direction",
+  "canvas.link.resetCurve": "Reset curve",
   "canvas.link.arrowheads": "Arrowheads",
   "canvas.link.line": "Line",
   "canvas.link.lineStyle": "Line style: {style}",

@@ -69,6 +69,9 @@ export interface SelectedEdge {
   /** Whether the map currently shows the on-canvas type pills (meta.showLinkTypes) — the EdgeInspector
    *  reflects this in its "Show type labels" toggle. */
   showTypes: boolean;
+  /** Resolved endpoint topic titles (including Callout Topics) for EdgeInspector header display. */
+  fromTopic?: string;
+  toTopic?: string;
 }
 
 /** A selected overlay object (boundary box / summary bracket / callout bubble), surfaced to the

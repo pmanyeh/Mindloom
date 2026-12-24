@@ -509,8 +509,8 @@ export function App() {
   const edgeTopics = useMemo(() => {
     const link = selectedEdge ? liveDoc.links?.find((l) => l.id === selectedEdge.id) : undefined;
     return {
-      from: (link && findAnyNode(liveDoc, link.from)?.topic) || "",
-      to: (link && findAnyNode(liveDoc, link.to)?.topic) || "",
+      from: (link && findAnyNode(liveDoc, link.from)?.topic) || selectedEdge?.fromTopic || "",
+      to: (link && findAnyNode(liveDoc, link.to)?.topic) || selectedEdge?.toTopic || "",
     };
   }, [selectedEdge, liveDoc]);
   // A human caption for the OverlayInspector header — live from the doc. Boundary/summary → member

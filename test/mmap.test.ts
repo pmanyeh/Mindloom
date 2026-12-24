@@ -949,7 +949,16 @@ describe("toMmap", () => {
         ],
       },
       links: [
-        { id: "l1", from: "a", to: "b", label: "depends", arrow: "both", dash: "dotted", width: 2 },
+        {
+          id: "l1",
+          from: "a",
+          to: "b",
+          label: "depends",
+          color: "#cc3344",
+          arrow: "both",
+          dash: "dotted",
+          width: 2,
+        },
         { id: "l2", from: "c1", to: "b", curve: 48 },
       ],
     };
@@ -964,6 +973,7 @@ describe("toMmap", () => {
     expect(xml).toContain('<ap:AutoRoute AutoRouting="false"/>');
     expect(xml).toContain('<ap:RelationshipLineShape LineShape="urn:mindjet:Bezier"/>');
     expect(xml).toContain('<ap:ConnectionStyle ConnectionShape="urn:mindjet:Arrow" Index="0"/>');
+    expect(xml).toContain('<ap:Color LineColor="ffcc3344"/>');
     expect(xml).toContain('<ap:LineStyle LineDashStyle="urn:mindjet:RoundDot" LineWidth="2"/>');
 
     const { doc: back, warnings } = parseMmap(bytes);
@@ -981,6 +991,7 @@ describe("toMmap", () => {
     // Relationship styling + arrows round-trip
     expect(back.links?.[0]).toMatchObject({
       label: "depends",
+      color: "#cc3344",
       arrow: "both",
       dash: "dotted",
       width: 2,

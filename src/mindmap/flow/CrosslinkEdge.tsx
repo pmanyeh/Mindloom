@@ -106,6 +106,10 @@ function CrosslinkEdgeImpl({ id, source, target, label, data, selected }: EdgePr
     path: bezier,
     labelX,
     labelY,
+    c1x,
+    c1y,
+    c2x,
+    c2y,
   } = crosslinkBezier(sx, sy, tx, ty, previewCurve ?? data?.curve);
   const { color, width, dasharray, arrowAtTarget, arrowAtSource } = resolveLinkStyle(
     data ?? {},
@@ -137,14 +141,14 @@ function CrosslinkEdgeImpl({ id, source, target, label, data, selected }: EdgePr
       />
       {arrowAtTarget ? (
         <path
-          d={arrowHeadPath(tx, ty, sx, sy, 6 + width * 2)}
+          d={arrowHeadPath(tx, ty, hopPathStr ? sx : c2x, hopPathStr ? sy : c2y, 6 + width * 2)}
           fill={color}
           style={{ opacity: dimOpacity }}
         />
       ) : null}
       {arrowAtSource ? (
         <path
-          d={arrowHeadPath(sx, sy, tx, ty, 6 + width * 2)}
+          d={arrowHeadPath(sx, sy, hopPathStr ? tx : c1x, hopPathStr ? ty : c1y, 6 + width * 2)}
           fill={color}
           style={{ opacity: dimOpacity }}
         />
@@ -173,9 +177,15 @@ function CrosslinkEdgeImpl({ id, source, target, label, data, selected }: EdgePr
               if (previewCurve != null) linkEdit?.setCurve(id, previewCurve);
               setPreviewCurve(null);
             }}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              linkEdit?.startEdit?.(id);
+            }}
             style={{
               position: "absolute",
-              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+              // When a label chip is visible at (labelX, labelY), drop the handle slightly below it
+              // so the drag grip never obscures the relationship text.
+              transform: `translate(-50%, -50%) translate(${labelX}px, ${label ? labelY + 18 : labelY}px)`,
               width: 12,
               height: 12,
               borderRadius: "50%",
@@ -218,15 +228,21 @@ function CrosslinkEdgeImpl({ id, source, target, label, data, selected }: EdgePr
       ) : label ? (
         <EdgeLabelRenderer>
           <div
+            className="nodrag nopan"
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              linkEdit?.startEdit?.(id);
+            }}
             style={{
               position: "absolute",
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
               fontSize: 12,
               color,
               background: "var(--mm-node-bg, #ffffff)",
-              padding: "0 4px",
+              padding: "1px 5px",
               borderRadius: 4,
-              pointerEvents: "none",
+              pointerEvents: "all",
+              cursor: "pointer",
               opacity: dimOpacity,
             }}
           >

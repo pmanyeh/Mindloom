@@ -89,6 +89,7 @@ import {
 import {
   addCalloutToTarget,
   addChildInCallout,
+  addLinkAny,
   addSiblingInCallout,
   addSubtreeInCallout,
   calloutToMapNodeFresh,
@@ -110,6 +111,7 @@ import {
   removeInCallout,
   renameInCallout,
   reparentCalloutHost,
+  reverseLink,
   setCalloutColorById,
   toggleCollapseInCallout,
 } from "./flow/calloutTree";
@@ -143,7 +145,6 @@ import {
   addChild,
   addFloatingTopic,
   addHyperlink,
-  addLink,
   addShape,
   addSibling,
   addSiblingBefore,
@@ -1906,6 +1907,9 @@ function FlowInner({
         setEditingLinkId(null);
       },
       cancel: () => setEditingLinkId(null),
+      startEdit: (id: string) => {
+        if (!readOnlyRef.current) setEditingLinkId(id);
+      },
       // The on-canvas midpoint reshape handle (#1): set this relationship's perpendicular bow.
       setCurve: (id: string, curve: number) => apply(setLinkStyle(docRef.current, id, { curve })),
     }),
@@ -2232,7 +2236,7 @@ function FlowInner({
           if (from && from !== intent.id) {
             // Same silent-create + inline-label flow as the mouse paths: draw the relationship,
             // then open its label editor on the line (type to label, Escape keeps it unlabelled).
-            const r = addLink(docRef.current, from, intent.id);
+            const r = addLinkAny(docRef.current, from, intent.id);
             if (r.doc !== docRef.current) {
               apply(r);
               const created = (r.doc.links ?? []).find(
@@ -3354,7 +3358,7 @@ function FlowInner({
                 // and open its label for INLINE editing on the line — type to label it, Escape/click-away
                 // keeps it unlabelled. MindManager's frictionless-linking behaviour.
                 if (c.source && c.target && c.source !== c.target) {
-                  const r = addLink(docRef.current, c.source, c.target, "");
+                  const r = addLinkAny(docRef.current, c.source, c.target, "");
                   if (r.doc !== docRef.current) {
                     apply(r);
                     const created = (r.doc.links ?? []).find(
@@ -3420,7 +3424,7 @@ function FlowInner({
                 if (linkingFrom && node.id !== linkingFrom) {
                   const from = linkingFrom;
                   setLinkingFrom(null);
-                  const r = addLink(docRef.current, from, node.id, "");
+                  const r = addLinkAny(docRef.current, from, node.id, "");
                   if (r.doc !== docRef.current) {
                     apply(r);
                     const created = (r.doc.links ?? []).find(
@@ -3621,6 +3625,24 @@ function FlowInner({
                           setEdgeMenu(null);
                         }}
                       />
+                      <MenuItem
+                        label={t("canvas.link.reverse")}
+                        onSelect={() => {
+                          apply(reverseLink(docRef.current, id));
+                          fireSelectEdge(id);
+                          setEdgeMenu(null);
+                        }}
+                      />
+                      {link?.curve !== undefined ? (
+                        <MenuItem
+                          label={t("canvas.link.resetCurve")}
+                          onSelect={() => {
+                            patch({ curve: undefined });
+                            fireSelectEdge(id);
+                            setEdgeMenu(null);
+                          }}
+                        />
+                      ) : null}
                       <MenuSeparator />
                       <MenuLabel>{t("canvas.link.arrowheads")}</MenuLabel>
                       <div className="mm-menu-row">

@@ -259,7 +259,15 @@ export function crosslinkBezier(
   tx: number,
   ty: number,
   curve?: number,
-): { path: string; labelX: number; labelY: number } {
+): {
+  path: string;
+  labelX: number;
+  labelY: number;
+  c1x: number;
+  c1y: number;
+  c2x: number;
+  c2y: number;
+} {
   // Bow PERPENDICULAR to the chord (not a fixed axis), so the arc leaves/enters each end smoothly
   // instead of looking pinned. `curve` is the signed perpendicular offset of the arc's midpoint (a
   // draggable handle / the inspector sets it); absent = a gentle auto-bow proportional to the span.
@@ -277,7 +285,7 @@ export function crosslinkBezier(
   // Label at the cubic's midpoint (t=0.5).
   const labelX = (sx + 3 * c1x + 3 * c2x + tx) / 8;
   const labelY = (sy + 3 * c1y + 3 * c2y + ty) / 8;
-  return { path, labelX, labelY };
+  return { path, labelX, labelY, c1x, c1y, c2x, c2y };
 }
 
 /** A React-Flow node reduced to what hit-testing needs: its top-left position + measured size. */

@@ -23,6 +23,8 @@ export const INTERACTIVE_HTML_ENGINE = `
   var linksG = document.getElementById('map-links-g');
   var nodesG = document.getElementById('map-nodes-g');
   var calloutsG = document.getElementById('map-callouts-g');
+  var relsG = document.getElementById('map-rels-g');
+  var RELATIONSHIPS = Array.isArray(DATA.relationships) ? DATA.relationships : [];
   if (!viewport || !svg || !rootG || !linksG || !nodesG) return;
 
   var SVG_NS = svg.namespaceURI;
@@ -741,11 +743,113 @@ export const INTERACTIVE_HTML_ENGINE = `
     nodesG.appendChild(eg);
   }
 
+  function boxEdgePoint(box, towardX, towardY) {
+    var dx = towardX - box.cx;
+    var dy = towardY - box.cy;
+    var hw = Math.max(box.w / 2, 1);
+    var hh = Math.max(box.h / 2, 1);
+    if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return { x: box.cx, y: box.cy };
+    var sx = Math.abs(dx) > 0.001 ? hw / Math.abs(dx) : 1e9;
+    var sy = Math.abs(dy) > 0.001 ? hh / Math.abs(dy) : 1e9;
+    var t = Math.min(sx, sy);
+    return { x: box.cx + dx * t, y: box.cy + dy * t };
+  }
+
+  function relArrowPath(tipX, tipY, fromX, fromY, size) {
+    var ang = Math.atan2(tipY - fromY, tipX - fromX);
+    var a1 = ang - Math.PI / 6;
+    var a2 = ang + Math.PI / 6;
+    return 'M ' + r2(tipX) + ' ' + r2(tipY) +
+      ' L ' + r2(tipX - size * Math.cos(a1)) + ' ' + r2(tipY - size * Math.sin(a1)) +
+      ' L ' + r2(tipX - size * Math.cos(a2)) + ' ' + r2(tipY - size * Math.sin(a2)) + ' Z';
+  }
+
+  function collectVisibleBoxes(node, map) {
+    if (!node) return;
+    map[node.id] = { cx: node._x + node._w / 2, cy: node._y + node._h / 2, w: node._w, h: node._h };
+    if (!node._folded && node.children) {
+      for (var i = 0; i < node.children.length; i++) collectVisibleBoxes(node.children[i], map);
+    }
+  }
+
+  function renderRelationships() {
+    if (!relsG || !RELATIONSHIPS.length) return;
+    var boxes = {};
+    collectVisibleBoxes(state.effectiveRoot, boxes);
+    if (!state.focusedId && FLOATING.length) {
+      for (var fi = 0; fi < FLOATING.length; fi++) collectVisibleBoxes(FLOATING[fi], boxes);
+    }
+    var theme = getTheme();
+    for (var i = 0; i < RELATIONSHIPS.length; i++) {
+      var rel = RELATIONSHIPS[i];
+      var sb = boxes[rel.from];
+      var tb = boxes[rel.to];
+      if (!sb || !tb) continue;
+      var p1 = boxEdgePoint(sb, tb.cx, tb.cy);
+      var p2 = boxEdgePoint(tb, sb.cx, sb.cy);
+      var dx = p2.x - p1.x;
+      var dy = p2.y - p1.y;
+      var len = Math.hypot(dx, dy) || 1;
+      var bow = typeof rel.curve === 'number' ? rel.curve : 36;
+      var nx = -dy / len;
+      var ny = dx / len;
+      var cpx = (p1.x + p2.x) / 2 + nx * bow;
+      var cpy = (p1.y + p2.y) / 2 + ny * bow;
+      var midX = 0.25 * p1.x + 0.5 * cpx + 0.25 * p2.x;
+      var midY = 0.25 * p1.y + 0.5 * cpy + 0.25 * p2.y;
+      var col = rel.color || '#cf4d0c';
+      var sw = rel.width || 1.6;
+      var dash = rel.dash === 'solid' ? '' : (rel.dash === 'dotted' ? '2 4' : '6 4');
+      var pathAttrs = {
+        d: 'M ' + r2(p1.x) + ' ' + r2(p1.y) + ' Q ' + r2(cpx) + ' ' + r2(cpy) + ' ' + r2(p2.x) + ' ' + r2(p2.y),
+        fill: 'none',
+        stroke: col,
+        'stroke-width': sw,
+        'stroke-linecap': 'round'
+      };
+      if (dash) pathAttrs['stroke-dasharray'] = dash;
+      relsG.appendChild(svgEl('path', pathAttrs));
+      var arrow = rel.arrow || 'to';
+      var head = 6 + sw * 2;
+      if (arrow === 'to' || arrow === 'both') {
+        relsG.appendChild(svgEl('path', { d: relArrowPath(p2.x, p2.y, cpx, cpy, head), fill: col }));
+      }
+      if (arrow === 'from' || arrow === 'both') {
+        relsG.appendChild(svgEl('path', { d: relArrowPath(p1.x, p1.y, cpx, cpy, head), fill: col }));
+      }
+      if (rel.label) {
+        var lw = Math.max(28, strUnits(rel.label) * 7.5 + 14);
+        var lh = 20;
+        relsG.appendChild(svgEl('rect', {
+          x: r2(midX - lw / 2),
+          y: r2(midY - lh / 2),
+          width: r2(lw),
+          height: lh,
+          rx: 6,
+          fill: theme.surfaceBg,
+          stroke: col,
+          'stroke-width': 1
+        }));
+        var lt = svgEl('text', {
+          x: r2(midX),
+          y: r2(midY + 4),
+          'text-anchor': 'middle',
+          fill: col,
+          'font-size': 11.5,
+          'font-weight': 600
+        });
+        lt.textContent = rel.label;
+        relsG.appendChild(lt);
+      }
+    }
+  }
+
   function render() {
     computeLayout();
     clearEl(linksG);
     clearEl(nodesG);
     clearEl(calloutsG);
+    if (relsG) clearEl(relsG);
     renderBranches(state.effectiveRoot, null);
     renderNode(state.effectiveRoot);
     if (!state.focusedId && FLOATING.length) {
@@ -756,6 +860,7 @@ export const INTERACTIVE_HTML_ENGINE = `
         renderNode(FLOATING[i]);
       }
     }
+    renderRelationships();
     updateTransform();
     updateMinimap();
     updateFocusBar();

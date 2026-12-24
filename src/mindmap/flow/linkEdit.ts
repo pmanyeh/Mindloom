@@ -12,6 +12,8 @@ export interface LinkEditApi {
   commit: (id: string, label: string) => void;
   /** Abandon the inline edit without changing the label. */
   cancel: () => void;
+  /** Begin inline label editing for `id` (e.g. double-clicking the label chip or midpoint handle). */
+  startEdit?: (id: string) => void;
   /** Set a relationship's perpendicular bow (the draggable midpoint reshape handle). One undo step. */
   setCurve: (id: string, curve: number) => void;
 }

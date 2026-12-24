@@ -68,6 +68,8 @@ describe("resolveSelectedEdge", () => {
       curve: undefined,
       type: "relates-to",
       showTypes: false,
+      fromTopic: "A",
+      toTopic: "Root",
     });
   });
   it("preserves explicit values", () => {
@@ -81,6 +83,8 @@ describe("resolveSelectedEdge", () => {
       curve: 5,
       type: "relates-to",
       showTypes: false,
+      fromTopic: "Root",
+      toTopic: "A",
     });
   });
   it("returns null for a null or missing id", () => {

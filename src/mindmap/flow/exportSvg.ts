@@ -473,20 +473,23 @@ export function buildFlowSvg(
       // Hopped chord when line-jumps is on; otherwise the gentle S-bezier from the SAME helper the
       // canvas edge uses, so the relationship bows identically on screen and here (canvas == export).
       const self = lineJumps ? hopSegments.find((seg) => seg.id === e.id) : undefined;
-      const linePath = self
-        ? hopPath(self, hopSegments)
-        : crosslinkBezier(sx, sy, tx, ty, e.data?.curve).path;
+      const bez = crosslinkBezier(sx, sy, tx, ty, e.data?.curve);
+      const linePath = self ? hopPath(self, hopSegments) : bez.path;
       const dashAttr = dasharray ? ` stroke-dasharray="${dasharray}"` : "";
       parts.push(
         `<path d="${linePath}" fill="none" stroke="${esc(clColor)}" stroke-width="${clWidth}"${dashAttr}/>`,
       );
-      // Directional arrowhead(s) — same builder the canvas uses, at whichever end(s) carry one.
+      // Directional arrowhead(s) — align along the Bezier endpoint tangent (or chord when hopped).
       // Arrowhead scales with the line weight (a thick relationship gets a proportionally larger head).
       const headSize = 6 + clWidth * 2;
       if (arrowAtTarget)
-        parts.push(`<path d="${arrowHeadPath(tx, ty, sx, sy, headSize)}" fill="${esc(clColor)}"/>`);
+        parts.push(
+          `<path d="${arrowHeadPath(tx, ty, self ? sx : bez.c2x, self ? sy : bez.c2y, headSize)}" fill="${esc(clColor)}"/>`,
+        );
       if (arrowAtSource)
-        parts.push(`<path d="${arrowHeadPath(sx, sy, tx, ty, headSize)}" fill="${esc(clColor)}"/>`);
+        parts.push(
+          `<path d="${arrowHeadPath(sx, sy, self ? tx : bez.c1x, self ? ty : bez.c1y, headSize)}" fill="${esc(clColor)}"/>`,
+        );
       const label = typeof e.label === "string" ? e.label : "";
       if (label) {
         parts.push(

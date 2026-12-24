@@ -43,9 +43,9 @@ describe("parseImport — extension routing", () => {
     expect((await parseImport(file("m.mindloom", json), stubMmap(nativeDoc("x")))).doc.title).toBe(
       "Native",
     );
-    expect(
-      (await parseImport(file("m.mindloom", json), stubMmap(nativeDoc("x")))).doc.title,
-    ).toBe("Native");
+    expect((await parseImport(file("m.mindloom", json), stubMmap(nativeDoc("x")))).doc.title).toBe(
+      "Native",
+    );
     expect((await parseImport(file("m.json", json), stubMmap(nativeDoc("x")))).doc.title).toBe(
       "Native",
     );

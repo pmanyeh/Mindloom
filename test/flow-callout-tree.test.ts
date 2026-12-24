@@ -3,6 +3,7 @@ import { buildInteractiveHtml } from "../src/io/interactiveHtml";
 import {
   addCalloutToTarget,
   addChildInCallout,
+  addLinkAny,
   addSiblingInCallout,
   addSubtreeInCallout,
   calloutToMapNodeFresh,
@@ -26,6 +27,7 @@ import {
   removeInCallout,
   renameInCallout,
   reparentCalloutHost,
+  reverseLink,
   setCalloutColorById,
   toggleCollapseInCallout,
   walkAllCallouts,
@@ -39,6 +41,7 @@ import { buildFlowSvg } from "../src/mindmap/flow/exportSvg";
 import { branchRender, isTaperBranch } from "../src/mindmap/flow/floating";
 import { computeLayout, estimateSizeOf } from "../src/mindmap/flow/layout";
 import { project } from "../src/mindmap/flow/project";
+import { resolveSelectedEdge } from "../src/mindmap/flow/selectionResolve";
 import { resolveSelectedNode, resolveSelectedOverlay } from "../src/mindmap/flow/selectionResolve";
 import type { MindMapDoc } from "../src/model/types";
 
@@ -579,5 +582,51 @@ describe("callout topic projection, layout, SVG export, and interactive HTML5 ex
         ).toBe(false);
       }
     }
+  });
+
+  it("P5-B2: supports relationships to/from Callout Topics, reverseLink, EdgeInspector titles, and HTML5 export", () => {
+    const doc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "rel-co",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            callouts: [{ id: "co1", text: "Note", dx: 0, dy: -20 }],
+            children: [],
+          },
+          { id: "b", topic: "Beta", children: [] },
+        ],
+      },
+    };
+    // Self-link & missing endpoint are no-ops
+    expect(addLinkAny(doc, "co1", "co1").doc).toBe(doc);
+    expect(addLinkAny(doc, "co1", "missing").doc).toBe(doc);
+    // Link regular topic -> Callout root -> Callout subtopic
+    const d1 = addLinkAny(doc, "b", "co1", "see callout").doc;
+    expect(d1.links).toHaveLength(1);
+    // Duplicate (from, to) is a no-op
+    expect(addLinkAny(d1, "b", "co1").doc).toBe(d1);
+    const linkId = d1.links?.[0]?.id ?? "";
+    const resolved = resolveSelectedEdge(d1, linkId);
+    expect(resolved?.fromTopic).toBe("Beta");
+    expect(resolved?.toTopic).toBe("Note");
+    // Reverse swaps from <-> to and negates explicit curve
+    const curved: MindMapDoc = {
+      ...d1,
+      links: (d1.links ?? []).map((l) => ({ ...l, curve: 40 })),
+    };
+    const rev = reverseLink(curved, linkId).doc;
+    expect(rev.links?.[0]).toMatchObject({ from: "co1", to: "b", curve: -40 });
+    expect(reverseLink(curved, "nonexistent").doc).toBe(curved);
+    // Interactive HTML5 export serializes relationships and mounts the map-rels-g layer
+    const html = buildInteractiveHtml(rev);
+    expect(html).toContain('id="map-rels-g"');
+    expect(html).toContain('"relationships"');
+    expect(html).toContain('"see callout"');
   });
 });
