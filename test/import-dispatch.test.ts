@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { parseImport } from "../src/io/importDispatch";
+import { isAlwaysImportMapFileName, isImportableFileName } from "../src/io/importExt";
 import type { MindMapDoc } from "../src/model/types";
 
 // parseImport routes a file to the right parser by extension. Pure (file in, {doc, warnings} out), so
@@ -97,5 +98,31 @@ describe("parseImport — extension routing", () => {
     const imp = stubMmap(nativeDoc("Y"));
     await parseImport(file("mystery.weird", "x"), imp);
     expect(imp).toHaveBeenCalledTimes(1);
+  });
+
+  it("classifies drag-and-drop importable formats vs always-import mind-map formats", () => {
+    for (const name of [
+      "a.mindloom",
+      "b.MMAP",
+      "c.xmind",
+      "d.mm",
+      "e.smmx",
+      "f.opml",
+      "g.mmd",
+      "h.textpack",
+    ]) {
+      expect(isImportableFileName(name)).toBe(true);
+      expect(isAlwaysImportMapFileName(name)).toBe(true);
+    }
+    // Dual-purpose document formats import on blank canvas / StartScreen, but can still attach to a topic.
+    for (const name of ["notes.md", "sheet.xlsx", "doc.docx", "backup.json"]) {
+      expect(isImportableFileName(name)).toBe(true);
+      expect(isAlwaysImportMapFileName(name)).toBe(false);
+    }
+    // Non-map attachments (images, PDFs, zip, etc.) are rejected for drag-to-import.
+    for (const name of ["photo.png", "report.pdf", "archive.zip", "readme.txt"]) {
+      expect(isImportableFileName(name)).toBe(false);
+      expect(isAlwaysImportMapFileName(name)).toBe(false);
+    }
   });
 });

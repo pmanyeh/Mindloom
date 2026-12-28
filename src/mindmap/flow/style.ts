@@ -86,12 +86,42 @@ export const BOUNDARY_LABEL_COLOR = "#26215c";
 // Summary bracket (a labelled bracket beside a node's subtree). Green, to distinguish from the
 // purple boundary box. Drawn to one side of the range, spanning its height + a small overhang.
 export const SUMMARY_GAP = 22; // gap between the range edge and the bracket spine
-export const SUMMARY_BRACKET_W = 10; // how far the bracket caps reach toward the nodes
+export const SUMMARY_BRACKET_W = 14; // horizontal depth of the curly brace
 export const SUMMARY_PAD = 10; // vertical overhang past the range's top/bottom
 export const SUMMARY_STROKE = "#27852f";
 export const SUMMARY_LABEL_BG = "#e2fbe8";
 export const SUMMARY_LABEL_BORDER = "#9fd9ab";
 export const SUMMARY_LABEL_COLOR = "#1e5a2a";
+
+/** Single-path MindManager-style curly brace ("}" on right-side branches, "{" on left-side
+ *  branches) inside `[left, left + width] × [top, top + height]`. Shared by the live canvas
+ *  overlay (`Summaries.tsx`) and the SVG exporter (`exportSvg.ts`) so canvas == export holds. */
+export function summaryBracketPath(
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+  onLeft: boolean,
+): string {
+  const f = (n: number) => Math.round(n * 100) / 100;
+  const y0 = top;
+  const y1 = top + Math.max(height, 4);
+  const midY = (y0 + y1) / 2;
+  const halfH = (y1 - y0) / 2;
+  const r = Math.min(8, halfH / 2, width * 0.45);
+  const innerX = onLeft ? left + width : left;
+  const spineX = onLeft ? left + width * 0.45 : left + width * 0.55;
+  const tipX = onLeft ? left : left + width;
+  return [
+    `M ${f(innerX)} ${f(y0)}`,
+    `Q ${f(spineX)} ${f(y0)} ${f(spineX)} ${f(y0 + r)}`,
+    `L ${f(spineX)} ${f(midY - r)}`,
+    `Q ${f(spineX)} ${f(midY)} ${f(tipX)} ${f(midY)}`,
+    `Q ${f(spineX)} ${f(midY)} ${f(spineX)} ${f(midY + r)}`,
+    `L ${f(spineX)} ${f(y1 - r)}`,
+    `Q ${f(spineX)} ${f(y1)} ${f(innerX)} ${f(y1)}`,
+  ].join(" ");
+}
 
 /** The label to draw for a summary (defaults to "Summary" when unset, since a summary IS a label). */
 export function summaryLabel(label: string | undefined): string {

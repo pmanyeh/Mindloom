@@ -101,6 +101,9 @@ export const CANVAS_EN = {
   "canvas.hint.calloutCopied": "Callout copied — select a topic and press Ctrl/⌘+V to paste.",
   "canvas.hint.calloutCut": "Callout cut — select a topic and press Ctrl/⌘+V to paste.",
   "canvas.hint.calloutPasted": "Callout pasted onto the topic.",
+  "canvas.hint.dropUnsupportedFile":
+    "Unsupported file type — drop onto a topic to attach it instead.",
+  "canvas.drop.overlay": "Drop a supported file to import & open — or drop onto a topic to attach",
 
   // Relationship (edge) menu
   "canvas.link.editLabel": "Edit label",
@@ -218,6 +221,9 @@ export const CANVAS_EN = {
   "canvas.zoomMenuAt": "Zoom {pct} — zoom and minimap options",
   "canvas.startYourMap": "Start your map",
   "canvas.groupInABoundary": "Group in a boundary",
+  "canvas.summarizeSelection": "Summarize selection",
+  "canvas.summary.placeholder": "Label (empty removes)",
+  "canvas.summary.title": "Click to select · double-click to rename this summary",
   "canvas.clearPriorityOnTheSelection": "Clear priority on the selection",
   "canvas.defaultBranchColourOnThe": "Default branch colour on the selection",
   "canvas.deleteShape": "Delete shape",

@@ -4,6 +4,7 @@ import { MenuItem, MenuLabel, MenuSeparator } from "../../design/primitives";
 import { MARKER_PALETTE, markerImage } from "../../icons";
 import type { MindMapDoc } from "../../model/types";
 import { PRIORITY_LEVELS, priorityLabel } from "../../priority";
+import { groupSummaryNodes } from "./calloutTree";
 import {
   type OpResult,
   applyAcrossIds,
@@ -56,6 +57,10 @@ export function BulkNodeMenu({ ids, getDoc, apply, onDelete, onCopy, onCut }: Bu
       <MenuItem
         label={t("canvas.groupInABoundary")}
         onSelect={() => apply(groupNodes(getDoc(), ids))}
+      />
+      <MenuItem
+        label={t("canvas.summarizeSelection")}
+        onSelect={() => apply(groupSummaryNodes(getDoc(), ids))}
       />
       <MenuSeparator />
       <MenuLabel>{t("common.markers")}</MenuLabel>

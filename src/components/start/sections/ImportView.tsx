@@ -75,6 +75,7 @@ export function ImportView({ ctx }: { ctx: StartContext }) {
         }}
         onDrop={(e) => {
           e.preventDefault();
+          e.stopPropagation();
           dragDepth.current = 0;
           setOver(false);
           const files = [...e.dataTransfer.files];

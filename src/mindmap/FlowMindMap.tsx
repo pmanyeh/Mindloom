@@ -33,6 +33,7 @@ import { useLongPress } from "../hooks/useLongPress";
 import { t } from "../i18n/registry";
 import { MARKER_PALETTE, markerImage } from "../icons";
 import "./flow/messages";
+import { isAlwaysImportMapFileName, isImportableFileName } from "../io/importExt";
 import { parseOutline } from "../io/pasteOutline";
 import { hasFormatting, richToPlain, sanitizeRich } from "../io/richText";
 import { isDangerousUrl } from "../io/urlSafety";
@@ -97,6 +98,7 @@ import {
   collectSubtreeIds,
   duplicateInCallout,
   expandBoundariesForNewChildren,
+  expandSummariesForNewChildren,
   findNodeOrCalloutAsMapNode,
   indentInCallout,
   insertParentInCallout,
@@ -325,12 +327,16 @@ const OVERLAY_OPS: Record<
 function addChildAny(doc: MindMapDoc, id: string, topic = "") {
   if (isInsideCallout(doc, id)) return addChildInCallout(doc, id, topic);
   const res = addChild(doc, id, topic);
-  return res.selectId ? expandBoundariesForNewChildren(doc, res, id, [res.selectId]) : res;
+  if (!res.selectId) return res;
+  const withB = expandBoundariesForNewChildren(doc, res, id, [res.selectId]);
+  return expandSummariesForNewChildren(doc, withB, id, [res.selectId]);
 }
 function addSubtreeAny(doc: MindMapDoc, id: string, nodes: MapNode[]) {
   if (isInsideCallout(doc, id)) return addSubtreeInCallout(doc, id, nodes);
   const res = addSubtree(doc, id, nodes);
-  return expandBoundariesForNewChildren(doc, res, id, collectSubtreeIds(nodes));
+  const addedIds = collectSubtreeIds(nodes);
+  const withB = expandBoundariesForNewChildren(doc, res, id, addedIds);
+  return expandSummariesForNewChildren(doc, withB, id, addedIds);
 }
 function addSiblingAny(doc: MindMapDoc, id: string, topic = "", before = false) {
   if (isInsideCallout(doc, id)) return addSiblingInCallout(doc, id, topic, before);
@@ -496,6 +502,7 @@ function FlowInner({
   readOnly = false,
   onMapLink,
   onDropFilesOnNode,
+  onImportFiles,
   onExportBranch,
   onHistory,
   onDelete,
@@ -641,6 +648,9 @@ function FlowInner({
   // The cross-link whose label is being inline-edited on the canvas (double-click), or null.
   const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
   const [editingBoundaryId, setEditingBoundaryId] = useState<string | null>(null);
+  const [editingSummaryId, setEditingSummaryId] = useState<string | null>(null);
+  const [fileDragOver, setFileDragOver] = useState(false);
+  const fileDragDepthRef = useRef(0);
   const {
     fitView,
     getNodes,
@@ -702,6 +712,7 @@ function FlowInner({
   const onOpenInfoRef = useLatestRef(onOpenInfo);
   const readOnlyRef = useLatestRef(readOnly);
   const onDropFilesOnNodeRef = useLatestRef(onDropFilesOnNode);
+  const onImportFilesRef = useLatestRef(onImportFiles);
   const onExportBranchRef = useLatestRef(onExportBranch);
   const onHistoryRef = useLatestRef(onHistory);
   const onDeleteRef = useLatestRef(onDelete);
@@ -1968,13 +1979,16 @@ function FlowInner({
   // empty committed label removes the summary, same semantics as the old prompt.
   const handleCommitSummaryLabel = useCallback(
     (sid: string, next: string) => {
+      const trimmed = next.trim();
       apply(
-        next.trim()
-          ? setSummaryLabel(docRef.current, sid, next)
-          : deleteSummary(docRef.current, sid),
+        trimmed ? setSummaryLabel(docRef.current, sid, next) : deleteSummary(docRef.current, sid),
       );
+      setEditingSummaryId(null);
+      if (selectedOverlayRef.current?.kind === "summary" && selectedOverlayRef.current.id === sid) {
+        fireSelectOverlay(trimmed ? { kind: "summary", id: sid } : null);
+      }
     },
-    [apply],
+    [apply, fireSelectOverlay],
   );
 
   // Keep node selection flags in sync with the selection set (no re-layout). Drives the highlight
@@ -3262,7 +3276,13 @@ function FlowInner({
             // Per-map background overrides the theme's canvas colour (reads the live mirror).
             ...(renderDoc.meta?.background ? { background: renderDoc.meta.background } : {}),
           }}
-          // Drop a link (or text) from the browser onto the canvas → a new floating topic.
+          // Drop a link (or text) from the browser onto the canvas → a new floating topic;
+          // drop OS files → import supported mind-map files, or attach onto the hovered topic.
+          onDragEnter={(e) => {
+            if (!e.dataTransfer.types.includes("Files")) return;
+            fileDragDepthRef.current += 1;
+            setFileDragOver(true);
+          }}
           onDragOver={(e) => {
             if (
               e.dataTransfer.types.includes("Files") ||
@@ -3273,16 +3293,34 @@ function FlowInner({
               e.dataTransfer.dropEffect = "copy";
             }
           }}
+          onDragLeave={() => {
+            if (fileDragDepthRef.current === 0) return;
+            fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
+            if (fileDragDepthRef.current === 0) setFileDragOver(false);
+          }}
           onDrop={(e) => {
-            // Desktop files dropped onto a topic → attach to that topic (image = its picture, anything
-            // else = an attachment). Resolve the drop target by hit-testing the flow-space point against
-            // the live node boxes; ignore file drops that miss every node.
+            fileDragDepthRef.current = 0;
+            setFileDragOver(false);
             const files = Array.from(e.dataTransfer.files ?? []);
             if (files.length > 0) {
               e.preventDefault();
               const p = screenToFlowPosition({ x: e.clientX, y: e.clientY });
               const id = nodeAtPoint(getNodes(), p.x, p.y);
-              if (id) onDropFilesOnNodeRef.current?.(id, files);
+              if (id) {
+                const mapFiles = files.filter((f) => isAlwaysImportMapFileName(f.name));
+                const attachFiles = files.filter((f) => !isAlwaysImportMapFileName(f.name));
+                if (mapFiles.length > 0 && onImportFilesRef.current) {
+                  onImportFilesRef.current(mapFiles);
+                }
+                if (attachFiles.length > 0) onDropFilesOnNodeRef.current?.(id, attachFiles);
+              } else {
+                const importable = files.filter((f) => isImportableFileName(f.name));
+                if (importable.length > 0 && onImportFilesRef.current) {
+                  onImportFilesRef.current(importable);
+                } else {
+                  onHintRef.current?.(t("canvas.hint.dropUnsupportedFile"));
+                }
+              }
               return;
             }
             const raw = (
@@ -3607,7 +3645,12 @@ function FlowInner({
                 summaries={summaries}
                 onCommitLabel={handleCommitSummaryLabel}
                 selectedId={selectedOverlay?.kind === "summary" ? selectedOverlay.id : null}
+                editingId={editingSummaryId}
                 onSelect={handleSelectSummaryOverlay}
+                onStartEdit={(id) => {
+                  if (!readOnlyRef.current) setEditingSummaryId(id);
+                }}
+                onCancelEdit={() => setEditingSummaryId(null)}
                 onContextMenu={(e, id) => openOverlayMenu(e, { kind: "summary", id })}
               />
               <CoachMark show={showCoach} rootId={renderDoc.root.id} touch={isMobile} />
@@ -4483,12 +4526,13 @@ function FlowInner({
                   ] as const;
                   return (
                     <>
-                      {ov.kind === "boundary" ? (
+                      {ov.kind === "boundary" || ov.kind === "summary" ? (
                         <>
                           <MenuItem
                             label={t("canvas.link.editLabel")}
                             onSelect={() => {
-                              setEditingBoundaryId(ov.id);
+                              if (ov.kind === "boundary") setEditingBoundaryId(ov.id);
+                              else setEditingSummaryId(ov.id);
                               setOverlayMenu(null);
                             }}
                           />
@@ -4585,6 +4629,36 @@ function FlowInner({
                 }}
               >
                 {t("canvas.hint.clickTargetToLink")}
+              </div>
+            ) : null}
+            {fileDragOver ? (
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 12,
+                  zIndex: 60,
+                  borderRadius: 12,
+                  border: "2px dashed var(--ed-accent, #2563eb)",
+                  background: "rgba(15, 23, 42, 0.14)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  pointerEvents: "none",
+                }}
+              >
+                <div
+                  style={{
+                    padding: "10px 18px",
+                    borderRadius: 10,
+                    background: "rgba(15, 23, 42, 0.9)",
+                    color: "#f8fafc",
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                    boxShadow: "0 4px 16px rgba(0, 0, 0, 0.25)",
+                  }}
+                >
+                  ⤓ {t("canvas.drop.overlay")}
+                </div>
               </div>
             ) : null}
           </div>

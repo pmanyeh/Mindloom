@@ -2349,6 +2349,9 @@ export function App() {
                     showHint(err instanceof Error ? err.message : t("hint.fileFailed"));
                   }
                 }}
+                onImportFiles={(files) => {
+                  void processFiles(files);
+                }}
                 onExportBranch={(id) => setBranchExportId(id)}
                 onHistory={(u, r) => {
                   setCanUndo(u);

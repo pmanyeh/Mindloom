@@ -49,6 +49,10 @@ describe("BulkNodeMenu", () => {
     fireEvent.click(screen.getByText(/Group in a boundary/));
     expect(lastDoc().boundaries?.length).toBe(1);
 
+    fireEvent.click(screen.getByText(/Summarize selection/));
+    expect(lastDoc().summaries?.length).toBe(1);
+    expect(lastDoc().summaries?.[0]?.nodeIds).toEqual(["a", "b"]);
+
     fireEvent.click(screen.getAllByRole("button", { name: /Toggle marker/ })[0]);
     expect(find(lastDoc(), "a")?.icons?.length).toBeGreaterThan(0); // applied to a member
 

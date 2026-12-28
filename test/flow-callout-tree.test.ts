@@ -11,8 +11,10 @@ import {
   collectSubtreeIds,
   duplicateInCallout,
   expandBoundariesForNewChildren,
+  expandSummariesForNewChildren,
   findAnyCalloutHost,
   findNodeOrCalloutAsMapNode,
+  groupSummaryNodes,
   indentInCallout,
   insertParentInCallout,
   isInsideCallout,
@@ -48,6 +50,7 @@ import { addChild, setLinkStyle } from "../src/mindmap/flow/ops";
 import { project } from "../src/mindmap/flow/project";
 import { resolveSelectedEdge } from "../src/mindmap/flow/selectionResolve";
 import { resolveSelectedNode, resolveSelectedOverlay } from "../src/mindmap/flow/selectionResolve";
+import { summaryBracketPath } from "../src/mindmap/flow/style";
 import type { MindMapDoc } from "../src/model/types";
 
 const baseDoc = (): MindMapDoc => ({
@@ -719,5 +722,78 @@ describe("callout topic projection, layout, SVG export, and interactive HTML5 ex
     const scopeBottom =
       Math.max(aPos.y + sizeOf("a").height, a1Pos.y + sizeOf("a1").height) + 16 + 10;
     expect(bPos.y).toBeGreaterThan(scopeBottom);
+  });
+
+  it("P5-B4: supports multi-select groupSummaryNodes, subtree auto-expansion, curly-brace SVG, and HTML5 summaries", () => {
+    const doc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "p5-b4",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            callouts: [{ id: "co1", text: "Side note", dx: 120, dy: -16 }],
+            children: [{ id: "a1", topic: "A1", children: [] }],
+          },
+          { id: "b", topic: "Beta", children: [] },
+        ],
+      },
+      summaries: [
+        { id: "s-sub", nodeIds: ["a", "a1"], label: "Key takeaway", color: "#27852f" },
+        { id: "s-leaf", nodeIds: ["a1", "b"], label: "Pair" },
+      ],
+    };
+    // Multi-select grouping deduplicates IDs & skips nonexistent IDs; empty returns no-op
+    expect(groupSummaryNodes(doc, ["ghost"]).doc).toBe(doc);
+    const multi = groupSummaryNodes(doc, ["a", "b", "a", "co1", "ghost"]);
+    expect(multi.doc.summaries).toHaveLength(3);
+    expect(multi.doc.summaries?.[2]?.nodeIds).toEqual(["a", "b", "co1"]);
+
+    // Adding a child under "a" auto-expands s-sub (which covered "a" + all prior children), not s-leaf
+    const added = addChild(doc, "a", "A2");
+    const expanded = expandSummariesForNewChildren(doc, added, "a", [added.selectId ?? ""]);
+    expect(expanded.doc.summaries?.[0]?.nodeIds).toContain(added.selectId);
+    expect(expanded.doc.summaries?.[1]?.nodeIds).toEqual(["a1", "b"]);
+
+    // Curly-brace path helper produces valid single SVG path for both right ("}") and left ("{")
+    const rightBrace = summaryBracketPath(100, 20, 14, 80, false);
+    const leftBrace = summaryBracketPath(10, 20, 14, 80, true);
+    expect(rightBrace).toMatch(/^M 100 20 Q .* 114 60 Q .* 100 100$/);
+    expect(leftBrace).toMatch(/^M 24 20 Q .* 10 60 Q .* 24 100$/);
+
+    // SVG export encloses attached Callouts inside the summary bracket span (x goes past co1)
+    const rects = new Map([
+      ["r", { x: 0, y: 0, w: 80, h: 36 }],
+      ["a", { x: 140, y: 0, w: 80, h: 32 }],
+      ["a1", { x: 260, y: 0, w: 60, h: 28 }],
+      ["co1", { x: 340, y: -24, w: 90, h: 26 }],
+    ]);
+    const svg = buildFlowSvg(
+      { ...doc, summaries: [{ id: "s1", nodeIds: ["a", "a1"], label: "Takeaway" }] },
+      rects,
+      ["#3f6fb0"],
+      {
+        "--main-bgcolor": "#ffffff",
+        "--bgcolor": "#ffffff",
+        "--color": "#111111",
+        "--root-bgcolor": "#224466",
+        "--root-color": "#ffffff",
+        "--line-color": "#cbd5e1",
+        "--selected": "#2563eb",
+      },
+    );
+    // co1 right edge is 430 -> bracket left is 430 + 22 = 452 (well past a1's 320)
+    expect(svg).toContain("M 452 ");
+    expect(svg).toContain("Takeaway");
+
+    // Interactive HTML5 serializes summaries and mounts map-summaries-g
+    const html = buildInteractiveHtml(expanded.doc);
+    expect(html).toContain('id="map-summaries-g"');
+    expect(html).toContain('"summaries"');
+    expect(html).toContain('"Key takeaway"');
   });
 });

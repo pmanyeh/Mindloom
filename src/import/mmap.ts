@@ -685,9 +685,7 @@ export function parseMmap(zipBytes: Uint8Array): MmapImportResult {
     ctx.calloutCount +
     labelTopicCount;
   if (totalTopics > importedTopics) {
-    ctx.warnings.push(
-      `${totalTopics - importedTopics} topic(s) outside the central hierarchy (floating/detached) were not imported.`,
-    );
+    ctx.warnings.push(t("io.warn.mmapDetachedSkipped", { n: totalTopics - importedTopics }));
   }
 
   // Floating (detached) topics are imported as-is; note that so their placement isn't a surprise.

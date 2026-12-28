@@ -447,6 +447,8 @@ export interface MindMapProps {
    *  app reads them (an image → the topic's image; anything else → an attachment) via the id-based
    *  setNodeImage / addNodeAttachment handle methods. */
   onDropFilesOnNode?: (id: string, files: File[]) => void;
+  /** Fires when supported mind-map / outline files are dropped onto the canvas to import & open. */
+  onImportFiles?: (files: File[]) => void;
   /** Fires when "Export this branch…" is chosen for a node (context menu / ⌘K), with that node's id;
    *  the app opens the branch-export format picker scoped to that subtree (B4). */
   onExportBranch?: (nodeId: string) => void;

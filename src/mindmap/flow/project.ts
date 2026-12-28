@@ -8,6 +8,7 @@ import { isGeometric } from "./shapes";
 import {
   BOUNDARY_PAD,
   CROSSLINK_COLOR,
+  SUMMARY_PAD,
   fontScaleFactor,
   resolveCalloutStyle,
   resolveLevelBox,
@@ -73,10 +74,11 @@ export function project(
     ? relationshipTypeIndex(doc.links)
     : undefined;
 
-  // Per-node boundary headroom: reserve outer padding on the minimal top-level member node(s) of
-  // each boundary so boundary boxes, cloud scallops, and title tabs never collide with neighbours.
+  // Per-node boundary & summary headroom: reserve outer padding on the minimal top-level member
+  // node(s) of each boundary / summary so boxes, cloud scallops, title tabs, and summary brackets
+  // never collide with neighbouring branches.
   const boundaryPadByNode = new Map<string, { top: number; bottom: number; outer: number }>();
-  if (doc.boundaries?.length) {
+  if (doc.boundaries?.length || doc.summaries?.length) {
     const parentOf = new Map<string, string>();
     const order: string[] = [];
     const indexTree = (n: MapNode, pid?: string) => {
@@ -96,13 +98,16 @@ export function project(
         boundaryPadByNode.set(id, { top, bottom, outer });
       }
     };
-    for (const b of doc.boundaries) {
-      const set = new Set(b.nodeIds);
-      const heads = order.filter((id) => {
+    const minimalHeads = (nodeIds: readonly string[]) => {
+      const set = new Set(nodeIds);
+      return order.filter((id) => {
         if (!set.has(id) || id === doc.root.id) return false;
         const pid = parentOf.get(id);
         return !pid || !set.has(pid);
       });
+    };
+    for (const b of doc.boundaries ?? []) {
+      const heads = minimalHeads(b.nodeIds);
       if (heads.length === 0) continue;
       const cloudExtra = b.shape === "cloud" ? 10 : 0;
       const tabExtra = b.label?.trim() ? 20 : 0;
@@ -115,6 +120,17 @@ export function project(
         addPad(heads[0], padTop, 0, padOuter);
         addPad(heads[heads.length - 1], 0, padBottom, padOuter);
         for (let i = 1; i < heads.length - 1; i++) addPad(heads[i], 0, 0, padOuter);
+      }
+    }
+    for (const s of doc.summaries ?? []) {
+      const heads = minimalHeads(s.nodeIds);
+      if (heads.length === 0) continue;
+      const padV = SUMMARY_PAD + 4;
+      if (heads.length === 1) {
+        addPad(heads[0], padV, padV, 0);
+      } else {
+        addPad(heads[0], padV, 0, 0);
+        addPad(heads[heads.length - 1], 0, padV, 0);
       }
     }
   }

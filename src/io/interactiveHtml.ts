@@ -220,6 +220,15 @@ function embedJson(doc: MindMapDoc): string {
           })),
         }
       : {}),
+    ...(doc.summaries?.length
+      ? {
+          summaries: doc.summaries.map((s) => ({
+            nodeIds: s.nodeIds,
+            ...(s.label ? { label: s.label } : {}),
+            ...(s.color ? { color: s.color } : {}),
+          })),
+        }
+      : {}),
     ui: {
       fullMap: t("io.html.fullMap"),
       markdownCopied: t("io.html.markdownCopied"),
@@ -318,6 +327,7 @@ export function buildInteractiveHtml(doc: MindMapDoc, _svg?: string): string {
         <g id="map-links-g"></g>
         <g id="map-nodes-g"></g>
         <g id="map-callouts-g"></g>
+        <g id="map-summaries-g"></g>
         <g id="map-rels-g"></g>
       </g>
     </svg>

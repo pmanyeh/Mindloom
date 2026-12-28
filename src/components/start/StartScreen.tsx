@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { t } from "../../i18n/registry";
+import { isImportableFileName } from "../../io/importExt";
 import type { MindMapDoc } from "../../model/types";
+import "./messages";
 import { CommandPalette } from "./CommandPalette";
 import { MapDialogs, type PendingMapAction } from "./MapDialogs";
 import { StartHeader } from "./StartHeader";
@@ -49,6 +52,8 @@ export function StartScreen({
   const [cmdk, setCmdk] = useState(false);
   const [rev, setRev] = useState(0);
   const [pending, setPending] = useState<PendingMapAction>(null);
+  const [fileDragOver, setFileDragOver] = useState(false);
+  const dragDepthRef = useRef(0);
   const mapCount = useLibrary(rev).length;
   // A brand-new user hasn't completed a first edit, so the one-shot first-run flag is still unset.
   // Combined with a near-empty library, that's the signal for the "New here?" onboarding banner (O9).
@@ -89,7 +94,35 @@ export function StartScreen({
   );
 
   return (
-    <div className="start" data-theme={dark ? "dark" : "light"} style={startThemeVars(dark)}>
+    <div
+      className="start"
+      data-theme={dark ? "dark" : "light"}
+      style={{ ...startThemeVars(dark), position: "relative" }}
+      onDragEnter={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        dragDepthRef.current += 1;
+        setFileDragOver(true);
+      }}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }}
+      onDragLeave={() => {
+        if (dragDepthRef.current === 0) return;
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+        if (dragDepthRef.current === 0) setFileDragOver(false);
+      }}
+      onDrop={(e) => {
+        dragDepthRef.current = 0;
+        setFileDragOver(false);
+        const files = [...(e.dataTransfer.files ?? [])];
+        if (files.length === 0) return;
+        e.preventDefault();
+        const supported = files.filter((f) => isImportableFileName(f.name));
+        if (supported.length > 0) onImportFiles(supported);
+      }}
+    >
       <StartSidebar
         active={section}
         mapCount={mapCount}
@@ -117,6 +150,33 @@ export function StartScreen({
         onClose={() => setPending(null)}
         onDone={() => setRev((r) => r + 1)}
       />
+      {fileDragOver && section !== "import" ? (
+        <div
+          style={{
+            position: "fixed",
+            inset: 16,
+            zIndex: 90,
+            borderRadius: 16,
+            border: "2px dashed var(--st-accent, #2563eb)",
+            background: dark ? "rgba(15, 23, 42, 0.78)" : "rgba(255, 255, 255, 0.86)",
+            backdropFilter: "blur(3px)",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            pointerEvents: "none",
+            color: "var(--st-ink, #1e293b)",
+            fontWeight: 600,
+            fontSize: 16,
+          }}
+        >
+          <span style={{ fontSize: 32 }} aria-hidden="true">
+            ⤓
+          </span>
+          <span>{t("start.dropToImport")}</span>
+        </div>
+      ) : null}
     </div>
   );
 }

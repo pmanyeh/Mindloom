@@ -113,6 +113,7 @@ export const START_EN = {
   "start.start": "Start",
   "start.layouts": "Layouts",
   "start.import": "Import",
+  "start.dropToImport": "Drop supported files anywhere to import & open",
   "start.about": "About",
   "start.trash": "Trash",
   "start.bookThinkingInMapsPdf": "Book — Thinking in Maps (PDF)",

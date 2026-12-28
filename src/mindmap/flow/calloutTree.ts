@@ -840,3 +840,40 @@ export function expandBoundariesForNewChildren(
   });
   return changed ? { ...res, doc: { ...res.doc, boundaries: nextBoundaries } } : res;
 }
+
+/** Add a labelled summary bracket around an arbitrary selection of topics (multi-select
+ *  "Summarize selection" gesture, mirroring `groupNodes` for boundaries). Deduplicates IDs and
+ *  keeps only nodes that exist in the document (central tree, floating topics, or callouts). */
+export function groupSummaryNodes(doc: MindMapDoc, ids: Iterable<string>): OpResult {
+  const unique = [...new Set(ids)].filter((id) => Boolean(findNodeOrCalloutAsMapNode(doc, id)));
+  if (unique.length === 0) return { doc };
+  const next = structuredClone(doc);
+  next.summaries = [...(next.summaries ?? []), { id: nextId(), nodeIds: unique, label: "Summary" }];
+  return { doc: next };
+}
+
+/** MindManager subtree-summary growth: when new child node(s) are inserted under `parentId`,
+ *  automatically expand any summary that already covers `parentId` and all of its prior
+ *  children so the summary bracket stays spanning the full branch. */
+export function expandSummariesForNewChildren(
+  prevDoc: MindMapDoc,
+  res: OpResult,
+  parentId: string,
+  addedIds: readonly string[],
+): OpResult {
+  if (res.doc === prevDoc || !res.doc.summaries?.length || addedIds.length === 0) return res;
+  const prevParent = findNodeOrCalloutAsMapNode(prevDoc, parentId);
+  if (!prevParent) return res;
+  const priorChildIds = prevParent.children.map((c) => c.id);
+  let changed = false;
+  const nextSummaries = res.doc.summaries.map((s) => {
+    const set = new Set(s.nodeIds);
+    if (!set.has(parentId)) return s;
+    if (!priorChildIds.every((cid) => set.has(cid))) return s;
+    const toAdd = addedIds.filter((id) => !set.has(id));
+    if (toAdd.length === 0) return s;
+    changed = true;
+    return { ...s, nodeIds: [...s.nodeIds, ...toAdd] };
+  });
+  return changed ? { ...res, doc: { ...res.doc, summaries: nextSummaries } } : res;
+}

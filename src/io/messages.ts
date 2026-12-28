@@ -89,6 +89,8 @@ export const IO_EN = {
 
   // --- import warnings (shown as a toast, not thrown) ------------------------------------------
   "io.warn.mmapImageSkipped": "An embedded image was skipped (unsupported format or missing data).",
+  "io.warn.mmapDetachedSkipped":
+    "{n} topic(s) outside the central hierarchy (floating/detached) were not imported.",
   "io.warn.mmapFloatingTopics": {
     one: '{n} floating topic imported — shown in a separate, editable "Floating topics" branch.',
     other: '{n} floating topics imported — shown in a separate, editable "Floating topics" branch.',

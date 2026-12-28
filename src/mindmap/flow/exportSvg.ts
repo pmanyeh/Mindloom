@@ -42,6 +42,7 @@ import {
   resolveLinkStyle,
   resolveSummaryStyle,
   resolveTopicFill,
+  summaryBracketPath,
   summaryLabel,
 } from "./style";
 import { widthUnits, wrapText } from "./text";
@@ -198,17 +199,22 @@ function collectCallouts(doc: MindMapDoc, rects: Map<string, NodeRect>): Callout
   return out;
 }
 
+function buildCalloutMembersByHost(doc: MindMapDoc): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  walkAllCallouts(doc, (hostId, co) => {
+    const ids = collectCalloutSubtreeIds(co);
+    const prev = map.get(hostId);
+    if (prev) prev.push(...ids);
+    else map.set(hostId, [...ids]);
+  });
+  return map;
+}
+
 /** SVG for every boundary enclosure (shape path + soft gradient + title-tab), sized to its members'
  *  rects — the same geometry + resolver the canvas overlay uses (canvas == export). */
 function emitBoundaries(doc: MindMapDoc, rects: Map<string, NodeRect>): string[] {
   const out: string[] = [];
-  const calloutMembersByHost = new Map<string, string[]>();
-  walkAllCallouts(doc, (hostId, co) => {
-    const ids = collectCalloutSubtreeIds(co);
-    const prev = calloutMembersByHost.get(hostId);
-    if (prev) prev.push(...ids);
-    else calloutMembersByHost.set(hostId, [...ids]);
-  });
+  const calloutMembersByHost = buildCalloutMembersByHost(doc);
   for (const b of doc.boundaries ?? []) {
     const enclosed = new Set(b.nodeIds);
     for (const id of b.nodeIds) {
@@ -252,19 +258,26 @@ function emitBoundaries(doc: MindMapDoc, rects: Map<string, NodeRect>): string[]
   return out;
 }
 
-/** SVG for every summary bracket (a "[" / "]" spine + label beside a node subtree), sized to its
- *  members' rects and sided relative to the root — the same resolver the canvas uses (canvas == export). */
+/** SVG for every summary bracket (a "{" / "}" curly brace + label beside a node subtree), sized to
+ *  its members' rects + attached Callouts and sided relative to the root — the same resolver the
+ *  canvas uses (canvas == export). */
 function emitSummaries(doc: MindMapDoc, rects: Map<string, NodeRect>): string[] {
   const out: string[] = [];
+  if (!doc.summaries?.length) return out;
+  const calloutMembersByHost = buildCalloutMembersByHost(doc);
   const rootRect = rects.get(doc.root.id);
   const rootCenterX = rootRect ? rootRect.x + rootRect.w / 2 : 0;
-  for (const s of doc.summaries ?? []) {
+  for (const s of doc.summaries) {
+    const enclosed = new Set(s.nodeIds);
+    for (const id of s.nodeIds) {
+      for (const coId of calloutMembersByHost.get(id) ?? []) enclosed.add(coId);
+    }
     let sx = Number.POSITIVE_INFINITY;
     let sy = Number.POSITIVE_INFINITY;
     let sX = Number.NEGATIVE_INFINITY;
     let sY = Number.NEGATIVE_INFINITY;
     let found = 0;
-    for (const id of s.nodeIds) {
+    for (const id of enclosed) {
       const r = rects.get(id);
       if (!r) continue;
       sx = Math.min(sx, r.x);
@@ -276,17 +289,16 @@ function emitSummaries(doc: MindMapDoc, rects: Map<string, NodeRect>): string[] 
     if (found === 0) continue;
     const onLeft = (sx + sX) / 2 < rootCenterX;
     const y0 = sy - SUMMARY_PAD;
-    const y1 = sY + SUMMARY_PAD;
-    const spineX = onLeft ? sx - SUMMARY_GAP : sX + SUMMARY_GAP;
-    const capX = onLeft ? spineX + SUMMARY_BRACKET_W : spineX - SUMMARY_BRACKET_W;
+    const h = sY - sy + 2 * SUMMARY_PAD;
+    const bracketLeft = onLeft ? sx - SUMMARY_GAP - SUMMARY_BRACKET_W : sX + SUMMARY_GAP;
     const ss = resolveSummaryStyle(s.color);
     out.push(
-      `<path d="M ${r2(capX)} ${r2(y0)} L ${r2(spineX)} ${r2(y0)} L ${r2(spineX)} ${r2(y1)} L ${r2(capX)} ${r2(y1)}" fill="none" stroke="${esc(ss.stroke)}" stroke-width="2"/>`,
+      `<path d="${summaryBracketPath(bracketLeft, y0, SUMMARY_BRACKET_W, h, onLeft)}" fill="none" stroke="${esc(ss.stroke)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
     );
     const label = summaryLabel(s.label);
-    const midY = (y0 + y1) / 2;
+    const midY = y0 + h / 2;
     const lw = widthUnits(label) * 7 + 12;
-    const lx = onLeft ? spineX - 6 - lw : spineX + 6;
+    const lx = onLeft ? bracketLeft - 6 - lw : bracketLeft + SUMMARY_BRACKET_W + 6;
     out.push(
       `<rect x="${r2(lx)}" y="${r2(midY - 10)}" width="${r2(lw)}" height="20" rx="8" fill="${esc(ss.labelBg)}" stroke="${esc(ss.labelBorder)}"/>`,
       `<text x="${r2(lx + 6)}" y="${r2(midY + 4)}" font-family="sans-serif" font-size="12" font-weight="600" fill="${esc(ss.labelColor)}">${esc(label)}</text>`,

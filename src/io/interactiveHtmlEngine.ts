@@ -24,8 +24,10 @@ export const INTERACTIVE_HTML_ENGINE = `
   var linksG = document.getElementById('map-links-g');
   var nodesG = document.getElementById('map-nodes-g');
   var calloutsG = document.getElementById('map-callouts-g');
+  var summariesG = document.getElementById('map-summaries-g');
   var relsG = document.getElementById('map-rels-g');
   var BOUNDARIES = Array.isArray(DATA.boundaries) ? DATA.boundaries : [];
+  var SUMMARIES = Array.isArray(DATA.summaries) ? DATA.summaries : [];
   var RELATIONSHIPS = Array.isArray(DATA.relationships) ? DATA.relationships : [];
   if (!viewport || !svg || !rootG || !linksG || !nodesG) return;
 
@@ -883,6 +885,86 @@ export const INTERACTIVE_HTML_ENGINE = `
     }
   }
 
+  function summaryBracePath(left, top, width, height, onLeft) {
+    var y0 = top;
+    var y1 = top + Math.max(height, 4);
+    var midY = (y0 + y1) / 2;
+    var halfH = (y1 - y0) / 2;
+    var r = Math.min(8, halfH / 2, width * 0.45);
+    var innerX = onLeft ? left + width : left;
+    var spineX = onLeft ? left + width * 0.45 : left + width * 0.55;
+    var tipX = onLeft ? left : left + width;
+    return [
+      'M ' + r2(innerX) + ' ' + r2(y0),
+      'Q ' + r2(spineX) + ' ' + r2(y0) + ' ' + r2(spineX) + ' ' + r2(y0 + r),
+      'L ' + r2(spineX) + ' ' + r2(midY - r),
+      'Q ' + r2(spineX) + ' ' + r2(midY) + ' ' + r2(tipX) + ' ' + r2(midY),
+      'Q ' + r2(spineX) + ' ' + r2(midY) + ' ' + r2(spineX) + ' ' + r2(midY + r),
+      'L ' + r2(spineX) + ' ' + r2(y1 - r),
+      'Q ' + r2(spineX) + ' ' + r2(y1) + ' ' + r2(innerX) + ' ' + r2(y1)
+    ].join(' ');
+  }
+
+  function renderSummaries(boxes) {
+    if (!summariesG || !SUMMARIES.length) return;
+    var theme = getTheme();
+    var rootBox = boxes[state.effectiveRoot.id];
+    var rootCenterX = rootBox ? rootBox.cx : 0;
+    var pad = 10, gap = 22, bw = 14;
+    for (var i = 0; i < SUMMARIES.length; i++) {
+      var s = SUMMARIES[i];
+      var ids = Array.isArray(s.nodeIds) ? s.nodeIds : [];
+      var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, found = 0;
+      for (var j = 0; j < ids.length; j++) {
+        var box = boxes[ids[j]];
+        if (!box) continue;
+        minX = Math.min(minX, box.cx - box.w / 2);
+        minY = Math.min(minY, box.cy - box.h / 2);
+        maxX = Math.max(maxX, box.cx + box.w / 2);
+        maxY = Math.max(maxY, box.cy + box.h / 2);
+        found++;
+      }
+      if (!found) continue;
+      var onLeft = (minX + maxX) / 2 < rootCenterX;
+      var y0 = minY - pad;
+      var h = maxY - minY + 2 * pad;
+      var bracketLeft = onLeft ? minX - gap - bw : maxX + gap;
+      var col = s.color || '#27852f';
+      summariesG.appendChild(svgEl('path', {
+        d: summaryBracePath(bracketLeft, y0, bw, h, onLeft),
+        fill: 'none',
+        stroke: col,
+        'stroke-width': 2,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round'
+      }));
+      var lbl = (s.label && s.label.trim()) ? s.label.trim() : 'Summary';
+      var midY = y0 + h / 2;
+      var lw = Math.max(36, strUnits(lbl) * 7.2 + 16);
+      var lx = onLeft ? bracketLeft - 6 - lw : bracketLeft + bw + 6;
+      summariesG.appendChild(svgEl('rect', {
+        x: r2(lx),
+        y: r2(midY - 11),
+        width: r2(lw),
+        height: 22,
+        rx: 8,
+        fill: theme.surfaceBg,
+        stroke: col,
+        'stroke-width': 1
+      }));
+      var st = svgEl('text', {
+        x: r2(lx + lw / 2),
+        y: r2(midY + 4),
+        'text-anchor': 'middle',
+        fill: col,
+        'font-size': 12,
+        'font-weight': 600
+      });
+      st.textContent = lbl;
+      summariesG.appendChild(st);
+    }
+  }
+
   function renderRelationships(boxes) {
     if (!relsG || !RELATIONSHIPS.length) return;
     var theme = getTheme();
@@ -962,6 +1044,7 @@ export const INTERACTIVE_HTML_ENGINE = `
     clearEl(linksG);
     clearEl(nodesG);
     clearEl(calloutsG);
+    if (summariesG) clearEl(summariesG);
     if (relsG) clearEl(relsG);
     var boxes = {};
     collectVisibleBoxes(state.effectiveRoot, boxes);
@@ -979,6 +1062,7 @@ export const INTERACTIVE_HTML_ENGINE = `
         renderNode(FLOATING[i]);
       }
     }
+    renderSummaries(boxes);
     renderRelationships(boxes);
     updateTransform();
     updateMinimap();
