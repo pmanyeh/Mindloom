@@ -418,7 +418,8 @@ export function project(
   // (MindManager). Floating subtrees are always placed horizontally (placeFloating), so their branches
   // stay organic even in an org-chart map. A sticky note keeps its explicit amber style (set per-node).
   (doc.floatingTopics ?? []).forEach((floating, i) => {
-    emit(floating, undefined, 1, "right", pal[i % pal.length], true, false, true, "right");
+    const floatSide: "left" | "right" = floating.side === "left" ? "left" : "right";
+    emit(floating, undefined, 1, floatSide, pal[i % pal.length], true, false, true, floatSide);
   });
 
   // Cross-links: dashed, labelled relationship edges (floating custom edge).

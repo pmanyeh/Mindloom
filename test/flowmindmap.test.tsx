@@ -2068,4 +2068,63 @@ describe("FlowMindMap canvas", () => {
     const afterDup = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
     expect(afterDup.root.children[0].callouts?.[0]?.children).toHaveLength(4);
   });
+
+  it("P5-B5: double-click empty canvas pins floating topic, exposes flip/reset menu, and handles OS file drop", () => {
+    const onImportFiles = vi.fn();
+    const onHint = vi.fn();
+    const { container, onChange } = mount(baseDoc(), { onImportFiles, onHint });
+    const pane = container.querySelector(".react-flow__pane") as HTMLElement;
+    run(() => fireEvent.doubleClick(pane, { clientX: 300, clientY: 200 }));
+    const createdDoc = onChange.mock.calls.at(-1)?.[0] as MindMapDoc;
+    const fNode = createdDoc.floatingTopics?.[0];
+    expect(fNode?.pos).toBeDefined();
+    const fid = fNode?.id ?? "";
+    const ed = activeEditor(container) as HTMLElement;
+    expect(ed).toBeTruthy();
+    run(() => {
+      ed.textContent = "Floating 1";
+      fireEvent.keyDown(ed, { key: "Enter" });
+    });
+
+    // Right-click the floating topic → Flip branch direction → side becomes "left"
+    run(() => fireEvent.contextMenu(nodeEl(container, fid)));
+    run(() =>
+      fireEvent.click(
+        within(openMenu() as HTMLElement).getByText("Flip branch direction (left / right)"),
+      ),
+    );
+    expect((onChange.mock.calls.at(-1)?.[0] as MindMapDoc).floatingTopics?.[0]?.side).toBe("left");
+
+    // Right-click again → Reset floating position → clears pos
+    run(() => fireEvent.contextMenu(nodeEl(container, fid)));
+    run(() =>
+      fireEvent.click(within(openMenu() as HTMLElement).getByText("Reset floating position")),
+    );
+    expect(
+      (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).floatingTopics?.[0]?.pos,
+    ).toBeUndefined();
+
+    // Drag & drop OS files onto empty canvas: supported map imports, unsupported hints
+    const surface = container.querySelector("#mm-canvas") as HTMLElement;
+    const mapFile = new File(["{}"], "demo.mindloom");
+    run(() => {
+      fireEvent.dragEnter(surface, { dataTransfer: { types: ["Files"] } });
+      fireEvent.drop(surface, {
+        clientX: 10,
+        clientY: 10,
+        dataTransfer: { types: ["Files"], files: [mapFile], getData: () => "" },
+      });
+    });
+    expect(onImportFiles).toHaveBeenCalledWith([mapFile]);
+
+    const imgFile = new File(["png"], "photo.png", { type: "image/png" });
+    run(() => {
+      fireEvent.drop(surface, {
+        clientX: 10,
+        clientY: 10,
+        dataTransfer: { types: ["Files"], files: [imgFile], getData: () => "" },
+      });
+    });
+    expect(onHint).toHaveBeenCalled();
+  });
 });

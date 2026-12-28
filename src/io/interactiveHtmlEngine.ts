@@ -326,7 +326,8 @@ export const INTERACTIVE_HTML_ENGINE = `
       positionSubtree(root, dir === 'right' ? 0 : root._w, 0, dir);
     }
 
-    // Place floating topics cleanly below the central map when not drilled-down
+    // Place floating topics: honor explicit free positions (fl.pos) when present, and stack any
+    // pos-less floating topics cleanly below the central map when not drilled-down.
     if (!state.focusedId && FLOATING.length) {
       var maxBottom = root._y + root._h;
       var walkBottom = function (n) {
@@ -337,9 +338,16 @@ export const INTERACTIVE_HTML_ENGINE = `
       var fy = maxBottom + 72;
       for (var k = 0; k < FLOATING.length; k++) {
         var fl = FLOATING[k];
-        measureSubtree(fl, 'right', 1);
-        positionSubtree(fl, root._x, fy + fl._above, 'right');
-        fy += fl._above + fl._below + 36;
+        var fDir = fl.side === 'left' ? 'left' : 'right';
+        measureSubtree(fl, fDir, 1);
+        if (fl.pos && typeof fl.pos.x === 'number' && typeof fl.pos.y === 'number') {
+          var anchorX = fDir === 'left' ? fl.pos.x + fl._w : fl.pos.x;
+          positionSubtree(fl, anchorX, fl.pos.y + fl._h / 2, fDir);
+        } else {
+          var stackX = fDir === 'left' ? root._x + fl._w : root._x;
+          positionSubtree(fl, stackX, fy + fl._above, fDir);
+          fy += fl._above + fl._below + 36;
+        }
       }
     }
   }

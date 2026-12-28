@@ -667,10 +667,21 @@ export function parseMmap(zipBytes: Uint8Array): MmapImportResult {
 
   // Map-level floating topics (legends, sticky notes outside the central tree). Callout-shaped floaters
   // under the root were already lifted onto it as callouts (topicToNode), so exclude them here.
+  // Restore MindManager <ap:Offset CX/CY> (mm → px) when present so floating topics keep their spatial position.
+  const mmToPx = (mm: number) => Math.round((mm * 96) / 25.4);
   const floatingTopics = [
     ...asList(map?.FloatingTopics?.Topic),
     ...asList(rootTopic?.FloatingTopics?.Topic).filter((t) => !isCalloutTopic(t)),
-  ].map((t) => topicToNode(t, ctx));
+  ].map((t) => {
+    const node = topicToNode(t, ctx);
+    const off = (t as Record<string, unknown>)?.Offset as Record<string, unknown> | undefined;
+    const cx = Number(off?.[`${ATTR}CX`]);
+    const cy = Number(off?.[`${ATTR}CY`]);
+    if (Number.isFinite(cx) && Number.isFinite(cy) && (cx !== 0 || cy !== 0)) {
+      node.pos = { x: mmToPx(cx), y: mmToPx(cy) };
+    }
+    return node;
+  });
 
   const { links, labelTopicCount } = extractRelationships(map);
 

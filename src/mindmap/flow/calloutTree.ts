@@ -877,3 +877,137 @@ export function expandSummariesForNewChildren(
   });
   return changed ? { ...res, doc: { ...res.doc, summaries: nextSummaries } } : res;
 }
+
+/** Add a floating topic pinned at explicit flow-space coordinates `{ x, y }` (e.g. double-clicking
+ *  or right-clicking empty canvas — MindManager's click-anywhere floating topic creation). */
+export function addFloatingTopicAt(
+  doc: MindMapDoc,
+  topic: string,
+  pos: { x: number; y: number },
+  hyperlink?: string,
+): OpResult {
+  const next = structuredClone(doc);
+  const node: MapNode = {
+    id: nextId(),
+    topic,
+    children: [],
+    pos: { x: Math.round(pos.x), y: Math.round(pos.y) },
+    ...(hyperlink ? { hyperlink } : {}),
+  };
+  next.floatingTopics = [...(next.floatingTopics ?? []), node];
+  return { doc: next, selectId: node.id };
+}
+
+/** Detach a central-tree branch into a floating topic pinned at an explicit drop position `{ x, y }`
+ *  (so Shift+dragging a branch onto empty space lands right where the user released it). */
+export function detachBranchAt(
+  doc: MindMapDoc,
+  id: string,
+  pos: { x: number; y: number },
+  detachFn: (d: MindMapDoc, nodeId: string) => OpResult,
+): OpResult {
+  const res = detachFn(doc, id);
+  if (res.doc === doc) return res;
+  const next = structuredClone(res.doc);
+  const target = (next.floatingTopics ?? []).find((f) => f.id === id);
+  if (target) target.pos = { x: Math.round(pos.x), y: Math.round(pos.y) };
+  return { ...res, doc: next };
+}
+
+/** Clear a floating topic's explicit free position so auto-layout stacks it neatly below the map. */
+export function clearFloatingPos(doc: MindMapDoc, id: string): OpResult {
+  if (!(doc.floatingTopics ?? []).some((f) => f.id === id && f.pos !== undefined)) return { doc };
+  const next = structuredClone(doc);
+  next.floatingTopics = (next.floatingTopics ?? []).map((f) => {
+    if (f.id !== id) return f;
+    const { pos: _drop, ...rest } = f;
+    return rest;
+  });
+  return { doc: next };
+}
+
+/** Flip a floating topic's subtree growth direction between right and left. */
+export function toggleFloatingSide(doc: MindMapDoc, id: string): OpResult {
+  if (!(doc.floatingTopics ?? []).some((f) => f.id === id)) return { doc };
+  const next = structuredClone(doc);
+  next.floatingTopics = (next.floatingTopics ?? []).map((f) =>
+    f.id === id ? { ...f, side: f.side === "left" ? "right" : "left" } : f,
+  );
+  return { doc: next };
+}
+
+export interface HitNodeRect {
+  id: string;
+  position: { x: number; y: number };
+  measured?: { width?: number; height?: number } | null;
+  initialWidth?: number;
+  initialHeight?: number;
+}
+
+/** Find the first non-excluded node whose rendered bounding box directly contains `(cx, cy)`.
+ *  Shared by Callout and Floating Topic drags so neither gets hijacked by the tree proximity halo. */
+export function findDirectHitNode<T extends HitNodeRect>(
+  nodes: readonly T[],
+  cx: number,
+  cy: number,
+  excluded: ReadonlySet<string>,
+): T | undefined {
+  return nodes.find((n) => {
+    if (excluded.has(n.id)) return false;
+    const w = n.measured?.width ?? n.initialWidth ?? 0;
+    const h = n.measured?.height ?? n.initialHeight ?? 0;
+    return (
+      cx >= n.position.x && cx <= n.position.x + w && cy >= n.position.y && cy <= n.position.y + h
+    );
+  });
+}
+
+export interface NodePosChangeLike {
+  type: string;
+  id?: string;
+  dragging?: boolean;
+  position?: { x: number; y: number };
+}
+
+/** Tree-mode `onNodesChange` filter: suppresses React Flow drag position updates for central-tree
+ *  nodes (which use the ghost-chip preview) while allowing top-level floating topics — and their
+ *  visible child subtrees — to move live 1:1 under the cursor during a drag. */
+export function filterTreePositionChanges<C extends NodePosChangeLike>(
+  changes: readonly C[],
+  floatingRoots: readonly MapNode[],
+  liveNodes: readonly HitNodeRect[],
+): C[] {
+  const floatingById = new Map(floatingRoots.map((f) => [f.id, f]));
+  const liveById = floatingById.size > 0 ? new Map(liveNodes.map((n) => [n.id, n])) : null;
+  const out: C[] = [];
+  for (const c of changes) {
+    if (c.type !== "position") {
+      out.push(c);
+      continue;
+    }
+    const fRoot = c.id ? floatingById.get(c.id) : undefined;
+    if (!fRoot) continue;
+    out.push(c);
+    if (c.position && fRoot.children.length > 0 && liveById) {
+      const prev = liveById.get(fRoot.id);
+      if (prev) {
+        const dx = c.position.x - prev.position.x;
+        const dy = c.position.y - prev.position.y;
+        if (dx !== 0 || dy !== 0) {
+          for (const sid of collectSubtreeIds(fRoot.children)) {
+            const sn = liveById.get(sid);
+            if (sn) {
+              out.push({
+                id: sid,
+                type: "position",
+                dragging: c.dragging,
+                position: { x: sn.position.x + dx, y: sn.position.y + dy },
+              } as C);
+            }
+          }
+        }
+      }
+    }
+  }
+  return out;
+}

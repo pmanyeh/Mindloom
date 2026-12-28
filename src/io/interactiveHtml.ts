@@ -192,7 +192,15 @@ function embedJson(doc: MindMapDoc): string {
     theme: "editor",
     editorTheme,
     tree: toExportNode(doc.root),
-    ...(doc.floatingTopics?.length ? { floating: doc.floatingTopics.map(toExportNode) } : {}),
+    ...(doc.floatingTopics?.length
+      ? {
+          floating: doc.floatingTopics.map((f) => ({
+            ...toExportNode(f),
+            ...(f.pos ? { pos: f.pos } : {}),
+            ...(f.side ? { side: f.side } : {}),
+          })),
+        }
+      : {}),
     ...(doc.links?.length
       ? {
           relationships: doc.links.map((l) => ({

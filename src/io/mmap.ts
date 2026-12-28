@@ -495,6 +495,10 @@ function topicXml(
   // subtree (no central axis), so it's gated to the central tree.
   if (central && depth === 1 && (node.side === "left" || node.side === "right")) {
     parts.push(`<ap:Offset CX="${node.side === "left" ? "-2." : "2."}" CY="0."/>`);
+  } else if (!central && depth === 0 && node.pos) {
+    const cx = ((node.pos.x * 25.4) / 96).toFixed(2);
+    const cy = ((node.pos.y * 25.4) / 96).toFixed(2);
+    parts.push(`<ap:Offset CX="${cx}" CY="${cy}"/>`);
   }
   const iconTypes = (node.icons ?? [])
     .map(emojiToMindManagerIcon)

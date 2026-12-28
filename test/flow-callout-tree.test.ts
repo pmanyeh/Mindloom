@@ -1,18 +1,25 @@
 import { describe, expect, it } from "vitest";
+import { parseMmap } from "../src/import/mmap";
 import { buildInteractiveHtml } from "../src/io/interactiveHtml";
+import { toMmap } from "../src/io/mmap";
 import {
   addCalloutToTarget,
   addChildInCallout,
+  addFloatingTopicAt,
   addLinkAny,
   addSiblingInCallout,
   addSubtreeInCallout,
   calloutToMapNodeFresh,
+  clearFloatingPos,
   collectCalloutSubtreeIds,
   collectSubtreeIds,
+  detachBranchAt,
   duplicateInCallout,
   expandBoundariesForNewChildren,
   expandSummariesForNewChildren,
+  filterTreePositionChanges,
   findAnyCalloutHost,
+  findDirectHitNode,
   findNodeOrCalloutAsMapNode,
   groupSummaryNodes,
   indentInCallout,
@@ -35,6 +42,7 @@ import {
   setCalloutColorById,
   setLinkHandles,
   toggleCollapseInCallout,
+  toggleFloatingSide,
   walkAllCallouts,
 } from "../src/mindmap/flow/calloutTree";
 import {
@@ -46,7 +54,7 @@ import { buildFlowSvg } from "../src/mindmap/flow/exportSvg";
 import { branchRender, isTaperBranch } from "../src/mindmap/flow/floating";
 import { crosslinkBezier, crosslinkGeometry } from "../src/mindmap/flow/floating";
 import { computeLayout, estimateSizeOf } from "../src/mindmap/flow/layout";
-import { addChild, setLinkStyle } from "../src/mindmap/flow/ops";
+import { addChild, detachBranch, setLinkStyle } from "../src/mindmap/flow/ops";
 import { project } from "../src/mindmap/flow/project";
 import { resolveSelectedEdge } from "../src/mindmap/flow/selectionResolve";
 import { resolveSelectedNode, resolveSelectedOverlay } from "../src/mindmap/flow/selectionResolve";
@@ -795,5 +803,97 @@ describe("callout topic projection, layout, SVG export, and interactive HTML5 ex
     expect(html).toContain('id="map-summaries-g"');
     expect(html).toContain('"summaries"');
     expect(html).toContain('"Key takeaway"');
+  });
+
+  it("P5-B5: supports spatial Floating Topics (click-anywhere, detachAt, flip side, reset pos, MMAP & HTML5)", () => {
+    const base: MindMapDoc = {
+      schemaVersion: 1,
+      id: "p5-b5",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            children: [{ id: "a1", topic: "A1", children: [] }],
+          },
+          { id: "b", topic: "Beta", children: [] },
+        ],
+      },
+    };
+
+    // 1. Click-anywhere floating topic creation pins rounded pos
+    const created = addFloatingTopicAt(
+      base,
+      "Free Note",
+      { x: 240.4, y: -120.6 },
+      "https://example.com",
+    );
+    const fId = created.selectId ?? "";
+    expect(created.doc.floatingTopics?.[0]?.pos).toEqual({ x: 240, y: -121 });
+    expect(created.doc.floatingTopics?.[0]?.hyperlink).toBe("https://example.com");
+
+    // 2. Shift+drag detach pins branch right at drop coordinates with subtree intact
+    const detached = detachBranchAt(created.doc, "a", { x: -320.2, y: 180.7 }, detachBranch);
+    const detachedA = detached.doc.floatingTopics?.find((f) => f.id === "a");
+    expect(detachedA?.pos).toEqual({ x: -320, y: 181 });
+    expect(detachedA?.children.map((c) => c.id)).toEqual(["a1"]);
+
+    // 3. Toggle floating side (right -> left) and verify layout places child to the LEFT of pinned parent
+    const flipped = toggleFloatingSide(detached.doc, "a");
+    expect(flipped.doc.floatingTopics?.find((f) => f.id === "a")?.side).toBe("left");
+    const proj = project(flipped.doc);
+    const sizeOf = estimateSizeOf(proj.nodes);
+    const pos = computeLayout(proj.nodes, proj.edges, sizeOf, "side");
+    expect(pos.get("a")).toEqual({ x: -320, y: 181 });
+    expect(pos.get(fId)).toEqual({ x: 240, y: -121 });
+    expect(pos.get("a1")?.x ?? 0).toBeLessThan(pos.get("a")?.x ?? 0);
+
+    // 4. Clearing pos returns floating topic to auto-stack below main map (no-op when already cleared)
+    const cleared = clearFloatingPos(flipped.doc, fId);
+    expect(cleared.doc.floatingTopics?.find((f) => f.id === fId)?.pos).toBeUndefined();
+    expect(clearFloatingPos(cleared.doc, fId).doc).toBe(cleared.doc);
+    const proj2 = project(cleared.doc);
+    const pos2 = computeLayout(proj2.nodes, proj2.edges, estimateSizeOf(proj2.nodes), "side");
+    expect(pos2.get(fId)?.y ?? 0).toBeGreaterThan(pos2.get("r")?.y ?? 0);
+
+    // 5. MMAP round-trip preserves floating topic spatial coordinates via <ap:Offset CX/CY>
+    const rt = parseMmap(toMmap(flipped.doc)).doc;
+    const rtFree = rt.floatingTopics?.find((f) => f.topic === "Free Note");
+    expect(rtFree?.pos).toBeDefined();
+    expect(Math.abs((rtFree?.pos?.x ?? 0) - 240)).toBeLessThanOrEqual(2);
+    expect(Math.abs((rtFree?.pos?.y ?? 0) - -121)).toBeLessThanOrEqual(2);
+
+    // 6. Interactive HTML5 exports floating pos and side
+    const html = buildInteractiveHtml(flipped.doc);
+    expect(html).toContain('"floating"');
+    expect(html).toContain('"pos":{"x":-320,"y":181}');
+    expect(html).toContain('"side":"left"');
+
+    // 7. Tree-mode live drag filter moves floating roots + their visible subtrees, blocks central-tree drags
+    const liveNodes = [
+      { id: "r", position: { x: 0, y: 0 }, measured: { width: 100, height: 40 } },
+      { id: "a", position: { x: -320, y: 181 }, measured: { width: 80, height: 32 } },
+      { id: "a1", position: { x: -460, y: 181 }, measured: { width: 60, height: 28 } },
+    ];
+    const filtered = filterTreePositionChanges(
+      [
+        { type: "select", id: "r" },
+        { type: "position", id: "r", dragging: true, position: { x: 50, y: 50 } },
+        { type: "position", id: "a", dragging: true, position: { x: -220, y: 231 } },
+      ],
+      flipped.doc.floatingTopics ?? [],
+      liveNodes,
+    );
+    expect(filtered).toEqual([
+      { type: "select", id: "r" },
+      { type: "position", id: "a", dragging: true, position: { x: -220, y: 231 } },
+      { type: "position", id: "a1", dragging: true, position: { x: -360, y: 231 } },
+    ]);
+    // Direct box hit-test matches only inside box bounds (no 84px proximity halo stealing open-space drops)
+    expect(findDirectHitNode(liveNodes, 50, 20, new Set(["a", "a1"]))?.id).toBe("r");
+    expect(findDirectHitNode(liveNodes, 150, 20, new Set(["a", "a1"]))).toBeUndefined();
   });
 });

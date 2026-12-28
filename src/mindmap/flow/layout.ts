@@ -768,7 +768,7 @@ function layoutFishbone(ctx: Ctx): void {
   });
 }
 
-// --- floating subtrees: stacked below whatever the main layout produced -----
+// --- floating subtrees: free-positioned when `pos` is set, else stacked below the main map ---
 function placeFloating(ctx: Ctx, edges: FlowEdge[]): void {
   const { branchChildren, size, positions, nodes } = ctx;
   const floatingRoots = nodes.filter(
@@ -779,20 +779,44 @@ function placeFloating(ctx: Ctx, edges: FlowEdge[]): void {
       !edges.some((e) => !e.data?.crosslink && !e.data?.calloutStem && e.target === n.id),
   );
   if (floatingRoots.length === 0) return;
-  const maxW = Math.max(DEFAULT_SIZE.width, ...nodes.map((n) => size(n.id).width));
-  const slot = Math.max(DEFAULT_SIZE.height, ...nodes.map((n) => size(n.id).height)) + ROW_GAP;
-  let bottom = Math.max(0, ...[...positions.values()].map((p) => p.y));
+
+  // Compute the main map's true bottom edge (y + height) for auto-stacking pos-less floating topics.
+  let bottom = 0;
+  for (const [id, p] of positions) {
+    bottom = Math.max(bottom, p.y + size(id).height);
+  }
+
   for (const fRoot of floatingRoots) {
-    const breadth = tidy(fRoot.id, (id) => branchChildren.get(id) ?? [], slot);
-    let minB = Number.POSITIVE_INFINITY;
-    let maxB = Number.NEGATIVE_INFINITY;
-    for (const b of breadth.values()) {
-      minB = Math.min(minB, b.breadth);
-      maxB = Math.max(maxB, b.breadth);
+    const sign: 1 | -1 = fRoot.data.side === "left" ? -1 : 1;
+    const subPos = new Map<string, Point>();
+    layoutTidyTree(
+      { ...ctx, positions: subPos },
+      fRoot.id,
+      (id) => branchChildren.get(id) ?? [],
+      "horizontal",
+      sign,
+    );
+    const origin = subPos.get(fRoot.id) ?? { x: 0, y: 0 };
+    if (fRoot.data.pos) {
+      const dx = fRoot.data.pos.x - origin.x;
+      const dy = fRoot.data.pos.y - origin.y;
+      for (const [id, p] of subPos) {
+        positions.set(id, { x: p.x + dx, y: p.y + dy });
+      }
+    } else {
+      let minY = Number.POSITIVE_INFINITY;
+      let maxY = Number.NEGATIVE_INFINITY;
+      for (const [id, p] of subPos) {
+        minY = Math.min(minY, p.y);
+        maxY = Math.max(maxY, p.y + size(id).height);
+      }
+      const dx = -origin.x;
+      const dy = bottom + FLOAT_GAP - minY;
+      for (const [id, p] of subPos) {
+        positions.set(id, { x: p.x + dx, y: p.y + dy });
+      }
+      bottom = maxY + dy;
     }
-    const offset = bottom + slot + FLOAT_GAP - minB;
-    for (const [id, b] of breadth) place(ctx, id, b.depth * (maxW + COL_GAP), b.breadth + offset);
-    bottom += maxB - minB + slot + FLOAT_GAP;
   }
 }
 

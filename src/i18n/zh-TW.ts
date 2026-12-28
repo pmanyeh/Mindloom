@@ -374,6 +374,8 @@ export const ZH_TW: Catalogue = {
   "canvas.menu.unlockPosition": "解除鎖定",
   "canvas.menu.reattach": "重新接回中心主題",
   "canvas.menu.detach": "脫離為浮動主題",
+  "canvas.menu.flipFloatingSide": "切換展開方向（左／右）",
+  "canvas.menu.resetFloatingPos": "重設浮動位置",
   "canvas.menu.branchLayout": "分支版面",
   "canvas.branchLayout.default": "預設（跟隨地圖）",
   "canvas.branchLayout.radial": "放射狀",

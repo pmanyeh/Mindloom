@@ -90,15 +90,20 @@ import {
 import {
   addCalloutToTarget,
   addChildInCallout,
+  addFloatingTopicAt,
   addLinkAny,
   addSiblingInCallout,
   addSubtreeInCallout,
   calloutToMapNodeFresh,
+  clearFloatingPos,
   collectCalloutSubtreeIds,
   collectSubtreeIds,
+  detachBranchAt,
   duplicateInCallout,
   expandBoundariesForNewChildren,
   expandSummariesForNewChildren,
+  filterTreePositionChanges,
+  findDirectHitNode,
   findNodeOrCalloutAsMapNode,
   indentInCallout,
   insertParentInCallout,
@@ -119,6 +124,7 @@ import {
   setCalloutColorById,
   setLinkHandles,
   toggleCollapseInCallout,
+  toggleFloatingSide,
 } from "./flow/calloutTree";
 import { resolveDropTarget } from "./flow/dropTarget";
 import { EditingContext } from "./flow/editing";
@@ -890,7 +896,11 @@ function FlowInner({
         }
       }
       if (!docRef.current.meta?.freeform) {
-        const filtered = changes.filter((c) => c.type !== "position");
+        const filtered = filterTreePositionChanges(
+          changes,
+          docRef.current.floatingTopics ?? [],
+          getNodes(),
+        );
         if (filtered.length > 0) onNodesChange(filtered);
       } else {
         onNodesChange(changes);
@@ -1321,19 +1331,24 @@ function FlowInner({
         excluded.add(calloutHit.host.id);
         const cx = dragPos.x + dragW / 2;
         const cy = dragPos.y + dragH / 2;
-        const reparentTarget = live.find((n) => {
-          if (excluded.has(n.id)) return false;
-          const w = n.measured?.width ?? n.initialWidth ?? 0;
-          const h = n.measured?.height ?? n.initialHeight ?? 0;
-          return (
-            cx >= n.position.x &&
-            cx <= n.position.x + w &&
-            cy >= n.position.y &&
-            cy <= n.position.y + h
-          );
-        });
+        const reparentTarget = findDirectHitNode(live, cx, cy, excluded);
         setDropTargetId(reparentTarget ? reparentTarget.id : null);
         setDropPreview(null);
+        return;
+      }
+      // Floating topic root drag: moves the live floating node directly under the cursor (no ghost
+      // chip, no 84px proximity halo); only highlight a target when dragged squarely ON another topic
+      // box to re-attach it.
+      if ((docRef.current.floatingTopics ?? []).some((f) => f.id === dragId)) {
+        setDragGhost(null);
+        setDropPreview(null);
+        const live = getNodes();
+        const dragNode = live.find((n) => n.id === dragId);
+        const cx = dragPos.x + (dragNode?.measured?.width ?? dragNode?.initialWidth ?? 0) / 2;
+        const cy = dragPos.y + (dragNode?.measured?.height ?? dragNode?.initialHeight ?? 0) / 2;
+        const excluded = new Set(subtreeIds(findAnyNode(docRef.current, dragId)));
+        const directTarget = findDirectHitNode(live, cx, cy, excluded);
+        setDropTargetId(directTarget ? directTarget.id : null);
         return;
       }
       // Tree mode: MindManager-style static tree + floating ghost chip + blue branch-stub preview.
@@ -1417,17 +1432,7 @@ function FlowInner({
         const cy = dropPos.y + dragH / 2;
         const excluded = collectCalloutSubtreeIds(calloutHit.callout);
         excluded.add(calloutHit.host.id);
-        const reparentTarget = live.find((n) => {
-          if (excluded.has(n.id)) return false;
-          const w = n.measured?.width ?? n.initialWidth ?? 0;
-          const h = n.measured?.height ?? n.initialHeight ?? 0;
-          return (
-            cx >= n.position.x &&
-            cx <= n.position.x + w &&
-            cy >= n.position.y &&
-            cy <= n.position.y + h
-          );
-        });
+        const reparentTarget = findDirectHitNode(live, cx, cy, excluded);
         if (reparentTarget) {
           apply(reparentCalloutHost(docRef.current, dragId, reparentTarget.id));
           return;
@@ -1468,6 +1473,65 @@ function FlowInner({
         if (findAnyNode(docRef.current, dragId)?.locked) return;
         const snap = snapFor(dragId, dropPos);
         apply(setNodePos(docRef.current, dragId, snap.x, snap.y));
+        return;
+      }
+      // Floating topic root drop: re-attach ONLY when dropped squarely onto another topic's box;
+      // everywhere else (even right beside a branch), persist its new free position(s).
+      const floatingIds = new Set((docRef.current.floatingTopics ?? []).map((f) => f.id));
+      if (floatingIds.has(dragId)) {
+        setGuides([]);
+        const live = getNodes();
+        const dragNode = live.find((n) => n.id === dragId);
+        const dragW = dragNode?.measured?.width ?? dragNode?.initialWidth ?? 0;
+        const dragH = dragNode?.measured?.height ?? dragNode?.initialHeight ?? 0;
+        const cx = dropPos.x + dragW / 2;
+        const cy = dropPos.y + dragH / 2;
+        const sel = selectedIdsRef.current;
+        const movingIds = sel.size > 1 && sel.has(dragId) ? [...sel] : [dragId];
+        const excluded = new Set<string>();
+        for (const mid of movingIds) {
+          for (const sid of subtreeIds(findAnyNode(docRef.current, mid))) excluded.add(sid);
+        }
+        const directTarget = findDirectHitNode(live, cx, cy, excluded);
+        if (directTarget) {
+          if (mods?.ctrl) {
+            const node = findAnyNode(docRef.current, dragId);
+            const c = node
+              ? addSubtreeAny(docRef.current, directTarget.id, [node])
+              : { doc: docRef.current };
+            if (c.doc !== docRef.current) apply(c);
+            else sync(docRef.current);
+            return;
+          }
+          const r =
+            sel.size > 1 && sel.has(dragId)
+              ? moveSelectionInTree(docRef.current, [...sel], dragId, directTarget.id, "child")
+              : moveInTree(docRef.current, dragId, directTarget.id, "child");
+          if (r.doc !== docRef.current) apply(r);
+          else sync(docRef.current);
+          return;
+        }
+        if (sel.size > 1 && sel.has(dragId)) {
+          const byId = new Map(live.map((n) => [n.id, n]));
+          const positions = [...sel]
+            .filter((id) => floatingIds.has(id) && !findAnyNode(docRef.current, id)?.locked)
+            .map((id) => {
+              const n = byId.get(id);
+              if (!n) return null;
+              const p = id === dragId ? dropPos : n.position;
+              return { id, x: Math.round(p.x), y: Math.round(p.y) };
+            })
+            .filter((p): p is { id: string; x: number; y: number } => p !== null);
+          if (positions.length > 0) {
+            apply(setNodePositions(docRef.current, positions));
+            return;
+          }
+        }
+        if (!findAnyNode(docRef.current, dragId)?.locked) {
+          apply(setNodePos(docRef.current, dragId, Math.round(dropPos.x), Math.round(dropPos.y)));
+          return;
+        }
+        sync(docRef.current);
         return;
       }
       // Tree mode: nest as a child (centre) or reorder as a sibling before/after the target (edges).
@@ -1515,10 +1579,10 @@ function FlowInner({
       const sel = selectedIdsRef.current;
       const movedIds = new Set(sel.size > 1 && sel.has(dragId) ? [...sel] : [dragId]);
       if (!t) {
-        // Shift+drop on empty canvas DETACHES the branch to a floating topic (MindManager's
-        // drag-out-to-detach) instead of snapping back; a plain empty drop still snaps back.
+        // Shift+drop on empty canvas DETACHES the branch to a floating topic right where released
+        // (MindManager's drag-out-to-detach) instead of snapping back.
         if (mods?.shift && dragId !== docRef.current.root.id) {
-          const d = detachBranch(docRef.current, dragId);
+          const d = detachBranchAt(docRef.current, dragId, dropPos, detachBranch);
           if (d.doc !== docRef.current) {
             apply(d);
             return;
@@ -3341,14 +3405,17 @@ function FlowInner({
                 topic = first;
               }
             }
-            apply(addFloatingTopic(docRef.current, topic, link));
+            const p = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+            apply(addFloatingTopicAt(docRef.current, topic, { x: p.x - 60, y: p.y - 18 }, link));
           }}
-          // Double-click the empty canvas to drop a new floating topic and edit it straight away (#6).
+          // Double-click the empty canvas to drop a new floating topic right at the cursor and edit
+          // it straight away (MindManager double-click-anywhere workflow).
           // Node double-clicks stopPropagation (→ inline edit), so only bare-pane double-clicks reach
           // here; the target guard keeps clicks on the controls / minimap from creating stray topics.
           onDoubleClick={(e) => {
             if ((e.target as HTMLElement)?.classList?.contains("react-flow__pane")) {
-              apply(addFloatingTopic(docRef.current, ""), true);
+              const p = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+              apply(addFloatingTopicAt(docRef.current, "", { x: p.x - 60, y: p.y - 18 }), true);
             }
           }}
           // With `selectionOnDrag`, React Flow's Pane only invokes onPaneClick from pointerup, not
@@ -4091,6 +4158,18 @@ function FlowInner({
                               t("canvas.menu.reattach"),
                               () => apply(reparent(docRef.current, id, docRef.current.root.id)),
                             ],
+                            [
+                              t("canvas.menu.flipFloatingSide"),
+                              () => apply(toggleFloatingSide(docRef.current, id)),
+                            ],
+                            ...(node?.pos
+                              ? ([
+                                  [
+                                    t("canvas.menu.resetFloatingPos"),
+                                    () => apply(clearFloatingPos(docRef.current, id)),
+                                  ],
+                                ] as TopicMenuItem[])
+                              : []),
                           ] as TopicMenuItem[])
                         : !isRoot && !inCalloutSubtree
                           ? ([
@@ -4462,7 +4541,13 @@ function FlowInner({
               >
                 <MenuItem
                   label={t("canvas.pane.addTopic")}
-                  onSelect={() => apply(addFloatingTopic(docRef.current, ""), true)}
+                  onSelect={() => {
+                    const p = screenToFlowPosition({ x: paneMenu.x, y: paneMenu.y });
+                    apply(
+                      addFloatingTopicAt(docRef.current, "", { x: p.x - 60, y: p.y - 18 }),
+                      true,
+                    );
+                  }}
                 />
                 {getBranches().length ? (
                   <MenuItem
@@ -4470,9 +4555,22 @@ function FlowInner({
                     onSelect={() => {
                       const clips = getBranches();
                       if (clips.length === 0) return;
-                      // Drop each copied branch in as a floating topic, folded into one undo step.
+                      // Drop each copied branch in as a floating topic at the right-clicked point,
+                      // folded into one undo step.
+                      const p = screenToFlowPosition({ x: paneMenu.x, y: paneMenu.y });
                       let doc = docRef.current;
-                      for (const c of clips) doc = pasteBranch(doc, null, c).doc;
+                      clips.forEach((c, idx) => {
+                        const r = pasteBranch(doc, null, c);
+                        doc = r.doc;
+                        if (r.selectId) {
+                          doc = setNodePos(
+                            doc,
+                            r.selectId,
+                            Math.round(p.x - 60),
+                            Math.round(p.y - 18 + idx * 44),
+                          ).doc;
+                        }
+                      });
                       apply({ doc });
                     }}
                   />
