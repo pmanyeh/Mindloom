@@ -158,6 +158,20 @@ export const CANVAS_EN = {
   "canvas.menu.detach": "Detach to floating topic",
   "canvas.menu.flipFloatingSide": "Flip branch direction (left / right)",
   "canvas.menu.resetFloatingPos": "Reset floating position",
+  "canvas.menu.applyStyleToLevel": "Apply style to same level",
+  "canvas.menu.applyStyleToBranch": "Apply style to subtopics",
+  "canvas.fmt.borderStyle": "Border line style",
+  "canvas.fmt.painter": "Format Painter",
+  "canvas.fmt.painterTitle":
+    "Format Painter — click to paint one topic, double-click to lock for multiple (Esc to exit)",
+  "canvas.fmt.applyLevel": "Apply to level",
+  "canvas.hint.formatCopied": "Format copied — select a topic and paste format.",
+  "canvas.hint.formatPainter":
+    "Format Painter active — click a topic to apply style (Esc to cancel).",
+  "canvas.hint.formatPainterLocked":
+    "Format Painter locked — click topics to apply style (Esc to exit).",
+  "canvas.hint.styleAppliedLevel": "Applied style to all topics at this level.",
+  "canvas.hint.styleAppliedBranch": "Applied style to all subtopics in this branch.",
 
   // Date shifting. The preset chips are messages too — a locale may not abbreviate day/week/month the
   // way English does — and the aria-label is plural-formed so "by 1 day" doesn't read "by 1 days".

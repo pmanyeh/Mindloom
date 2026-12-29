@@ -9,6 +9,9 @@ import {
   addLinkAny,
   addSiblingInCallout,
   addSubtreeInCallout,
+  applyCopiedFormat,
+  applyFormatToBranch,
+  applyFormatToSameLevel,
   calloutToMapNodeFresh,
   clearFloatingPos,
   collectCalloutSubtreeIds,
@@ -17,6 +20,7 @@ import {
   duplicateInCallout,
   expandBoundariesForNewChildren,
   expandSummariesForNewChildren,
+  extractNodeFormat,
   filterTreePositionChanges,
   findAnyCalloutHost,
   findDirectHitNode,
@@ -895,5 +899,93 @@ describe("callout topic projection, layout, SVG export, and interactive HTML5 ex
     // Direct box hit-test matches only inside box bounds (no 84px proximity halo stealing open-space drops)
     expect(findDirectHitNode(liveNodes, 50, 20, new Set(["a", "a1"]))?.id).toBe("r");
     expect(findDirectHitNode(liveNodes, 150, 20, new Set(["a", "a1"]))).toBeUndefined();
+  });
+
+  it("P6-B1: supports extractNodeFormat, applyCopiedFormat, applyFormatToSameLevel, applyFormatToBranch, and dashed/dotted SVG + HTML5 borders", () => {
+    const doc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "p6-b1",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            branchColor: "#e67e22",
+            lineDash: "dashed",
+            style: {
+              background: "#fff7ed",
+              border: "2px dashed #e67e22",
+              fontWeight: "bold",
+            },
+            callouts: [{ id: "co1", text: "Warn", dx: 0, dy: -20 }],
+            children: [
+              { id: "a1", topic: "A1", children: [] },
+              { id: "a2", topic: "A2", children: [] },
+            ],
+          },
+          {
+            id: "b",
+            topic: "Beta",
+            branchColor: "#2563eb",
+            style: { border: "2px dotted #2563eb", shape: "diamond" },
+            children: [{ id: "b1", topic: "B1", children: [] }],
+          },
+        ],
+      },
+    };
+
+    // 1. Extract & paste format (including onto Callout)
+    expect(extractNodeFormat(doc, "missing")).toBeNull();
+    const fmt = extractNodeFormat(doc, "a");
+    expect(fmt?.style?.border).toBe("2px dashed #e67e22");
+    expect(fmt?.lineDash).toBe("dashed");
+    const pasted = applyCopiedFormat(doc, ["b1", "co1"], fmt ?? {});
+    expect(pasted.doc.root.children[1].children[0].style?.border).toBe("2px dashed #e67e22");
+    expect(pasted.doc.root.children[1].children[0].branchColor).toBe("#e67e22");
+    expect(pasted.doc.root.children[0].callouts?.[0]?.style?.fontWeight).toBe("bold");
+
+    // Pasting a clean (empty) format clears overrides cleanly
+    const cleared = applyCopiedFormat(pasted.doc, ["b1"], {});
+    expect(cleared.doc.root.children[1].children[0].style).toBeUndefined();
+    expect(cleared.doc.root.children[1].children[0].branchColor).toBeUndefined();
+
+    // 2. Apply style to same level: copies style + lineDash to peer "b" while preserving "b"'s own branchColor
+    const leveled = applyFormatToSameLevel(doc, "a");
+    expect(leveled.doc.root.children[1].style?.border).toBe("2px dashed #e67e22");
+    expect(leveled.doc.root.children[1].lineDash).toBe("dashed");
+    expect(leveled.doc.root.children[1].branchColor).toBe("#2563eb");
+
+    // 3. Apply style to branch: copies style + lineDash to all descendants a1 & a2
+    const branched = applyFormatToBranch(doc, "a");
+    expect(branched.doc.root.children[0].children[0].style?.background).toBe("#fff7ed");
+    expect(branched.doc.root.children[0].children[1].lineDash).toBe("dashed");
+    // Leaf node with no children is a no-op
+    expect(applyFormatToBranch(doc, "a1").doc).toBe(doc);
+
+    // 4. SVG export renders dashed & dotted node borders (both rect and geometric shape)
+    const rects = new Map([
+      ["r", { x: 0, y: 0, w: 80, h: 36 }],
+      ["a", { x: 140, y: 0, w: 90, h: 32 }],
+      ["b", { x: 140, y: 80, w: 90, h: 48 }],
+    ]);
+    const svg = buildFlowSvg(doc, rects, ["#e67e22", "#2563eb"], {
+      "--main-bgcolor": "#ffffff",
+      "--bgcolor": "#ffffff",
+      "--color": "#111111",
+      "--root-bgcolor": "#224466",
+      "--root-color": "#ffffff",
+      "--line-color": "#cbd5e1",
+      "--selected": "#2563eb",
+    });
+    expect(svg).toContain('stroke="#e67e22" stroke-width="2" stroke-dasharray="6 4"');
+    expect(svg).toContain('stroke="#2563eb" stroke-width="2" stroke-dasharray="2 4"');
+
+    // 5. Interactive HTML5 exports border shorthand and engine parses dashed/dotted borders
+    const html = buildInteractiveHtml(doc);
+    expect(html).toContain('"border":"2px dashed #e67e22"');
+    expect(html).toContain("rectAttrs['stroke-dasharray'] = bDash");
   });
 });

@@ -88,12 +88,16 @@ import {
   shouldPasteCallout,
 } from "./flow/calloutClipboard";
 import {
+  type CopiedFormat,
   addCalloutToTarget,
   addChildInCallout,
   addFloatingTopicAt,
   addLinkAny,
   addSiblingInCallout,
   addSubtreeInCallout,
+  applyCopiedFormat,
+  applyFormatToBranch,
+  applyFormatToSameLevel,
   calloutToMapNodeFresh,
   clearFloatingPos,
   collectCalloutSubtreeIds,
@@ -102,6 +106,7 @@ import {
   duplicateInCallout,
   expandBoundariesForNewChildren,
   expandSummariesForNewChildren,
+  extractNodeFormat,
   filterTreePositionChanges,
   findDirectHitNode,
   findNodeOrCalloutAsMapNode,
@@ -512,6 +517,7 @@ function FlowInner({
   onExportBranch,
   onHistory,
   onDelete,
+  onFormatPainterChange,
   onHint,
   initialSession,
   libraryMaps = [],
@@ -655,6 +661,14 @@ function FlowInner({
   const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
   const [editingBoundaryId, setEditingBoundaryId] = useState<string | null>(null);
   const [editingSummaryId, setEditingSummaryId] = useState<string | null>(null);
+  const [formatPainterMode, setFormatPainterMode] = useState<"off" | "once" | "locked">("off");
+  const formatPainterModeRef = useLatestRef(formatPainterMode);
+  const copiedFormatRef = useRef<CopiedFormat | null>(null);
+  const onFormatPainterChangeRef = useLatestRef(onFormatPainterChange);
+  const updatePainterMode = useCallback((next: "off" | "once" | "locked") => {
+    setFormatPainterMode(next);
+    onFormatPainterChangeRef.current?.(next);
+  }, []);
   const [fileDragOver, setFileDragOver] = useState(false);
   const fileDragDepthRef = useRef(0);
   const {
@@ -2291,6 +2305,12 @@ function FlowInner({
       }
       const rawTarget = e.target as HTMLElement | null;
       const isStandby = rawTarget?.dataset?.mmImeStandby === "true";
+      // Escape exits Format Painter cleanly before falling through to keyIntent.
+      if (e.key === "Escape" && formatPainterModeRef.current !== "off") {
+        e.preventDefault();
+        updatePainterMode("off");
+        return;
+      }
       const intent = keyIntent(
         {
           key: e.key,
@@ -2628,6 +2648,7 @@ function FlowInner({
     return () => document.removeEventListener("keydown", onKey);
   }, [
     apply,
+    updatePainterMode,
     undoAction,
     redoAction,
     deleteSelectionWithUndo,
@@ -3040,6 +3061,43 @@ function FlowInner({
         const id = selectedRef.current;
         return id ? (findNodeOrCalloutAsMapNode(docRef.current, id)?.style ?? {}) : null;
       },
+      startFormatPainter: (locked = false) => {
+        if (formatPainterModeRef.current !== "off" && !locked) {
+          updatePainterMode("off");
+          return true;
+        }
+        const id = selectedRef.current;
+        if (!id) return false;
+        const fmt = extractNodeFormat(docRef.current, id);
+        if (!fmt) return false;
+        copiedFormatRef.current = fmt;
+        const mode = locked ? "locked" : "once";
+        updatePainterMode(mode);
+        onHintRef.current?.(
+          t(locked ? "canvas.hint.formatPainterLocked" : "canvas.hint.formatPainter"),
+        );
+        return true;
+      },
+      applyStyleToSameLevel: () => {
+        const id = selectedRef.current;
+        if (!id) return false;
+        const r = applyFormatToSameLevel(docRef.current, id);
+        if (r.doc !== docRef.current) {
+          apply(r);
+          onHintRef.current?.(t("canvas.hint.styleAppliedLevel"));
+        }
+        return true;
+      },
+      applyStyleToBranch: () => {
+        const id = selectedRef.current;
+        if (!id) return false;
+        const r = applyFormatToBranch(docRef.current, id);
+        if (r.doc !== docRef.current) {
+          apply(r);
+          onHintRef.current?.(t("canvas.hint.styleAppliedBranch"));
+        }
+        return true;
+      },
       shuffleBranchColors: () => apply(assignBranchColors(docRef.current, paletteRef.current)),
       alignSelection: (mode) =>
         apply(alignNodes(docRef.current, selectedIdsRef.current, mode, measuredSizes())),
@@ -3283,6 +3341,7 @@ function FlowInner({
       frameBranch,
       selectShape,
       deleteSelectionWithUndo,
+      updatePainterMode,
       undoAction,
       redoAction,
     ],
@@ -3339,6 +3398,7 @@ function FlowInner({
             ...themeVars(theme),
             // Per-map background overrides the theme's canvas colour (reads the live mirror).
             ...(renderDoc.meta?.background ? { background: renderDoc.meta.background } : {}),
+            ...(formatPainterMode !== "off" ? { cursor: "copy" } : {}),
           }}
           // Drop a link (or text) from the browser onto the canvas → a new floating topic;
           // drop OS files → import supported mind-map files, or attach onto the hovered topic.
@@ -3427,6 +3487,7 @@ function FlowInner({
               Date.now() - marqueeEndAtRef.current > 100
             ) {
               setLinkingFrom(null);
+              if (formatPainterModeRef.current !== "off") updatePainterMode("off");
               selectOnly(null);
               fireSelect(null);
               clearEdgeSelection();
@@ -3549,6 +3610,15 @@ function FlowInner({
               multiSelectionKeyCode={["Shift", "Meta", "Control"]}
               onSelectionChange={onSelectionChange}
               onNodeClick={(ev, node) => {
+                // Format Painter mode: clicking any topic paints the copied format in one Undo step.
+                if (formatPainterModeRef.current !== "off" && copiedFormatRef.current) {
+                  const r = applyCopiedFormat(docRef.current, [node.id], copiedFormatRef.current);
+                  if (r.doc !== docRef.current) apply(r);
+                  selectOnly(node.id);
+                  fireSelect(node.id);
+                  if (formatPainterModeRef.current === "once") updatePainterMode("off");
+                  return;
+                }
                 // In "Link to…" mode, the next click on a *different* node completes the relationship —
                 // silently (no modal), then opens the new line's label for inline editing.
                 if (linkingFrom && node.id !== linkingFrom) {
@@ -4128,6 +4198,62 @@ function FlowInner({
                             [
                               t("canvas.menu.summarizeBranch"),
                               () => apply(groupSummary(docRef.current, id)),
+                            ],
+                          ] as TopicMenuItem[])
+                        : []),
+                    ],
+                    [
+                      [
+                        t("cmd.copy-format"),
+                        () => {
+                          const fmt = extractNodeFormat(docRef.current, id);
+                          if (fmt) {
+                            copiedFormatRef.current = fmt;
+                            onHintRef.current?.(t("canvas.hint.formatCopied"));
+                          }
+                        },
+                      ],
+                      ...(copiedFormatRef.current
+                        ? ([
+                            [
+                              t("cmd.paste-format"),
+                              () => {
+                                if (!copiedFormatRef.current) return;
+                                const r = applyCopiedFormat(
+                                  docRef.current,
+                                  [id],
+                                  copiedFormatRef.current,
+                                );
+                                if (r.doc !== docRef.current) apply(r);
+                              },
+                            ],
+                          ] as TopicMenuItem[])
+                        : []),
+                      ...(!isRoot && !inCalloutSubtree
+                        ? ([
+                            [
+                              t("canvas.menu.applyStyleToLevel"),
+                              () => {
+                                const r = applyFormatToSameLevel(docRef.current, id);
+                                if (r.doc !== docRef.current) {
+                                  apply(r);
+                                  onHintRef.current?.(t("canvas.hint.styleAppliedLevel"));
+                                }
+                              },
+                            ],
+                          ] as TopicMenuItem[])
+                        : []),
+                      ...(!inCalloutSubtree && (node?.children.length ?? 0) > 0
+                        ? ([
+                            [
+                              t("canvas.menu.applyStyleToBranch"),
+                              () => {
+                                const r = applyFormatToBranch(docRef.current, id);
+                                if (r.doc !== docRef.current) {
+                                  apply(r);
+                                  onHintRef.current?.(t("canvas.hint.styleAppliedBranch"));
+                                }
+                              },
                             ],
                           ] as TopicMenuItem[])
                         : []),
@@ -4727,6 +4853,31 @@ function FlowInner({
                 }}
               >
                 {t("canvas.hint.clickTargetToLink")}
+              </div>
+            ) : null}
+            {formatPainterMode !== "off" ? (
+              <div
+                style={{
+                  position: "absolute",
+                  top: 10,
+                  left: "50%",
+                  transform: "translateX(-50%)",
+                  zIndex: 55,
+                  padding: "6px 14px",
+                  background: "rgba(15, 23, 42, 0.9)",
+                  color: "#f8fafc",
+                  borderRadius: 8,
+                  font: "600 12.5px system-ui, sans-serif",
+                  boxShadow: "0 2px 10px rgba(0,0,0,0.25)",
+                  pointerEvents: "none",
+                }}
+              >
+                🖌{" "}
+                {t(
+                  formatPainterMode === "locked"
+                    ? "canvas.hint.formatPainterLocked"
+                    : "canvas.hint.formatPainter",
+                )}
               </div>
             ) : null}
             {fileDragOver ? (

@@ -689,6 +689,11 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
   const shapeFill = topicFill?.solid ?? style?.background ?? "var(--mm-node-bg, #faf9f5)";
   const shapeStroke = matchBorderColor(style?.border) ?? branchColor;
   const shapeStrokeW = style?.border ? Number.parseFloat(style.border) || 2 : 2;
+  const shapeStrokeDash = style?.border?.includes("dashed")
+    ? "6 4"
+    : style?.border?.includes("dotted")
+      ? "2 4"
+      : undefined;
 
   // Level-based topic styling (MindManager reads its hierarchy from shape alone): depth-1 mains are
   // FILLED with the branch colour; depth-2 keep the bordered white card; depth-3+ leaves drop the box
@@ -948,6 +953,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
             fill={shapeFill}
             stroke={shapeStroke}
             strokeWidth={shapeStrokeW}
+            strokeDasharray={shapeStrokeDash}
             vectorEffect="non-scaling-stroke"
           />
           {shapeOverlayPath(shape, 0, 0, 100, 100) ? (
@@ -956,6 +962,7 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
               fill="none"
               stroke={shapeStroke}
               strokeWidth={shapeStrokeW}
+              strokeDasharray={shapeStrokeDash}
               vectorEffect="non-scaling-stroke"
             />
           ) : null}
@@ -1017,7 +1024,13 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
               {number}
             </span>
           ) : null}
-          <span style={{ position: "relative", display: "inline-block" }}>
+          <span
+            style={{
+              position: "relative",
+              display: "inline-block",
+              textDecoration: style?.textDecoration,
+            }}
+          >
             {!isEditing ? (
               richHtml ? (
                 // biome-ignore lint/security/noDangerouslySetInnerHtml: richHtml is sanitised in io/richText
@@ -1047,7 +1060,12 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
                 className="nodrag nopan"
                 style={
                   isEditing
-                    ? { outline: "none", display: "inline-block", minWidth: 16 }
+                    ? {
+                        outline: "none",
+                        display: "inline-block",
+                        minWidth: 16,
+                        textDecoration: style?.textDecoration,
+                      }
                     : {
                         position: "absolute",
                         inset: 0,

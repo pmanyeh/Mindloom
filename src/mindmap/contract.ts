@@ -169,6 +169,13 @@ export interface MindMapHandle {
   /** Read the anchor selected node's style (the Format-Painter "copy"); null if nothing is selected.
    *  Returns an empty object for a selected-but-unstyled node. Paste with `setSelectedStyle`. */
   copySelectedStyle: () => NodeStyle | null;
+  /** Toggle MindManager-style Format Painter (captures anchor topic's style + branch/line style;
+   *  click a target topic to paint once, or pass `locked=true` to paint multiple topics until Esc). */
+  startFormatPainter: (locked?: boolean) => boolean;
+  /** Apply the selected topic's style & lineDash to every peer topic at the same hierarchy level. */
+  applyStyleToSameLevel: () => boolean;
+  /** Apply the selected topic's style & lineDash to all of its child subtopics. */
+  applyStyleToBranch: () => boolean;
   /** Auto-colour the top branches from the active theme palette (one-click "restyle branches"). */
   shuffleBranchColors: () => void;
   /** Align the selected free-canvas nodes to a shared edge/centre (freeform mode; needs 2+ selected). */
@@ -459,6 +466,8 @@ export interface MindMapProps {
    *  number of sub-topics that went with it, so the app can show a "… deleted — Undo" toast. The
    *  delete is already done + reversible via undo(); this never blocks. */
   onDelete?: (topic: string, descendants: number) => void;
+  /** Fires when Format Painter arms ("once" / "locked") or disarms ("off") so FormatBar mirrors it. */
+  onFormatPainterChange?: (mode: "off" | "once" | "locked") => void;
   /** A transient one-line hint from the canvas (e.g. "The central topic can't be deleted") — the app
    *  surfaces it as a toast. For feedback on a refused/no-op action, where `onDelete` wouldn't fire. */
   onHint?: (message: string) => void;

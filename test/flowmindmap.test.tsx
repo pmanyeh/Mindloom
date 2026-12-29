@@ -2127,4 +2127,74 @@ describe("FlowMindMap canvas", () => {
     });
     expect(onHint).toHaveBeenCalled();
   });
+
+  it("P6-B1: supports Format Painter (once & locked + Esc), Copy/Paste format, and Apply style to level/subtopics", () => {
+    const onFormatPainterChange = vi.fn();
+    const styledDoc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "p6-ui",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            style: { background: "#fff7ed", border: "2px dashed #e67e22" },
+            children: [{ id: "a1", topic: "A1", children: [] }],
+          },
+          { id: "b", topic: "Beta", children: [] },
+          { id: "c", topic: "Gamma", children: [] },
+        ],
+      },
+    };
+    const { container, h, onChange } = mount(styledDoc, { onFormatPainterChange });
+
+    // 1. Format Painter (once): select "a" → arm → click "b" paints & disarms
+    run(() => fireEvent.click(nodeEl(container, "a")));
+    run(() => expect(h.startFormatPainter(false)).toBe(true));
+    expect(onFormatPainterChange).toHaveBeenLastCalledWith("once");
+    run(() => fireEvent.click(nodeEl(container, "b")));
+    expect((onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[1].style?.border).toBe(
+      "2px dashed #e67e22",
+    );
+    expect(onFormatPainterChange).toHaveBeenLastCalledWith("off");
+
+    // 2. Format Painter (locked): select "a" → lock → click "c" stays locked → Escape exits
+    run(() => fireEvent.click(nodeEl(container, "a")));
+    run(() => expect(h.startFormatPainter(true)).toBe(true));
+    expect(onFormatPainterChange).toHaveBeenLastCalledWith("locked");
+    run(() => fireEvent.click(nodeEl(container, "c")));
+    expect((onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[2].style?.background).toBe(
+      "#fff7ed",
+    );
+    expect(onFormatPainterChange).toHaveBeenLastCalledWith("locked");
+    run(() => fireEvent.keyDown(document, { key: "Escape" }));
+    expect(onFormatPainterChange).toHaveBeenLastCalledWith("off");
+
+    // 3. Right-click "a" → Apply style to subtopics paints a1
+    run(() => fireEvent.contextMenu(nodeEl(container, "a")));
+    run(() =>
+      fireEvent.click(within(openMenu() as HTMLElement).getByText("Apply style to subtopics")),
+    );
+    expect(
+      (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].children[0].style?.border,
+    ).toBe("2px dashed #e67e22");
+
+    // 4. Right-click "a" → Copy format → right-click "r" → Paste format
+    run(() => fireEvent.contextMenu(nodeEl(container, "a")));
+    run(() => fireEvent.click(within(openMenu() as HTMLElement).getByText("Copy format")));
+    run(() => fireEvent.contextMenu(nodeEl(container, "r")));
+    run(() => fireEvent.click(within(openMenu() as HTMLElement).getByText("Paste format")));
+    expect((onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.style?.border).toBe(
+      "2px dashed #e67e22",
+    );
+
+    // 5. Underline & strikethrough propagate directly onto the inline-block text span
+    run(() => fireEvent.click(nodeEl(container, "a")));
+    run(() => h.setSelectedStyle({ textDecoration: "underline line-through" }));
+    const alphaSpan = within(nodeEl(container, "a") as HTMLElement).getByText("Alpha");
+    expect(alphaSpan.style.textDecoration).toBe("underline line-through");
+  });
 });

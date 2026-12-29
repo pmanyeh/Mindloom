@@ -85,6 +85,9 @@ interface ExportTreeNode {
   bg?: string;
   fg?: string;
   border?: string;
+  fontWeight?: string;
+  fontStyle?: string;
+  textDecoration?: string;
   note?: string;
   tags?: string[];
   icons?: string[];
@@ -110,10 +113,9 @@ function toExportNode(node: MapNode): ExportTreeNode {
   if (node.style?.background) out.bg = node.style.background;
   if (node.style?.color) out.fg = node.style.color;
   if (node.style?.border) out.border = node.style.border;
-  if (node.lineDash && node.lineDash !== "solid") out.lineDash = node.lineDash;
-  if (node.style?.background || node.style?.fill || node.style?.fillImage || node.style?.border) {
-    out.hasBox = true;
-  }
+  if (node.style?.fontWeight) out.fontWeight = node.style.fontWeight;
+  if (node.style?.fontStyle) out.fontStyle = node.style.fontStyle;
+  if (node.style?.textDecoration) out.textDecoration = node.style.textDecoration;
   if (node.note?.trim()) out.note = node.note;
   if (node.tags?.length) out.tags = node.tags;
   if (node.icons?.length) out.icons = node.icons;

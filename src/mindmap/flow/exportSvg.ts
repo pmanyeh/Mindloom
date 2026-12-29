@@ -91,12 +91,16 @@ function boxOf(rect: NodeRect): Box {
   return { cx: rect.x + rect.w / 2, cy: rect.y + rect.h / 2, w: rect.w, h: rect.h };
 }
 
-/** Parse a CSS border shorthand ("2px solid #e23") into width + colour. */
-function parseBorder(border: string | undefined): { width: number; color: string } | null {
+/** Parse a CSS border shorthand ("2px dashed #e23") into width + colour + optional SVG dasharray. */
+function parseBorder(
+  border: string | undefined,
+): { width: number; color: string; dash?: string } | null {
   if (!border) return null;
   const width = Number.parseFloat(border) || 2;
   const color = matchBorderColor(border);
-  return color ? { width, color } : null;
+  if (!color) return null;
+  const dash = border.includes("dashed") ? "6 4" : border.includes("dotted") ? "2 4" : undefined;
+  return { width, color, ...(dash ? { dash } : {}) };
 }
 
 /** A multi-line <text> centred vertically between top..bottom; left-aligned at x, or centred on x
@@ -649,7 +653,7 @@ export function buildFlowSvg(
           ? null
           : { width: 1.5, color: d.branchColor };
     const strokeAttr = border
-      ? ` stroke="${esc(border.color)}" stroke-width="${border.width}"`
+      ? ` stroke="${esc(border.color)}" stroke-width="${border.width}"${border.dash ? ` stroke-dasharray="${border.dash}"` : ""}`
       : "";
     const ins = isGeometric(shape) ? shapeInset(shape) : { left: 0, right: 0, top: 0, bottom: 0 };
     // Raised topic (#4): reference the shared drop-shadow filter on the card fill (canvas == export).

@@ -116,4 +116,38 @@ describe("FormatBar (docked MindManager-style format toolbar)", () => {
     expect(onStyle).not.toHaveBeenCalled();
     expect(ed.innerHTML).toContain("<b>Hello</b>");
   });
+
+  it("wires border line style (dashed/dotted/clear), Format Painter (once & locked), and Apply to level", () => {
+    const onStyle = vi.fn();
+    const onFormatPainter = vi.fn();
+    const onApplyStyleToLevel = vi.fn();
+    render(
+      <FormatBar
+        hasSelection
+        style={{ border: "2px dashed #e67e22" }}
+        branchColor="#e67e22"
+        onStyle={onStyle}
+        onBranchColor={vi.fn()}
+        formatPainterMode="locked"
+        onFormatPainter={onFormatPainter}
+        onApplyStyleToLevel={onApplyStyleToLevel}
+        infoOpen={false}
+        onToggleInfo={vi.fn()}
+      />,
+    );
+    const borderSelect = screen.getByRole("combobox", { name: "Border line style" });
+    fireEvent.change(borderSelect, { target: { value: "dotted" } });
+    expect(onStyle).toHaveBeenCalledWith({ border: "2px dotted #e67e22" });
+    fireEvent.change(borderSelect, { target: { value: "" } });
+    expect(onStyle).toHaveBeenCalledWith({ border: "" });
+
+    const painterBtn = screen.getByRole("button", { name: "Format Painter" });
+    fireEvent.click(painterBtn);
+    expect(onFormatPainter).toHaveBeenCalledWith(false);
+    fireEvent.doubleClick(painterBtn);
+    expect(onFormatPainter).toHaveBeenCalledWith(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply style to same level" }));
+    expect(onApplyStyleToLevel).toHaveBeenCalledTimes(1);
+  });
 });

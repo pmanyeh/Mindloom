@@ -1,4 +1,4 @@
-import type { Callout, CrossLink, MapNode, MindMapDoc } from "../../model/types";
+import type { Callout, CrossLink, MapNode, MindMapDoc, NodeStyle } from "../../model/types";
 import type { CopiedCallout } from "./calloutClipboard";
 import type { OpResult } from "./ops";
 
@@ -1010,4 +1010,114 @@ export function filterTreePositionChanges<C extends NodePosChangeLike>(
     }
   }
   return out;
+}
+
+/** Snapshot of a topic's visual formatting for Format Painter / Copy-Paste Format / Level apply. */
+export interface CopiedFormat {
+  style?: NodeStyle;
+  branchColor?: string;
+  lineDash?: "solid" | "dashed" | "dotted";
+}
+
+/** Extract a topic's (or callout's) copyable visual format. Returns null if `id` is missing. */
+export function extractNodeFormat(doc: MindMapDoc, id: string): CopiedFormat | null {
+  const node = findNodeOrCalloutAsMapNode(doc, id);
+  if (!node) return null;
+  return {
+    ...(node.style && Object.keys(node.style).length > 0
+      ? { style: structuredClone(node.style) }
+      : {}),
+    ...(node.branchColor ? { branchColor: node.branchColor } : {}),
+    ...(node.lineDash ? { lineDash: node.lineDash } : {}),
+  };
+}
+
+function writeFormatToTarget(
+  tgt: { style?: NodeStyle; branchColor?: string; lineDash?: "solid" | "dashed" | "dotted" },
+  fmt: CopiedFormat,
+  includeBranchColor: boolean,
+): void {
+  tgt.style =
+    fmt.style && Object.keys(fmt.style).length > 0 ? structuredClone(fmt.style) : undefined;
+  if (includeBranchColor) {
+    tgt.branchColor = fmt.branchColor || undefined;
+  }
+  tgt.lineDash = fmt.lineDash || undefined;
+}
+
+/** Apply a copied visual format onto one or more target topics (central tree, floating topics, or
+ *  callout nodes) in a single atomic Undo step. */
+export function applyCopiedFormat(
+  doc: MindMapDoc,
+  targetIds: readonly string[],
+  fmt: CopiedFormat,
+  includeBranchColor = true,
+): OpResult {
+  const unique = [...new Set(targetIds)];
+  if (unique.length === 0) return { doc };
+  const targetSet = new Set(unique);
+  const next = structuredClone(doc);
+  let touched = false;
+  const visitCallout = (c: Callout) => {
+    if (targetSet.has(c.id)) {
+      writeFormatToTarget(c, fmt, false);
+      touched = true;
+    }
+    for (const ch of c.children ?? []) visitNode(ch);
+    for (const nc of c.callouts ?? []) visitCallout(nc);
+  };
+  const visitNode = (n: MapNode) => {
+    if (targetSet.has(n.id)) {
+      writeFormatToTarget(n, fmt, includeBranchColor);
+      touched = true;
+    }
+    for (const ch of n.children) visitNode(ch);
+    for (const c of n.callouts ?? []) visitCallout(c);
+  };
+  visitNode(next.root);
+  for (const f of next.floatingTopics ?? []) visitNode(f);
+  return touched ? { doc: next } : { doc };
+}
+
+/** MindManager "Apply style to same level": copy `sourceId`'s node style & lineDash to every other
+ *  topic at the exact same hierarchy depth (preserving each branch's distinct palette colour). */
+export function applyFormatToSameLevel(doc: MindMapDoc, sourceId: string): OpResult {
+  const fmt = extractNodeFormat(doc, sourceId);
+  if (!fmt) return { doc };
+  let sourceDepth = -1;
+  const findDepth = (n: MapNode, depth: number): boolean => {
+    if (n.id === sourceId) {
+      sourceDepth = depth;
+      return true;
+    }
+    return n.children.some((c) => findDepth(c, depth + 1));
+  };
+  if (!findDepth(doc.root, 0)) {
+    for (const f of doc.floatingTopics ?? []) {
+      if (findDepth(f, 1)) break;
+    }
+  }
+  if (sourceDepth < 0) return { doc };
+  const peerIds: string[] = [];
+  const collectAtDepth = (n: MapNode, depth: number) => {
+    if (depth === sourceDepth) peerIds.push(n.id);
+    if (depth < sourceDepth) {
+      for (const c of n.children) collectAtDepth(c, depth + 1);
+    }
+  };
+  collectAtDepth(doc.root, 0);
+  for (const f of doc.floatingTopics ?? []) collectAtDepth(f, 1);
+  const targets = peerIds.filter((id) => id !== sourceId);
+  if (targets.length === 0) return { doc };
+  return applyCopiedFormat(doc, targets, fmt, false);
+}
+
+/** MindManager "Apply style to branch": copy `sourceId`'s node style & lineDash to all of its
+ *  descendants in a single Undo step. */
+export function applyFormatToBranch(doc: MindMapDoc, sourceId: string): OpResult {
+  const source = findNodeOrCalloutAsMapNode(doc, sourceId);
+  const fmt = extractNodeFormat(doc, sourceId);
+  if (!source || !fmt || source.children.length === 0) return { doc };
+  const descIds = collectSubtreeIds(source.children);
+  return applyCopiedFormat(doc, descIds, fmt, false);
 }

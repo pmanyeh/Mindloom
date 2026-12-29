@@ -637,15 +637,24 @@ export const INTERACTIVE_HTML_ENGINE = `
     });
 
     var fill = node.bg || (isRoot ? theme.rootBg : (filledMain ? branchCol : (underlineLeaf ? 'transparent' : theme.surfaceBg)));
-    var stroke = node.border || (isRoot ? theme.rootBorder : (filledMain ? branchCol : (underlineLeaf ? 'transparent' : branchCol)));
-    var sw = isRoot || filledMain ? 2 : (underlineLeaf ? 1 : 1.75);
-
-    g.appendChild(svgEl('rect', {
+    var bCol = null, bW = 0, bDash = '';
+    if (node.border) {
+      var cm = node.border.match(/#[0-9a-fA-F]{3,8}|rgba?\([^)]+\)/);
+      bCol = cm ? cm[0] : branchCol;
+      bW = parseFloat(node.border) || 2;
+      if (node.border.indexOf('dashed') !== -1) bDash = '6 4';
+      else if (node.border.indexOf('dotted') !== -1) bDash = '2 4';
+    }
+    var stroke = bCol || (isRoot ? theme.rootBorder : (filledMain ? branchCol : (underlineLeaf ? 'transparent' : branchCol)));
+    var sw = bW || (isRoot || filledMain ? 2 : (underlineLeaf ? 1 : 1.75));
+    var rectAttrs = {
       class: 'node-rect',
       width: node._w, height: node._h,
       rx: isRoot ? 14 : (filledMain ? 12 : 10), ry: isRoot ? 14 : (filledMain ? 12 : 10),
       fill: fill, stroke: stroke, 'stroke-width': sw
-    }));
+    };
+    if (bDash) rectAttrs['stroke-dasharray'] = bDash;
+    g.appendChild(svgEl('rect', rectAttrs));
 
     if (underlineLeaf) {
       g.appendChild(svgEl('line', {
@@ -657,13 +666,16 @@ export const INTERACTIVE_HTML_ENGINE = `
     var lineH = node._fs + 5.5;
     var textBlockH = node._lines.length * lineH;
     var topStart = (node._h - node._metaRow - textBlockH) / 2 + node._fs * 0.88;
-    var txt = svgEl('text', {
+    var txtAttrs = {
       class: 'node-text',
       x: 13, y: topStart,
       'font-size': node._fs,
       fill: node.fg || ((isRoot || filledMain) ? theme.rootColor : theme.text),
-      'font-weight': isRoot ? 700 : (filledMain ? 650 : 450)
-    });
+      'font-weight': node.fontWeight || (isRoot ? 700 : (filledMain ? 650 : 450))
+    };
+    if (node.fontStyle) txtAttrs['font-style'] = node.fontStyle;
+    if (node.textDecoration) txtAttrs['text-decoration'] = node.textDecoration;
+    var txt = svgEl('text', txtAttrs);
     for (var i = 0; i < node._lines.length; i++) {
       var tspan = svgEl('tspan', { x: 13, dy: i === 0 ? 0 : lineH });
       tspan.textContent = node._lines[i];

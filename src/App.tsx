@@ -375,6 +375,7 @@ export function App() {
   // Live undo/redo availability, reported up by the canvas, so the Row-1 buttons disable correctly (#8).
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
+  const [painterMode, setPainterMode] = useState<"off" | "once" | "locked">("off");
   // Panel open/close + Power-Filter + saved-filter presets (with their localStorage persistence) all
   // live in usePanels; App threads `panels` into <Toolbar> and `filter`/`savedFilters` into the
   // FilterPanel. Auto-numbering (`panels.numbered`) draws hierarchical outline numbers on the canvas.
@@ -1740,6 +1741,13 @@ export function App() {
               const ok = mapRef.current?.setSelectedBranchColor(color);
               if (!ok) showHint(t("hint.selectNodeForBranchColour"));
             }}
+            formatPainterMode={painterMode}
+            onFormatPainter={(locked) => {
+              mapRef.current?.startFormatPainter(locked);
+            }}
+            onApplyStyleToLevel={() => {
+              mapRef.current?.applyStyleToSameLevel();
+            }}
             infoOpen={panels.infoOpen}
             onToggleInfo={() => {
               if (panels.infoOpen) {
@@ -2366,6 +2374,7 @@ export function App() {
                     action: { label: t("cmd.undo"), run: () => mapRef.current?.undo() },
                   });
                 }}
+                onFormatPainterChange={setPainterMode}
                 onHint={showHint}
               />
               {/* First-run tips (#13) — overlays the canvas for a brand-new user; gone after the

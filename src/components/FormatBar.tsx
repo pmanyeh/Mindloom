@@ -1,5 +1,6 @@
 import { type MouseEvent as ReactMouseEvent, useEffect, useRef } from "react";
-import { t } from "../i18n";
+import { t } from "../i18n/registry";
+import "../mindmap/flow/messages";
 import type { NodeShape, NodeStyle } from "../model/types";
 import { type InlineTag, applyColor, toggleInline } from "../richTextCommands";
 import {
@@ -18,6 +19,9 @@ const hexOr = (v: string | undefined, fallback: string) =>
 
 const borderHex = (border: string | undefined): string | undefined =>
   border?.match(/#[0-9a-fA-F]{6}/)?.[0];
+
+const borderLineStyle = (border: string | undefined): "solid" | "dashed" | "dotted" =>
+  border?.includes("dashed") ? "dashed" : border?.includes("dotted") ? "dotted" : "solid";
 
 const SHAPE_OPTIONS: readonly { value: string; labelKey: Parameters<typeof t>[0] }[] = [
   { value: "", labelKey: "panel.shape" },
@@ -46,6 +50,12 @@ export interface FormatBarProps {
   branchColor?: string;
   onStyle: (patch: Partial<NodeStyle>) => void;
   onBranchColor: (color: string) => void;
+  /** Active Format Painter state ("off" | "once" | "locked"). */
+  formatPainterMode?: "off" | "once" | "locked";
+  /** Single-click = paint once; double-click = lock for multiple clicks. */
+  onFormatPainter?: (locked: boolean) => void;
+  /** Apply the selected topic's style to all peer topics at the same hierarchy level. */
+  onApplyStyleToLevel?: () => void;
   /** Open/toggle the right-hand Topic Info inspector for advanced style & metadata controls. */
   infoOpen: boolean;
   onToggleInfo: () => void;
@@ -117,6 +127,9 @@ export default function FormatBar({
   branchColor,
   onStyle,
   onBranchColor,
+  formatPainterMode = "off",
+  onFormatPainter,
+  onApplyStyleToLevel,
   infoOpen,
   onToggleInfo,
 }: FormatBarProps) {
@@ -216,8 +229,28 @@ export default function FormatBar({
         ariaLabel={t("panel.borderColour")}
         disabled={!hasSelection}
         value={hexOr(borderHex(s?.border), "#3f6fb0")}
-        onPick={(hex) => onStyle({ border: `2px solid ${hex}` })}
+        onPick={(hex) => onStyle({ border: `2px ${borderLineStyle(s?.border)} ${hex}` })}
       />
+      <select
+        className="mm-select mm-fmt-size"
+        aria-label={t("canvas.fmt.borderStyle")}
+        title={t("canvas.fmt.borderStyle")}
+        value={s?.border ? borderLineStyle(s.border) : ""}
+        disabled={!hasSelection}
+        onChange={(e) => {
+          const v = e.target.value as "" | "solid" | "dashed" | "dotted";
+          if (!v) onStyle({ border: "" });
+          else {
+            const col = hexOr(borderHex(s?.border), hexOr(branchColor, "#3f6fb0"));
+            onStyle({ border: `2px ${v} ${col}` });
+          }
+        }}
+      >
+        <option value="">─</option>
+        <option value="solid">{t("panel.solid")}</option>
+        <option value="dashed">{t("panel.dashed")}</option>
+        <option value="dotted">{t("panel.dotted")}</option>
+      </select>
       {s?.border ? (
         <button
           type="button"
@@ -398,6 +431,39 @@ export default function FormatBar({
       </div>
 
       <span className="mm-vdiv" />
+
+      {onFormatPainter ? (
+        <button
+          type="button"
+          className="mm-fmt-btn"
+          title={t("canvas.fmt.painterTitle")}
+          aria-label={t("canvas.fmt.painter")}
+          aria-pressed={formatPainterMode !== "off"}
+          data-active={formatPainterMode !== "off" || undefined}
+          disabled={!hasSelection && formatPainterMode === "off"}
+          onMouseDown={keepFocus}
+          onClick={() => onFormatPainter(false)}
+          onDoubleClick={() => onFormatPainter(true)}
+        >
+          {formatPainterMode === "locked"
+            ? `🖌 ${t("canvas.fmt.painter")} 🔒`
+            : `🖌 ${t("canvas.fmt.painter")}`}
+        </button>
+      ) : null}
+
+      {onApplyStyleToLevel ? (
+        <button
+          type="button"
+          className="mm-fmt-btn"
+          title={t("canvas.menu.applyStyleToLevel")}
+          aria-label={t("canvas.menu.applyStyleToLevel")}
+          disabled={!hasSelection}
+          onMouseDown={keepFocus}
+          onClick={onApplyStyleToLevel}
+        >
+          {t("canvas.fmt.applyLevel")}
+        </button>
+      ) : null}
 
       <button
         type="button"
