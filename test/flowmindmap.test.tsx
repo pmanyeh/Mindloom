@@ -2197,4 +2197,63 @@ describe("FlowMindMap canvas", () => {
     const alphaSpan = within(nodeEl(container, "a") as HTMLElement).getByText("Alpha");
     expect(alphaSpan.style.textDecoration).toBe("underline line-through");
   });
+
+  it("P7-B1: resizes and repositions topic images via canvas handle and context menu", () => {
+    const PNG_URL =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    const { container, ref, onChange } = mount({
+      schemaVersion: 1,
+      id: "img-ui",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            image: { url: PNG_URL, width: 200, height: 100 },
+            children: [],
+          },
+        ],
+      },
+    });
+    const h = ref.current as MindMapHandle;
+
+    // Select node "a" → corner resize handle appears → drag pointer to enlarge → commits once
+    run(() => fireEvent.click(nodeEl(container, "a")));
+    const handle = within(nodeEl(container, "a") as HTMLElement).getByRole("button", {
+      name: "Drag to resize image",
+    });
+    run(() => fireEvent.pointerDown(handle, { clientX: 200, clientY: 100, pointerId: 1 }));
+    run(() => fireEvent.pointerMove(handle, { clientX: 300, clientY: 150, pointerId: 1 }));
+    run(() => fireEvent.pointerUp(handle, { clientX: 300, clientY: 150, pointerId: 1 }));
+    const afterDrag = (onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].image;
+    expect(afterDrag?.width).toBeGreaterThan(250);
+    expect(afterDrag?.height).toBe(Math.round((afterDrag?.width ?? 0) / 2));
+
+    // Keyboard resize (+20px) on handle
+    const draggedW = afterDrag?.width ?? 0;
+    run(() => fireEvent.keyDown(handle, { key: "ArrowRight" }));
+    expect((onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].image?.width).toBe(
+      draggedW + 20,
+    );
+
+    // Right-click "a" → change image size preset, placement, and remove image
+    run(() => fireEvent.contextMenu(nodeEl(container, "a")));
+    run(() => fireEvent.click(within(openMenu() as HTMLElement).getByText("Large (360px)")));
+    expect((onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].image?.width).toBe(360);
+    run(() => fireEvent.contextMenu(nodeEl(container, "a")));
+    run(() => fireEvent.click(within(openMenu() as HTMLElement).getByText("Left of text")));
+    expect((onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].image?.position).toBe(
+      "left",
+    );
+    run(() => fireEvent.contextMenu(nodeEl(container, "a")));
+    run(() => fireEvent.click(within(openMenu() as HTMLElement).getByText("Remove topic image")));
+    expect((onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].image).toBeUndefined();
+
+    // setNodeImage works via handle too
+    run(() => expect(h.setNodeImage("a", { url: PNG_URL, width: 180, height: 90 })).toBe(true));
+    expect((onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].image?.width).toBe(180);
+  });
 });

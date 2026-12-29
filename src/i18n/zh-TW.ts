@@ -1039,6 +1039,23 @@ export const ZH_TW: Catalogue = {
   "cmd.mergeMap": "插入心智圖為分支：{title}",
   "cmd.copy-deep-link.map": "複製此心智圖的連結",
   "cmd.goTo": "跳至主題：{topic}",
+
+  // Topic image resize & placement (Phase 7 Batch 1)
+  "canvas.img.resizeHandle": "拖曳調整圖片大小",
+  "canvas.img.size": "圖片大小",
+  "canvas.img.small": "小",
+  "canvas.img.medium": "中",
+  "canvas.img.large": "大",
+  "canvas.img.xlarge": "特大",
+  "canvas.img.position": "圖片位置",
+  "canvas.img.posTop": "上方",
+  "canvas.img.posBottom": "下方",
+  "canvas.img.posLeft": "左側",
+  "canvas.img.posRight": "右側",
+  "canvas.img.remove": "移除圖片",
+  "app.imagePastedOntoTheSelected": "已將圖片貼上為子主題。",
+  "app.selectATopicFirstThen": "請先選取一個主題，再貼上圖片。",
+  "app.couldnTPasteThatImage": "無法貼上該圖片。",
 };
 
 registerMessages("zh-TW", ZH_TW);

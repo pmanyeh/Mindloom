@@ -207,12 +207,38 @@ export const INTERACTIVE_HTML_ENGINE = `
     if (node.icons && node.icons.length) prefix += node.icons.slice(0, 3).join('') + ' ';
     if (node.note) prefix += '📝 ';
     if (node.links && node.links.length) prefix += '🔗 ';
-    var lines = wrapLines(prefix + (node.topic || 'Untitled'), relDepth === 0 ? 28 : 30);
+    var rawTopic = (node.topic || '').trim();
+    var imageOnly = Boolean(node.image && node.image.url && !rawTopic && !prefix);
+    var lines = imageOnly ? [] : wrapLines(prefix + (rawTopic || 'Untitled'), relDepth === 0 ? 28 : 30);
     var maxU = 1;
     for (var i = 0; i < lines.length; i++) maxU = Math.max(maxU, strUnits(lines[i]));
     var w = Math.max(relDepth === 0 ? 104 : 68, Math.min(300, Math.round(maxU * (fs * 0.56) + 28)));
     var metaRow = (node.tags && node.tags.length) || (node.task && (node.task.priority || typeof node.task.progress === 'number')) ? 20 : 0;
     var h = Math.max(34, Math.round(lines.length * (fs + 5.5) + 14 + metaRow));
+    node._textW = w;
+    node._textH = h;
+    if (node.image && node.image.url) {
+      var iw = Math.min(800, Math.max(32, node.image.width || 120));
+      var ih = Math.min(800, Math.max(16, node.image.height || 120));
+      var pos = node.image.position || 'top';
+      node._imgW = iw;
+      node._imgH = ih;
+      node._imgPos = pos;
+      if (imageOnly) {
+        w = iw + 24;
+        h = ih + 16 + metaRow;
+      } else if (pos === 'left' || pos === 'right') {
+        w = w + iw + 10;
+        h = Math.max(h, ih + 16);
+      } else {
+        w = Math.max(w, iw + 24);
+        h = h + ih + 8;
+      }
+    } else {
+      node._imgW = 0;
+      node._imgH = 0;
+      node._imgPos = '';
+    }
     node._lines = lines;
     node._fs = fs;
     node._w = w;
@@ -666,23 +692,50 @@ export const INTERACTIVE_HTML_ENGINE = `
 
     var lineH = node._fs + 5.5;
     var textBlockH = node._lines.length * lineH;
-    var topStart = (node._h - node._metaRow - textBlockH) / 2 + node._fs * 0.88;
-    var txtAttrs = {
-      class: 'node-text',
-      x: 13, y: topStart,
-      'font-size': node._fs,
-      fill: node.fg || ((isRoot || filledMain) ? theme.rootColor : theme.text),
-      'font-weight': node.fontWeight || (isRoot ? 700 : (filledMain ? 650 : 450))
-    };
-    if (node.fontStyle) txtAttrs['font-style'] = node.fontStyle;
-    if (node.textDecoration) txtAttrs['text-decoration'] = node.textDecoration;
-    var txt = svgEl('text', txtAttrs);
-    for (var i = 0; i < node._lines.length; i++) {
-      var tspan = svgEl('tspan', { x: 13, dy: i === 0 ? 0 : lineH });
-      tspan.textContent = node._lines[i];
-      txt.appendChild(tspan);
+    var textX = 13;
+    var textTopOff = 0;
+    var textAvailH = node._h - node._metaRow;
+    if (node.image && node.image.url && node._imgW > 0) {
+      var imgX = (node._w - node._imgW) / 2;
+      var imgY = node._lines.length === 0 ? (node._h - node._metaRow - node._imgH) / 2 : 8;
+      if (node._lines.length > 0 && node._imgPos === 'bottom') {
+        imgY = node._h - node._metaRow - node._imgH - 8;
+        textAvailH = Math.max(textBlockH + 8, imgY);
+      } else if (node._lines.length > 0 && node._imgPos === 'left') {
+        imgX = 10;
+        imgY = (node._h - node._imgH) / 2;
+        textX = imgX + node._imgW + 10;
+      } else if (node._lines.length > 0 && node._imgPos === 'right') {
+        imgX = node._w - node._imgW - 10;
+        imgY = (node._h - node._imgH) / 2;
+      } else if (node._lines.length > 0) {
+        textTopOff = imgY + node._imgH + 4;
+        textAvailH = Math.max(textBlockH + 8, node._h - node._metaRow - textTopOff);
+      }
+      g.appendChild(svgEl('image', {
+        x: r2(imgX), y: r2(imgY), width: node._imgW, height: node._imgH,
+        href: node.image.url, preserveAspectRatio: 'xMidYMid meet'
+      }));
     }
-    g.appendChild(txt);
+    if (node._lines.length > 0) {
+      var topStart = textTopOff + (textAvailH - textBlockH) / 2 + node._fs * 0.88;
+      var txtAttrs = {
+        class: 'node-text',
+        x: textX, y: topStart,
+        'font-size': node._fs,
+        fill: node.fg || ((isRoot || filledMain) ? theme.rootColor : theme.text),
+        'font-weight': node.fontWeight || (isRoot ? 700 : (filledMain ? 650 : 450))
+      };
+      if (node.fontStyle) txtAttrs['font-style'] = node.fontStyle;
+      if (node.textDecoration) txtAttrs['text-decoration'] = node.textDecoration;
+      var txt = svgEl('text', txtAttrs);
+      for (var i = 0; i < node._lines.length; i++) {
+        var tspan = svgEl('tspan', { x: textX, dy: i === 0 ? 0 : lineH });
+        tspan.textContent = node._lines[i];
+        txt.appendChild(tspan);
+      }
+      g.appendChild(txt);
+    }
 
     // Compact metadata chips (task priority/progress + up to 2 tags)
     if (node._metaRow) {

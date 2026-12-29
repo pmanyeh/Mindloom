@@ -92,6 +92,12 @@ interface ExportTreeNode {
   tags?: string[];
   icons?: string[];
   links?: string[];
+  image?: {
+    url: string;
+    width: number;
+    height: number;
+    position?: "top" | "bottom" | "left" | "right";
+  };
   task?: TaskInfo;
   callouts?: ExportCallout[];
   children: ExportTreeNode[];
@@ -119,6 +125,16 @@ function toExportNode(node: MapNode): ExportTreeNode {
   if (node.note?.trim()) out.note = node.note;
   if (node.tags?.length) out.tags = node.tags;
   if (node.icons?.length) out.icons = node.icons;
+  if (node.image?.url && /^data:image\//i.test(node.image.url)) {
+    out.image = {
+      url: node.image.url,
+      width: Math.min(800, Math.max(32, Math.round(node.image.width ?? 120))),
+      height: Math.min(800, Math.max(16, Math.round(node.image.height ?? 120))),
+      ...(node.image.position && node.image.position !== "top"
+        ? { position: node.image.position }
+        : {}),
+    };
+  }
   const links = collectSafeLinks(node);
   if (links.length) out.links = links;
   if (node.task) out.task = node.task;

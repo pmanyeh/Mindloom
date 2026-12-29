@@ -1,6 +1,7 @@
 import { hierarchy, tree } from "d3-hierarchy";
 import type { TopicSpacing } from "../../model/types";
 import type { LayoutKind } from "../contract";
+import { clampImageSize } from "./calloutTree";
 import { levelFontSize } from "./style";
 import { widthUnits, wrapText } from "./text";
 import type { FlowEdge, TopicNode } from "./types";
@@ -59,12 +60,25 @@ export function estimateSizeOf(nodes: TopicNode[]): SizeOf {
     // Reserve height for the WRAPPED line count (the box wraps at ~width), not just the explicit
     // newlines — so a long single-line topic that wraps on screen doesn't overflow its reserved box.
     const wrapped = wrapText(d.topic, Math.max(16, width - 30), fs);
-    const height =
-      (d.image ? 130 : 0) +
-      markerRow +
-      wrapped.length * (fs * 1.25) +
-      16 +
-      (d.tags?.length ? 22 : 0);
+    const textHeight = markerRow + wrapped.length * (fs * 1.25) + 16 + (d.tags?.length ? 22 : 0);
+    let height = textHeight;
+    if (d.image) {
+      const img = clampImageSize(d.image.width, d.image.height);
+      const imageOnly = !d.topic.trim() && !d.icons?.length && !d.tags?.length;
+      if (imageOnly) {
+        width = img.width + 24;
+        height = img.height + 16;
+      } else {
+        const pos = d.image.position ?? "top";
+        if (pos === "left" || pos === "right") {
+          width = width + img.width + 12;
+          height = Math.max(textHeight, img.height + 16);
+        } else {
+          width = Math.max(width, img.width + 24);
+          height = textHeight + img.height + 8;
+        }
+      }
+    }
     const size = { width, height };
     cache.set(id, size);
     return size;

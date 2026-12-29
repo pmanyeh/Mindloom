@@ -49,18 +49,20 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("useClipboardImagePaste", () => {
-  it("pastes a clipboard image onto the selected topic", async () => {
-    const setSelectedImage = vi.fn(() => true);
-    const { showHint } = setup(true, { setSelectedImage });
+  it("pastes a clipboard image as a new child topic under the selected topic", async () => {
+    const addSubtreeToSelected = vi.fn(() => true);
+    const { showHint } = setup(true, { addSubtreeToSelected });
     pasteImage();
     await flush();
     expect(image.fileToMapImage).toHaveBeenCalledOnce();
-    expect(setSelectedImage).toHaveBeenCalledWith({ url: "data:image/png;base64,AA==" });
+    expect(addSubtreeToSelected).toHaveBeenCalledWith([
+      { id: "img", topic: "", image: { url: "data:image/png;base64,AA==" }, children: [] },
+    ]);
     expect(showHint).toHaveBeenCalledWith("Image pasted onto the selected topic.");
   });
 
   it("hints to select a topic first when nothing is selected", async () => {
-    const { showHint } = setup(true, { setSelectedImage: () => false });
+    const { showHint } = setup(true, { addSubtreeToSelected: () => false });
     pasteImage();
     await flush();
     expect(showHint).toHaveBeenCalledWith("Select a topic first, then paste an image.");
@@ -70,17 +72,17 @@ describe("useClipboardImagePaste", () => {
     const input = document.createElement("input");
     document.body.append(input);
     input.focus();
-    const setSelectedImage = vi.fn(() => true);
-    setup(true, { setSelectedImage });
+    const addSubtreeToSelected = vi.fn(() => true);
+    setup(true, { addSubtreeToSelected });
     pasteImage();
     await flush();
     expect(image.fileToMapImage).not.toHaveBeenCalled();
-    expect(setSelectedImage).not.toHaveBeenCalled();
+    expect(addSubtreeToSelected).not.toHaveBeenCalled();
   });
 
   it("attaches no listener when disabled", async () => {
-    const setSelectedImage = vi.fn(() => true);
-    setup(false, { setSelectedImage });
+    const addSubtreeToSelected = vi.fn(() => true);
+    setup(false, { addSubtreeToSelected });
     pasteImage();
     await flush();
     expect(image.fileToMapImage).not.toHaveBeenCalled();

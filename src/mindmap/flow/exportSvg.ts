@@ -8,7 +8,7 @@ import type { LayoutKind } from "../contract";
 import { arrowHeadPath } from "./arrowhead";
 import { backdropGeometry } from "./backdrop";
 import { type BraceGroup, braceGeometry, bracePath } from "./brace";
-import { collectCalloutSubtreeIds, walkAllCallouts } from "./calloutTree";
+import { clampImageSize, collectCalloutSubtreeIds, walkAllCallouts } from "./calloutTree";
 import { canvasShapeGeometry } from "./canvasShapes";
 import {
   type AttachSide,
@@ -689,25 +689,44 @@ export function buildFlowSvg(
     }
 
     let textTop = r.y + ins.top;
+    let textBottom = r.y + r.h - ins.bottom;
+    let textLeft = r.x + ins.left;
+    let textRight = r.x + r.w - ins.right;
     if (d.image) {
-      // Clamp to the same caps the canvas uses (max 200×140, and never wider than the box) so the
-      // image renders at the same size on screen and in the export (canvas == export).
-      const iw = Math.min(d.image.width ?? 120, 200, r.w - 2 * pad);
-      const ih = Math.min(d.image.height ?? 120, 140);
+      const clamped = clampImageSize(d.image.width, d.image.height);
+      const pos = d.image.position ?? "top";
+      const iw = Math.min(clamped.width, Math.max(16, r.w - 2 * pad));
+      const ih = Math.min(clamped.height, Math.max(16, r.h - 2 * pad));
+      let ix = r.x + (r.w - iw) / 2;
+      let iy = r.y + pad;
+      if (pos === "bottom") {
+        iy = r.y + r.h - pad - ih;
+        textBottom = Math.min(textBottom, iy - 4);
+      } else if (pos === "left") {
+        ix = r.x + pad;
+        iy = r.y + (r.h - ih) / 2;
+        textLeft = ix + iw + 8;
+      } else if (pos === "right") {
+        ix = r.x + r.w - pad - iw;
+        iy = r.y + (r.h - ih) / 2;
+        textRight = ix - 8;
+      } else {
+        textTop = iy + ih + 4;
+      }
       parts.push(
-        `<image x="${r2(r.x + pad)}" y="${r2(r.y + pad)}" width="${r2(iw)}" height="${r2(ih)}" href="${esc(d.image.url)}" preserveAspectRatio="xMidYMid meet"/>`,
+        `<image x="${r2(ix)}" y="${r2(iy)}" width="${r2(iw)}" height="${r2(ih)}" href="${esc(d.image.url)}" preserveAspectRatio="xMidYMid meet"/>`,
       );
-      textTop = r.y + pad + ih;
     }
 
     // Markers as fixed-size tiles in a centred row above the title (matches the canvas marker row →
     // canvas == export): vector markers draw as <image>, an emoji / unknown marker draws as its glyph
     // in the SAME row (it used to fall into the title text — a placement + sizing mismatch).
+    const textMidX = (textLeft + textRight) / 2;
     const markers = d.icons ?? [];
     if (markers.length) {
       const stride = 16;
       const rowW = markers.length * stride - 2;
-      let mx = r.x + r.w / 2 - rowW / 2;
+      let mx = textMidX - rowW / 2;
       for (const ic of markers) {
         const url = markerImage(ic);
         if (url) {
@@ -741,7 +760,7 @@ export function buildFlowSvg(
     // Underline leaves use a tighter 8px horizontal padding on the canvas (vs PAD=12); match it so the
     // wrap width is the same and a leaf label doesn't break a line earlier in the export.
     const hpad = underlineLeaf ? 8 : pad;
-    const contentW = Math.max(16, r.w - 2 * hpad - ins.left - ins.right);
+    const contentW = Math.max(16, textRight - textLeft - 2 * hpad);
     const lines = wrapText(d.topic, contentW, fontSize);
     // The outline number prefixes the title, drawn de-emphasised via textBlock (markers — incl. emoji
     // — now all draw in the marker row above, so they no longer prefix the title text).
@@ -758,9 +777,9 @@ export function buildFlowSvg(
       parts.push(
         textBlock(
           nonEmpty,
-          r.x + r.w / 2,
+          textMidX,
           textTop,
-          r.y + r.h - pieReserve - ins.bottom,
+          textBottom - pieReserve,
           fontSize,
           textColor,
           d.isRoot ? "700" : (st?.fontWeight ?? (filledMain ? "600" : undefined)),

@@ -125,8 +125,12 @@ import {
   removeInCallout,
   renameInCallout,
   reparentCalloutHost,
+  resizeImageAny,
   reverseLink,
+  scaleImageToWidth,
   setCalloutColorById,
+  setImageAny,
+  setImagePositionAny,
   setLinkHandles,
   setTopicSpacing,
   toggleCollapseInCallout,
@@ -231,7 +235,6 @@ import {
   setFreeform,
   setHyperlink,
   setIcons,
-  setImage,
   setLegend,
   setLineDash,
   setLineJumps,
@@ -1848,6 +1851,10 @@ function FlowInner({
       // node id so an entire drag collapses into ONE undo step (like a slider spree, S4).
       setWrapWidth: (id: string, maxWidth: string) =>
         apply(mergeStyleAny(docRef.current, id, { maxWidth }), false, false, `wrap:${id}`),
+      resizeImage: (id: string, width: number, height: number) => {
+        measuredCacheRef.current.delete(id);
+        apply(resizeImageAny(docRef.current, id, width, height), false, false, `img:${id}`);
+      },
       // Follow a node's hyperlink: jump within the map (#node=), open another map (#map=), or
       // open an external URL in a new tab. Dangerous schemes are refused (the app-wide XSS guard).
       openLink: (url: string) => {
@@ -2972,12 +2979,17 @@ function FlowInner({
         setViewport(vp, { duration: reducedMotionRef.current ? 0 : motion.dur.viewport }),
       focusNode: focusNodeById,
       frameBranch,
-      setSelectedImage: (image) => withSelected((id) => apply(setImage(docRef.current, id, image))),
+      setSelectedImage: (image) =>
+        withSelected((id) => {
+          measuredCacheRef.current.delete(id);
+          apply(setImageAny(docRef.current, id, image));
+        }),
       // Id-based variants for the drag-a-file-onto-a-topic path (the target is the dropped-on node,
-      // not necessarily the selected one). Return false if the node no longer exists.
+      // not necessarily the selected one). Supports main tree, floating, and Callout topics.
       setNodeImage: (id, image) => {
-        if (!findNode(docRef.current, id)) return false;
-        apply(setImage(docRef.current, id, image));
+        if (!findNodeOrCalloutAsMapNode(docRef.current, id)) return false;
+        measuredCacheRef.current.delete(id);
+        apply(setImageAny(docRef.current, id, image));
         return true;
       },
       addNodeAttachment: (id, attachment) => {
@@ -4636,6 +4648,88 @@ function FlowInner({
                           );
                         })}
                       </div>
+                      {(() => {
+                        const curImg = findNodeOrCalloutAsMapNode(docRef.current, id)?.image;
+                        if (!curImg) return null;
+                        const curPos = curImg.position ?? "top";
+                        return (
+                          <>
+                            <MenuLabel>{t("canvas.img.size")}</MenuLabel>
+                            <div className="mm-menu-row">
+                              {(
+                                [
+                                  [120, t("canvas.img.small")],
+                                  [220, t("canvas.img.medium")],
+                                  [360, t("canvas.img.large")],
+                                  [520, t("canvas.img.xlarge")],
+                                ] as const
+                              ).map(([w, lbl]) => {
+                                const on = Math.abs((curImg.width ?? 120) - w) <= 12;
+                                return (
+                                  <button
+                                    key={w}
+                                    type="button"
+                                    className="mm-menu-chip"
+                                    aria-pressed={on}
+                                    data-on={on || undefined}
+                                    onClick={() => {
+                                      const scaled = scaleImageToWidth(curImg, w);
+                                      measuredCacheRef.current.delete(id);
+                                      apply(
+                                        resizeImageAny(
+                                          docRef.current,
+                                          id,
+                                          scaled.width ?? w,
+                                          scaled.height ?? w,
+                                        ),
+                                      );
+                                    }}
+                                  >
+                                    {lbl}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <MenuLabel>{t("canvas.img.position")}</MenuLabel>
+                            <div className="mm-menu-row">
+                              {(
+                                [
+                                  ["top", t("canvas.img.posTop")],
+                                  ["bottom", t("canvas.img.posBottom")],
+                                  ["left", t("canvas.img.posLeft")],
+                                  ["right", t("canvas.img.posRight")],
+                                ] as const
+                              ).map(([pos, lbl]) => {
+                                const on = curPos === pos;
+                                return (
+                                  <button
+                                    key={pos}
+                                    type="button"
+                                    className="mm-menu-chip"
+                                    aria-pressed={on}
+                                    data-on={on || undefined}
+                                    onClick={() => {
+                                      measuredCacheRef.current.delete(id);
+                                      apply(setImagePositionAny(docRef.current, id, pos));
+                                    }}
+                                  >
+                                    {lbl}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <MenuItem
+                              danger
+                              onSelect={() => {
+                                measuredCacheRef.current.delete(id);
+                                apply(setImageAny(docRef.current, id, undefined));
+                              }}
+                            >
+                              {t("canvas.img.remove")}
+                            </MenuItem>
+                          </>
+                        );
+                      })()}
                       {/* Roll-up (mirror another map) — bind this topic to a source map so its children
                         mirror that map; shown only when the library has other maps (I11). */}
                       {libraryMaps.length > 0 ? (

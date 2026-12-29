@@ -45,6 +45,8 @@ export interface EditingApi {
    *  a CSS length ("220px") or "" for None — the same string the inspector's Wrap slider writes. The
    *  whole drag coalesces into a single undo step. */
   setWrapWidth: (id: string, maxWidth: string) => void;
+  /** Resize an existing topic image from the on-canvas corner drag handle (single undo step). */
+  resizeImage: (id: string, width: number, height: number) => void;
   /** Follow a node's hyperlink: jump to a topic (#node=), open a map (#map=), or open a URL. */
   openLink: (url: string) => void;
   /** Advance a node's task completion one quarter-step (clicking its on-canvas pie), looping at 100%. */

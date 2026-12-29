@@ -30,7 +30,9 @@ export function useClipboardImagePaste(
       if (isEditableElement(document.activeElement)) return;
       const data = e.clipboardData;
       if (!data) return;
-      // Image first (a screenshot / copied picture): drop it onto the selected topic.
+      // Image first (a screenshot / copied picture): paste as a new image child topic under the selection
+      // (MindManager-style, consistent with pasting text or copied branches, so repeated Ctrl+V adds
+      // sibling image children without overwriting the parent topic).
       const item = [...(data.items ?? [])].find((i) => i.type.startsWith("image/"));
       const file = item?.getAsFile();
       if (file) {
@@ -38,7 +40,9 @@ export function useClipboardImagePaste(
         (async () => {
           try {
             const image = await fileToMapImage(file);
-            const ok = mapRef.current?.setSelectedImage(image);
+            const ok = mapRef.current?.addSubtreeToSelected([
+              { id: "img", topic: "", image, children: [] },
+            ]);
             showHint(ok ? t("app.imagePastedOntoTheSelected") : t("app.selectATopicFirstThen"));
           } catch (err) {
             showHint(err instanceof Error ? err.message : t("app.couldnTPasteThatImage"));

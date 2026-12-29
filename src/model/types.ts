@@ -63,10 +63,14 @@ export interface NodeStyle {
   shadow?: boolean;
 }
 
+export type ImagePosition = "top" | "bottom" | "left" | "right";
+
 export interface MapImage {
   url: string;
   width?: number;
   height?: number;
+  /** Placement relative to the topic text; absent = "top". Lossless in .json, mapped in .mmap. */
+  position?: ImagePosition;
 }
 
 /** A file attached to a topic, stored inline as a data URL so maps stay offline + portable. */

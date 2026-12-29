@@ -1004,7 +1004,7 @@ describe("flow exportSvg — canvas == export parity (wrap, callouts, indicators
     expect(out).toMatch(/>2<\/text>/); // two hidden subtopics
   });
 
-  it("clamps an oversized topic image to 200×140 in the export (matches the canvas cap)", () => {
+  it("clamps an oversized topic image to 800px display max in the export (matches the canvas cap)", () => {
     const d: MindMapDoc = {
       schemaVersion: 1,
       id: "img",
@@ -1013,12 +1013,12 @@ describe("flow exportSvg — canvas == export parity (wrap, callouts, indicators
         id: "r",
         topic: "R",
         children: [
-          { id: "a", topic: "A", image: { url: PNG, width: 600, height: 400 }, children: [] },
+          { id: "a", topic: "A", image: { url: PNG, width: 1600, height: 800 }, children: [] },
         ],
       },
     };
-    const out = buildFlowSvg(d, rr("a", 240, 180), palette, cssVar);
-    expect(out).toMatch(/<image x="[\d.]+" y="[\d.]+" width="200" height="140"/);
+    const out = buildFlowSvg(d, rr("a", 860, 480), palette, cssVar);
+    expect(out).toMatch(/<image x="[\d.]+" y="[\d.]+" width="800" height="400"/);
   });
 });
 

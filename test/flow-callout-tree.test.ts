@@ -13,6 +13,7 @@ import {
   applyFormatToBranch,
   applyFormatToSameLevel,
   calloutToMapNodeFresh,
+  clampImageSize,
   clearFloatingPos,
   collectCalloutSubtreeIds,
   collectSubtreeIds,
@@ -42,8 +43,12 @@ import {
   removeInCallout,
   renameInCallout,
   reparentCalloutHost,
+  resizeImageAny,
   reverseLink,
+  scaleImageToWidth,
   setCalloutColorById,
+  setImageAny,
+  setImagePositionAny,
   setLinkHandles,
   setTopicSpacing,
   toggleCollapseInCallout,
@@ -1126,5 +1131,114 @@ describe("callout topic projection, layout, SVG export, and interactive HTML5 ex
     expect(project(dashedFloat).edges.find((e) => e.id === "e:f:f1")?.data?.dash).toBe("dashed");
     const solidF1 = setLineDash(dashedFloat, "f1", "solid").doc;
     expect(solidF1.floatingTopics?.[0].children[0].lineDash).toBe("solid");
+  });
+
+  it("P7-B1: supports topic image resize, placement, Callout images, SVG/MMAP/HTML5 export", () => {
+    // 1x1 transparent PNG data URL
+    const PNG_URL =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    expect(clampImageSize(1600, 800)).toEqual({ width: 800, height: 400 });
+    expect(clampImageSize(400, 1600)).toEqual({ width: 200, height: 800 });
+    expect(clampImageSize(10, 10)).toEqual({ width: 32, height: 16 });
+    expect(scaleImageToWidth({ url: PNG_URL, width: 200, height: 100 }, 420)).toEqual({
+      url: PNG_URL,
+      width: 420,
+      height: 210,
+    });
+    expect(scaleImageToWidth({ url: PNG_URL, width: 100, height: 300 }, 400)).toEqual({
+      url: PNG_URL,
+      width: 267,
+      height: 800,
+    });
+
+    const doc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "p7-b1",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            callouts: [{ id: "co1", text: "Note", dx: 0, dy: -40 }],
+            children: [],
+          },
+          { id: "b", topic: "Beta", children: [] },
+        ],
+      },
+      floatingTopics: [{ id: "f", topic: "Float", children: [] }],
+    };
+
+    // Set, resize, and reposition image on main, floating, and Callout topics
+    let cur = setImageAny(doc, "a", { url: PNG_URL, width: 200, height: 100 }).doc;
+    cur = resizeImageAny(cur, "a", 420, 210).doc;
+    expect(cur.root.children[0].image).toEqual({ url: PNG_URL, width: 420, height: 210 });
+    expect(resizeImageAny(cur, "a", 420, 210).doc).toBe(cur); // no-op
+    expect(resizeImageAny(cur, "b", 300, 150).doc).toBe(cur); // no image
+
+    cur = setImagePositionAny(cur, "a", "left").doc;
+    expect(cur.root.children[0].image?.position).toBe("left");
+    expect(setImagePositionAny(cur, "a", "left").doc).toBe(cur); // no-op
+
+    cur = setImageAny(cur, "co1", { url: PNG_URL, width: 160, height: 80 }).doc;
+    cur = resizeImageAny(cur, "co1", 260, 130).doc;
+    cur = setImagePositionAny(cur, "co1", "bottom").doc;
+    expect(cur.root.children[0].callouts?.[0].image).toEqual({
+      url: PNG_URL,
+      width: 260,
+      height: 130,
+      position: "bottom",
+    });
+
+    cur = setImageAny(cur, "f", { url: PNG_URL, width: 180, height: 90 }).doc;
+    cur = setImagePositionAny(cur, "f", "right").doc;
+    expect(cur.floatingTopics?.[0].image?.position).toBe("right");
+
+    // Layout estimate expands dynamically for enlarged images (both side and vertical placements)
+    const projSide = project(cur);
+    const szSide = estimateSizeOf(projSide.nodes)("a");
+    expect(szSide.width).toBeGreaterThan(450);
+    expect(szSide.height).toBeGreaterThanOrEqual(220);
+
+    const curTop = setImagePositionAny(cur, "a", "top").doc;
+    expect(curTop.root.children[0].image?.position).toBeUndefined();
+    const szTop = estimateSizeOf(project(curTop).nodes)("a");
+    expect(szTop.width).toBeGreaterThanOrEqual(444);
+    expect(szTop.height).toBeGreaterThan(230);
+
+    // SVG export honours >200x140 dimensions and placement without old clamp
+    const rects = new Map([
+      ["r", { x: 0, y: 0, w: 80, h: 36 }],
+      ["a", { x: 140, y: 0, w: 540, h: 250 }],
+      ["b", { x: 140, y: 280, w: 80, h: 36 }],
+      ["co1", { x: 140, y: -180, w: 300, h: 180 }],
+      ["f", { x: 500, y: 300, w: 300, h: 120 }],
+    ]);
+    const svg = buildFlowSvg(cur, rects, ["#e67e22", "#2563eb"], {
+      "--main-bgcolor": "#ffffff",
+      "--bgcolor": "#ffffff",
+      "--color": "#111111",
+      "--root-bgcolor": "#224466",
+      "--root-color": "#ffffff",
+      "--line-color": "#cbd5e1",
+      "--selected": "#2563eb",
+    });
+    expect(svg).toContain('width="420" height="210"');
+    expect(svg).toContain('width="260" height="130"');
+
+    // Interactive HTML5 exports topic images with size and placement
+    const html = buildInteractiveHtml(cur);
+    expect(html).toContain('"width":420,"height":210,"position":"left"');
+
+    // MMAP round-trip preserves enlarged 420x210 size (no 280px shrinkage)
+    const rt = parseMmap(toMmap(cur)).doc;
+    expect(rt.root.children[0].image?.width).toBe(420);
+    expect(rt.root.children[0].image?.height).toBe(210);
+
+    // Remove image cleanly
+    const removed = setImageAny(cur, "a", undefined).doc;
+    expect(removed.root.children[0].image).toBeUndefined();
   });
 });

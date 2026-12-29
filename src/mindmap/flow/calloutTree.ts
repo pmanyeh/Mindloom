@@ -1,6 +1,8 @@
 import type {
   Callout,
   CrossLink,
+  ImagePosition,
+  MapImage,
   MapNode,
   MindMapDoc,
   NodeStyle,
@@ -1135,5 +1137,133 @@ export function setTopicSpacing(doc: MindMapDoc, spacing: TopicSpacing): OpResul
   if (doc.meta?.topicSpacing === nextVal) return { doc };
   const next = structuredClone(doc);
   next.meta = { ...(next.meta ?? {}), topicSpacing: nextVal };
+  return { doc: next };
+}
+
+// ---------------------------------------------------------------------------
+// Topic image sizing, resizing & placement helpers (Phase 7 Batch 1)
+// ---------------------------------------------------------------------------
+
+export const IMAGE_MIN_PX = 32;
+export const IMAGE_MAX_PX = 800;
+
+/** Clamp stored image display dimensions to [IMAGE_MIN_PX..IMAGE_MAX_PX] while preserving aspect ratio. */
+export function clampImageSize(width?: number, height?: number): { width: number; height: number } {
+  let w = Number.isFinite(width) && (width ?? 0) > 0 ? Math.round(width as number) : 120;
+  let h = Number.isFinite(height) && (height ?? 0) > 0 ? Math.round(height as number) : 120;
+  if (w > IMAGE_MAX_PX) {
+    h = Math.max(16, Math.round(h * (IMAGE_MAX_PX / w)));
+    w = IMAGE_MAX_PX;
+  }
+  if (h > IMAGE_MAX_PX) {
+    w = Math.max(16, Math.round(w * (IMAGE_MAX_PX / h)));
+    h = IMAGE_MAX_PX;
+  }
+  return {
+    width: Math.max(IMAGE_MIN_PX, w),
+    height: Math.max(16, h),
+  };
+}
+
+/** Proportionally scale `image` to a target width, clamped cleanly inside [IMAGE_MIN_PX..IMAGE_MAX_PX]. */
+export function scaleImageToWidth(image: MapImage, targetWidth: number): MapImage {
+  const cur = clampImageSize(image.width, image.height);
+  const ratio = cur.height / cur.width;
+  let w = Math.min(IMAGE_MAX_PX, Math.max(IMAGE_MIN_PX, Math.round(targetWidth)));
+  let h = Math.max(16, Math.round(w * ratio));
+  if (h > IMAGE_MAX_PX) {
+    h = IMAGE_MAX_PX;
+    w = Math.max(IMAGE_MIN_PX, Math.round(h / ratio));
+  }
+  return { ...image, width: w, height: h };
+}
+
+/** Set or remove a topic image on ANY node (main tree, floating subtree, or Callout topic). */
+export function setImageAny(doc: MindMapDoc, id: string, image: MapImage | undefined): OpResult {
+  if (locateInCallouts(doc, id)) {
+    return mutateCalloutTarget(doc, id, (t) => {
+      t.image = image;
+      return true;
+    });
+  }
+  const next = structuredClone(doc);
+  const find = (n: MapNode): MapNode | null => {
+    if (n.id === id) return n;
+    for (const c of n.children) {
+      const hit = find(c);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const node =
+    find(next.root) ?? (next.floatingTopics ?? []).map(find).find((x) => x !== null) ?? null;
+  if (!node) return { doc };
+  node.image = image;
+  return { doc: next };
+}
+
+/** Resize an existing topic image (works on main, floating, and Callout topics). */
+export function resizeImageAny(
+  doc: MindMapDoc,
+  id: string,
+  width: number,
+  height: number,
+): OpResult {
+  const clamped = clampImageSize(width, height);
+  const applyResize = (cur?: MapImage): MapImage | undefined =>
+    cur ? { ...cur, width: clamped.width, height: clamped.height } : undefined;
+  if (locateInCallouts(doc, id)) {
+    return mutateCalloutTarget(doc, id, (t) => {
+      if (!t.image || (t.image.width === clamped.width && t.image.height === clamped.height)) {
+        return false;
+      }
+      t.image = applyResize(t.image);
+      return true;
+    });
+  }
+  const next = structuredClone(doc);
+  const find = (n: MapNode): MapNode | null => {
+    if (n.id === id) return n;
+    for (const c of n.children) {
+      const hit = find(c);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const node =
+    find(next.root) ?? (next.floatingTopics ?? []).map(find).find((x) => x !== null) ?? null;
+  if (!node?.image) return { doc };
+  if (node.image.width === clamped.width && node.image.height === clamped.height) return { doc };
+  node.image = applyResize(node.image);
+  return { doc: next };
+}
+
+/** Set an existing topic image's placement relative to the text ("top" clears the override). */
+export function setImagePositionAny(
+  doc: MindMapDoc,
+  id: string,
+  position: ImagePosition,
+): OpResult {
+  const nextPos = position === "top" ? undefined : position;
+  if (locateInCallouts(doc, id)) {
+    return mutateCalloutTarget(doc, id, (t) => {
+      if (!t.image || t.image.position === nextPos) return false;
+      t.image = { ...t.image, position: nextPos };
+      return true;
+    });
+  }
+  const next = structuredClone(doc);
+  const find = (n: MapNode): MapNode | null => {
+    if (n.id === id) return n;
+    for (const c of n.children) {
+      const hit = find(c);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const node =
+    find(next.root) ?? (next.floatingTopics ?? []).map(find).find((x) => x !== null) ?? null;
+  if (!node?.image || node.image.position === nextPos) return { doc };
+  node.image = { ...node.image, position: nextPos };
   return { doc: next };
 }

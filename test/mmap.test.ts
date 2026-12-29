@@ -1186,18 +1186,18 @@ describe("parseMmap — real-export robustness (bin resolution + ImageSize)", ()
     expect(doc.root.image?.url).toBe(pngDataUrl);
   });
 
-  it("caps a large ImageSize to the 280px display max, preserving aspect ratio", () => {
+  it("caps a large ImageSize to the 800px display max, preserving aspect ratio", () => {
     const { doc } = parseMmap(
       zipSync({
         "Document.xml": strToU8(
-          imageTopic("mmarch://bin/big.bin", '<ap:ImageSize Width="200" Height="100" />'),
+          imageTopic("mmarch://bin/big.bin", '<ap:ImageSize Width="300" Height="150" />'),
         ),
         "bin/big.bin": PNG,
       }),
     );
-    // 200mm @96dpi ≈ 756px → capped to 280; height scales 100→140 to keep the 2:1 ratio.
-    expect(doc.root.image?.width).toBe(280);
-    expect(doc.root.image?.height).toBe(140);
+    // 300mm @96dpi ≈ 1134px → capped to 800; height scales 567→400 to keep the 2:1 ratio.
+    expect(doc.root.image?.width).toBe(800);
+    expect(doc.root.image?.height).toBe(400);
   });
 
   it("falls back to a raster AlternateImageData when the primary is a vector (Metafile)", () => {

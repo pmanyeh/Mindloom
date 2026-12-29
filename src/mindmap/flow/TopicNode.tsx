@@ -31,6 +31,7 @@ import {
 } from "../../wrapWidth";
 import { MARKER_DND_TYPE } from "../contract";
 import "./messages"; // registers the canvas catalogue into this (lazy) chunk
+import { clampImageSize, scaleImageToWidth } from "./calloutTree";
 import { useEditing } from "./editing";
 import { handleEditorKeyDown } from "./editorKeys";
 import { nodeBox } from "./floating";
@@ -398,7 +399,104 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
   const wrapDrag = useRef<{ startX: number; startPx: number; zoom: number; last: number } | null>(
     null,
   );
+  // Live on-canvas image corner-resize state (Phase 7 Batch 1): preview locally during drag so
+  // resizing stays 60fps smooth, then commit once on pointerup (single undo step + auto re-layout).
+  const [imgDragPreview, setImgDragPreview] = useState<{ w: number; h: number } | null>(null);
+  const imgDrag = useRef<{
+    startX: number;
+    startY: number;
+    startW: number;
+    startH: number;
+    zoom: number;
+    curW: number;
+    curH: number;
+  } | null>(null);
+  const imgDim = image
+    ? imgDragPreview
+      ? { width: imgDragPreview.w, height: imgDragPreview.h }
+      : clampImageSize(image.width, image.height)
+    : null;
+  const imgPos = image?.position ?? "top";
+  const imageOnly = Boolean(
+    image &&
+      !topic.trim() &&
+      !isEditing &&
+      !icons?.length &&
+      !number &&
+      !hyperlink &&
+      !note?.trim() &&
+      !tags?.length &&
+      !progress &&
+      !due &&
+      !priority &&
+      !attachmentCount,
+  );
   const singleSelected = selected && !multiSelected && !isEditing;
+  const showImgHandle = Boolean(image && !editing?.readOnly && (singleSelected || imgDragPreview));
+  const onImgPointerDown = (e: ReactPointerEvent) => {
+    if (!image || !imgDim) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const zoom = storeApi.getState().transform[2] || 1;
+    imgDrag.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      startW: imgDim.width,
+      startH: imgDim.height,
+      zoom,
+      curW: imgDim.width,
+      curH: imgDim.height,
+    };
+    setImgDragPreview({ w: imgDim.width, h: imgDim.height });
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const onImgPointerMove = (e: ReactPointerEvent) => {
+    const d = imgDrag.current;
+    if (!d || !image) return;
+    e.stopPropagation();
+    const dx = (e.clientX - d.startX) / d.zoom;
+    const dy = (e.clientY - d.startY) / d.zoom;
+    // Project pointer delta onto the aspect diagonal so horizontal, vertical, or diagonal drags all
+    // scale proportionally with a 1:1 feel on the corner handle.
+    const denom = d.startW * d.startW + d.startH * d.startH || 1;
+    const scaleDelta = (dx * d.startW + dy * d.startH) / denom;
+    const scaled = scaleImageToWidth(
+      { url: image.url, width: d.startW, height: d.startH },
+      d.startW * (1 + scaleDelta),
+    );
+    const nextW = scaled.width ?? d.startW;
+    const nextH = scaled.height ?? d.startH;
+    if (nextW !== d.curW || nextH !== d.curH) {
+      d.curW = nextW;
+      d.curH = nextH;
+      setImgDragPreview({ w: nextW, h: nextH });
+    }
+  };
+  const onImgPointerUp = (e: ReactPointerEvent) => {
+    const d = imgDrag.current;
+    if (!d) return;
+    e.stopPropagation();
+    imgDrag.current = null;
+    setImgDragPreview(null);
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    if (d.curW !== d.startW || d.curH !== d.startH) {
+      editing?.resizeImage(id, d.curW, d.curH);
+    }
+  };
+  const onImgKeyDown = (e: ReactKeyboardEvent) => {
+    if (!image || !imgDim) return;
+    const step =
+      e.key === "ArrowRight" || e.key === "ArrowDown"
+        ? 20
+        : e.key === "ArrowLeft" || e.key === "ArrowUp"
+          ? -20
+          : 0;
+    if (!step) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const scaled = scaleImageToWidth(image, imgDim.width + step);
+    if (scaled.width && scaled.height) editing?.resizeImage(id, scaled.width, scaled.height);
+  };
   // Standby IME capture: when a single topic is selected (not yet editing, not read-only), keep the
   // exact same `editRef` element mounted and invisibly focused so Windows 注音 / Pinyin / CJK IME
   // receives the very first keystroke without dropping it or cancelling composition on focus move.
@@ -799,10 +897,15 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
         ...box,
         position: "relative",
         boxSizing: "border-box",
-        // Per-topic wrap width when set (Narrow/Medium/Wide), else the 320 hard cap. Previously a flat
-        // `maxWidth: 320` here silently overrode the per-topic width — so the canvas rendered wide while
-        // layout.ts + the SVG export already wrapped to the set width (a canvas==export break, now fixed).
-        maxWidth: style?.maxWidth || 320,
+        // Per-topic wrap width when set (Narrow/Medium/Wide), else the 320 hard cap — expanded when an
+        // enlarged or side-placed topic image needs room so images up to 800px wide are never clipped.
+        maxWidth:
+          image && imgDim
+            ? Math.max(
+                Number.parseFloat(style?.maxWidth ?? "") || 320,
+                imgPos === "left" || imgPos === "right" ? imgDim.width + 260 : imgDim.width + 32,
+              )
+            : style?.maxWidth || 320,
         lineHeight: 1.35,
         // Selected: a branded ring (node's branch colour, emerald for the root) + soft glow — the
         // redesign's selection treatment, replacing React Flow's faint default. Hover gets a softer
@@ -968,459 +1071,546 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
           ) : null}
         </svg>
       ) : null}
-      <div style={{ position: "relative", zIndex: 1 }}>
-        {image ? (
-          <img
-            src={image.url}
-            alt=""
-            style={{
-              display: "block",
-              // Honour the stored dimensions (clamped) so the image is the same size on screen and in
-              // the export, which also reads image.width/height (canvas == export). Fall back to the
-              // SAME 120px default the export uses when a dimension is missing, and `contain` to match
-              // the export's preserveAspectRatio="meet" (no stretch) — so the two never diverge.
-              width: Math.min(image.width ?? 120, 200),
-              height: Math.min(image.height ?? 120, 140),
-              maxWidth: 200,
-              maxHeight: 140,
-              objectFit: "contain",
-              borderRadius: 4,
-              marginBottom: 4,
-            }}
-          />
-        ) : null}
-        {icons?.length ? (
+      <div
+        style={{
+          position: "relative",
+          zIndex: 1,
+          ...(image
+            ? {
+                display: "flex",
+                flexDirection:
+                  imgPos === "bottom"
+                    ? "column-reverse"
+                    : imgPos === "left"
+                      ? "row"
+                      : imgPos === "right"
+                        ? "row-reverse"
+                        : "column",
+                alignItems: "center",
+                gap: imageOnly ? 0 : imgPos === "left" || imgPos === "right" ? 8 : 4,
+              }
+            : {}),
+        }}
+      >
+        {image && imgDim ? (
           <div
-            style={{
-              display: "flex",
-              justifyContent: "center",
-              alignItems: "center",
-              gap: 2,
-              marginBottom: 2,
-            }}
-          >
-            {icons.map((ic) => {
-              const url = markerImage(ic);
-              return url ? (
-                <img
-                  key={ic}
-                  src={url}
-                  alt=""
-                  width={14}
-                  height={14}
-                  style={{ display: "block" }}
-                />
-              ) : (
-                <span key={ic} style={{ fontSize: 13 }}>
-                  {ic}
-                </span>
-              );
-            })}
-          </div>
-        ) : null}
-        <span style={{ whiteSpace: "pre-wrap" }}>
-          {number ? (
-            <span style={{ marginRight: 5, opacity: 0.55, fontVariantNumeric: "tabular-nums" }}>
-              {number}
-            </span>
-          ) : null}
-          <span
+            className="mm-topic-img-wrap"
             style={{
               position: "relative",
               display: "inline-block",
-              textDecoration: style?.textDecoration,
+              flexShrink: 0,
+              lineHeight: 0,
             }}
           >
-            {!isEditing ? (
-              richHtml ? (
-                // biome-ignore lint/security/noDangerouslySetInnerHtml: richHtml is sanitised in io/richText
-                <span dangerouslySetInnerHTML={{ __html: richHtml }} />
-              ) : (
-                topic
-              )
-            ) : null}
-            {mountEditor ? (
-              <span
-                ref={editRef}
-                contentEditable
-                suppressContentEditableWarning
-                data-mm-inline-edit={isEditing ? "true" : undefined}
-                data-mm-ime-standby={isEditing ? undefined : "true"}
-                aria-hidden={isEditing ? undefined : true}
-                tabIndex={isEditing ? undefined : -1}
-                // contentEditable already exposes an implicit textbox role + focusability; just name it.
-                aria-label={
-                  isEditing
-                    ? topic
-                      ? t("canvas.node.editTopicNamed", { topic })
-                      : t("canvas.node.editTopic")
-                    : undefined
-                }
-                spellCheck={editing?.spellcheck ?? false}
-                className="nodrag nopan"
-                style={
-                  isEditing
-                    ? {
-                        outline: "none",
-                        display: "inline-block",
-                        minWidth: 16,
-                        textDecoration: style?.textDecoration,
-                      }
-                    : {
-                        position: "absolute",
-                        inset: 0,
-                        opacity: 0,
-                        caretColor: "transparent",
-                        pointerEvents: "none",
-                        outline: "none",
-                        overflow: "hidden",
-                        whiteSpace: "pre-wrap",
-                      }
-                }
-                onCompositionStart={() => {
-                  if (!isEditing) editing?.beginLiveEdit(id);
-                }}
-                // In standby IME mode, block native contentEditable text insertion on Ctrl/⌘+V
-                // while letting the event bubble to the window paste handler (which pastes branches/images/text).
-                onPaste={(e) => {
-                  if (!isEditing) e.preventDefault();
-                }}
-                // Also re-sync on keyup/click so the link menu tracks caret moves (arrow keys, clicks),
-                // not just text changes — onInput alone misses a caret that moves without editing.
-                onInput={() => {
-                  if (!isEditing) {
-                    if ((editRef.current?.textContent ?? "").length > 0) editing?.beginLiveEdit(id);
-                    return;
-                  }
-                  syncMenus();
-                }}
-                onKeyUp={() => {
-                  if (isEditing) syncMenus();
-                }}
-                onClick={() => {
-                  if (isEditing) syncMenus();
-                }}
-                onKeyDown={(e) => {
-                  if (!isEditing) return;
-                  // An open menu owns Arrow/Enter/Tab/Escape; anything else falls through to normal
-                  // typing (and re-filters via onInput/onKeyUp). Slash and link menus never co-exist.
-                  if (slashOpen) {
-                    const r = slashMenuKey(e.key, slashIndex, slashItems.length);
-                    if (r.action !== "passthrough") {
-                      e.preventDefault();
-                      if (r.action === "move") setSlashIndex(r.index);
-                      else if (r.action === "close") {
-                        setSlashItems([]);
-                        // Latch the current text so the keyup re-sync doesn't reopen the menu.
-                        dismissedRef.current = editRef.current?.textContent ?? "";
-                      } else if (r.action === "select")
-                        editing?.runSlashCommand(id, slashItems[slashIndex].id);
-                      return;
-                    }
-                  } else if (linkOpen) {
-                    const r = slashMenuKey(e.key, linkIndex, linkItems.length);
-                    if (r.action !== "passthrough") {
-                      e.preventDefault();
-                      if (r.action === "move") setLinkIndex(r.index);
-                      else if (r.action === "close") {
-                        setLinkTrigger(null);
-                        dismissedRef.current = editRef.current?.textContent ?? "";
-                      } else if (r.action === "select") selectLink(linkItems[linkIndex]);
-                      return;
-                    }
-                  } else if (tagOpen) {
-                    const r = slashMenuKey(e.key, tagIndex, tagItems.length);
-                    if (r.action !== "passthrough") {
-                      e.preventDefault();
-                      if (r.action === "move") setTagIndex(r.index);
-                      else if (r.action === "close") {
-                        setTagTrigger(null);
-                        dismissedRef.current = editRef.current?.textContent ?? "";
-                      } else if (r.action === "select") selectTag(tagItems[tagIndex]);
-                      return;
-                    }
-                  }
-                  const html = editRef.current?.innerHTML ?? "";
-                  handleEditorKeyDown(
-                    {
-                      key: e.key,
-                      ctrlKey: e.ctrlKey,
-                      metaKey: e.metaKey,
-                      shiftKey: e.shiftKey,
-                      altKey: e.altKey,
-                      isComposing:
-                        e.nativeEvent.isComposing ||
-                        e.key === "Process" ||
-                        e.nativeEvent.keyCode === 229,
-                      preventDefault: () => e.preventDefault(),
-                    },
-                    {
-                      format: (tag) => {
-                        if (editRef.current) toggleInline(editRef.current, tag);
-                      },
-                      commit: () => editing?.commitEdit(id, html),
-                      insertNewline: () => {
-                        if (editRef.current) insertLineBreak(editRef.current);
-                      },
-                      commitAndAddChild: () => editing?.commitAndAddChild(id, html),
-                      cancel: () => editing?.cancelEdit(html),
-                    },
-                  );
-                }}
-                onBlur={() => {
-                  if (!isEditing) return;
-                  editing?.commitEdit(id, editRef.current?.innerHTML ?? "");
+            <img
+              src={image.url}
+              alt=""
+              draggable={false}
+              style={{
+                display: "block",
+                width: imgDim.width,
+                height: imgDim.height,
+                objectFit: "contain",
+                borderRadius: 4,
+                userSelect: "none",
+              }}
+            />
+            {showImgHandle ? (
+              <button
+                type="button"
+                className="nodrag nopan mm-img-resize"
+                aria-label={t("canvas.img.resizeHandle")}
+                title={t("canvas.img.resizeHandle")}
+                onPointerDown={onImgPointerDown}
+                onPointerMove={onImgPointerMove}
+                onPointerUp={onImgPointerUp}
+                onPointerCancel={onImgPointerUp}
+                onKeyDown={onImgKeyDown}
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  position: "absolute",
+                  right: -5,
+                  bottom: -5,
+                  width: 12,
+                  height: 12,
+                  padding: 0,
+                  borderRadius: 3,
+                  border: "2px solid #ffffff",
+                  background: ringColor,
+                  boxShadow: "0 1px 3px rgba(0,0,0,0.35)",
+                  cursor: "nwse-resize",
+                  zIndex: 4,
                 }}
               />
             ) : null}
-            {slashOpen ? (
-              // Plain buttons (not an ARIA listbox): keyboard focus stays in the editor — the menu is
-              // driven by the editor's keydown + aria-pressed reflects the highlighted row — so a
-              // focusable listbox would fight the contentEditable. Buttons are natively interactive.
-              <div
-                className="nodrag nopan mm-slash-menu"
-                aria-label={t("canvas.menu.insertCommand")}
+            {imgDragPreview ? (
+              <span
+                aria-live="polite"
+                style={{
+                  position: "absolute",
+                  right: 4,
+                  top: 4,
+                  padding: "2px 6px",
+                  borderRadius: 4,
+                  background: "rgba(15, 23, 42, 0.85)",
+                  color: "#ffffff",
+                  fontSize: 10,
+                  fontWeight: 600,
+                  lineHeight: 1.3,
+                  fontVariantNumeric: "tabular-nums",
+                  pointerEvents: "none",
+                  zIndex: 5,
+                }}
               >
-                {slashItems.map((cmd, i) => (
-                  <button
-                    key={cmd.id}
-                    type="button"
-                    aria-pressed={i === slashIndex}
-                    // Keep focus in the editor (a blur would commit/discard the node before the
-                    // command runs); the click still fires.
-                    onMouseDown={(e) => e.preventDefault()}
-                    onMouseEnter={() => setSlashIndex(i)}
-                    onClick={() => editing?.runSlashCommand(id, cmd.id)}
-                    data-active={i === slashIndex || undefined}
-                    className="mm-slash-item"
-                  >
-                    <span>{cmd.label}</span>
-                    {cmd.hint ? <span className="mm-slash-hint">{cmd.hint}</span> : null}
-                  </button>
-                ))}
-              </div>
+                {imgDragPreview.w} × {imgDragPreview.h}
+              </span>
             ) : null}
-            {linkOpen ? (
-              <div className="nodrag nopan mm-slash-menu" aria-label={t("canvas.menu.linkToTopic")}>
-                {linkItems.map((cand, i) => (
-                  <button
-                    key={cand.id}
-                    type="button"
-                    aria-pressed={i === linkIndex}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onMouseEnter={() => setLinkIndex(i)}
-                    onClick={() => selectLink(cand)}
-                    data-active={i === linkIndex || undefined}
-                    className="mm-slash-item"
-                  >
-                    <span>{cand.label}</span>
-                    <span className="mm-slash-hint">🔗</span>
-                  </button>
-                ))}
-              </div>
+          </div>
+        ) : null}
+        <div
+          style={
+            imageOnly
+              ? { position: "absolute", width: 0, height: 0, overflow: "hidden" }
+              : { minWidth: 0 }
+          }
+        >
+          {icons?.length ? (
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                alignItems: "center",
+                gap: 2,
+                marginBottom: 2,
+              }}
+            >
+              {icons.map((ic) => {
+                const url = markerImage(ic);
+                return url ? (
+                  <img
+                    key={ic}
+                    src={url}
+                    alt=""
+                    width={14}
+                    height={14}
+                    style={{ display: "block" }}
+                  />
+                ) : (
+                  <span key={ic} style={{ fontSize: 13 }}>
+                    {ic}
+                  </span>
+                );
+              })}
+            </div>
+          ) : null}
+          <span style={{ whiteSpace: "pre-wrap" }}>
+            {number ? (
+              <span style={{ marginRight: 5, opacity: 0.55, fontVariantNumeric: "tabular-nums" }}>
+                {number}
+              </span>
             ) : null}
-            {tagOpen ? (
-              <div className="nodrag nopan mm-slash-menu" aria-label={t("common.addTag")}>
-                {tagItems.map((tag, i) => {
-                  // The first row for a brand-new (not-yet-existing) tag reads as "create".
-                  const isNew =
-                    i === 0 &&
-                    tag.trim().length > 0 &&
-                    !(editing?.tagCandidates() ?? []).some(
-                      (t) => t.toLowerCase() === tag.toLowerCase(),
+            <span
+              style={{
+                position: "relative",
+                display: "inline-block",
+                textDecoration: style?.textDecoration,
+              }}
+            >
+              {!isEditing ? (
+                richHtml ? (
+                  // biome-ignore lint/security/noDangerouslySetInnerHtml: richHtml is sanitised in io/richText
+                  <span dangerouslySetInnerHTML={{ __html: richHtml }} />
+                ) : (
+                  topic
+                )
+              ) : null}
+              {mountEditor ? (
+                <span
+                  ref={editRef}
+                  contentEditable
+                  suppressContentEditableWarning
+                  data-mm-inline-edit={isEditing ? "true" : undefined}
+                  data-mm-ime-standby={isEditing ? undefined : "true"}
+                  aria-hidden={isEditing ? undefined : true}
+                  tabIndex={isEditing ? undefined : -1}
+                  // contentEditable already exposes an implicit textbox role + focusability; just name it.
+                  aria-label={
+                    isEditing
+                      ? topic
+                        ? t("canvas.node.editTopicNamed", { topic })
+                        : t("canvas.node.editTopic")
+                      : undefined
+                  }
+                  spellCheck={editing?.spellcheck ?? false}
+                  className="nodrag nopan"
+                  style={
+                    isEditing
+                      ? {
+                          outline: "none",
+                          display: "inline-block",
+                          minWidth: 16,
+                          textDecoration: style?.textDecoration,
+                        }
+                      : {
+                          position: "absolute",
+                          inset: 0,
+                          opacity: 0,
+                          caretColor: "transparent",
+                          pointerEvents: "none",
+                          outline: "none",
+                          overflow: "hidden",
+                          whiteSpace: "pre-wrap",
+                        }
+                  }
+                  onCompositionStart={() => {
+                    if (!isEditing) editing?.beginLiveEdit(id);
+                  }}
+                  // In standby IME mode, block native contentEditable text insertion on Ctrl/⌘+V
+                  // while letting the event bubble to the window paste handler (which pastes branches/images/text).
+                  onPaste={(e) => {
+                    if (!isEditing) e.preventDefault();
+                  }}
+                  // Also re-sync on keyup/click so the link menu tracks caret moves (arrow keys, clicks),
+                  // not just text changes — onInput alone misses a caret that moves without editing.
+                  onInput={() => {
+                    if (!isEditing) {
+                      if ((editRef.current?.textContent ?? "").length > 0)
+                        editing?.beginLiveEdit(id);
+                      return;
+                    }
+                    syncMenus();
+                  }}
+                  onKeyUp={() => {
+                    if (isEditing) syncMenus();
+                  }}
+                  onClick={() => {
+                    if (isEditing) syncMenus();
+                  }}
+                  onKeyDown={(e) => {
+                    if (!isEditing) return;
+                    // An open menu owns Arrow/Enter/Tab/Escape; anything else falls through to normal
+                    // typing (and re-filters via onInput/onKeyUp). Slash and link menus never co-exist.
+                    if (slashOpen) {
+                      const r = slashMenuKey(e.key, slashIndex, slashItems.length);
+                      if (r.action !== "passthrough") {
+                        e.preventDefault();
+                        if (r.action === "move") setSlashIndex(r.index);
+                        else if (r.action === "close") {
+                          setSlashItems([]);
+                          // Latch the current text so the keyup re-sync doesn't reopen the menu.
+                          dismissedRef.current = editRef.current?.textContent ?? "";
+                        } else if (r.action === "select")
+                          editing?.runSlashCommand(id, slashItems[slashIndex].id);
+                        return;
+                      }
+                    } else if (linkOpen) {
+                      const r = slashMenuKey(e.key, linkIndex, linkItems.length);
+                      if (r.action !== "passthrough") {
+                        e.preventDefault();
+                        if (r.action === "move") setLinkIndex(r.index);
+                        else if (r.action === "close") {
+                          setLinkTrigger(null);
+                          dismissedRef.current = editRef.current?.textContent ?? "";
+                        } else if (r.action === "select") selectLink(linkItems[linkIndex]);
+                        return;
+                      }
+                    } else if (tagOpen) {
+                      const r = slashMenuKey(e.key, tagIndex, tagItems.length);
+                      if (r.action !== "passthrough") {
+                        e.preventDefault();
+                        if (r.action === "move") setTagIndex(r.index);
+                        else if (r.action === "close") {
+                          setTagTrigger(null);
+                          dismissedRef.current = editRef.current?.textContent ?? "";
+                        } else if (r.action === "select") selectTag(tagItems[tagIndex]);
+                        return;
+                      }
+                    }
+                    const html = editRef.current?.innerHTML ?? "";
+                    handleEditorKeyDown(
+                      {
+                        key: e.key,
+                        ctrlKey: e.ctrlKey,
+                        metaKey: e.metaKey,
+                        shiftKey: e.shiftKey,
+                        altKey: e.altKey,
+                        isComposing:
+                          e.nativeEvent.isComposing ||
+                          e.key === "Process" ||
+                          e.nativeEvent.keyCode === 229,
+                        preventDefault: () => e.preventDefault(),
+                      },
+                      {
+                        format: (tag) => {
+                          if (editRef.current) toggleInline(editRef.current, tag);
+                        },
+                        commit: () => editing?.commitEdit(id, html),
+                        insertNewline: () => {
+                          if (editRef.current) insertLineBreak(editRef.current);
+                        },
+                        commitAndAddChild: () => editing?.commitAndAddChild(id, html),
+                        cancel: () => editing?.cancelEdit(html),
+                      },
                     );
-                  return (
+                  }}
+                  onBlur={() => {
+                    if (!isEditing) return;
+                    editing?.commitEdit(id, editRef.current?.innerHTML ?? "");
+                  }}
+                />
+              ) : null}
+              {slashOpen ? (
+                // Plain buttons (not an ARIA listbox): keyboard focus stays in the editor — the menu is
+                // driven by the editor's keydown + aria-pressed reflects the highlighted row — so a
+                // focusable listbox would fight the contentEditable. Buttons are natively interactive.
+                <div
+                  className="nodrag nopan mm-slash-menu"
+                  aria-label={t("canvas.menu.insertCommand")}
+                >
+                  {slashItems.map((cmd, i) => (
                     <button
-                      key={tag}
+                      key={cmd.id}
                       type="button"
-                      aria-pressed={i === tagIndex}
+                      aria-pressed={i === slashIndex}
+                      // Keep focus in the editor (a blur would commit/discard the node before the
+                      // command runs); the click still fires.
                       onMouseDown={(e) => e.preventDefault()}
-                      onMouseEnter={() => setTagIndex(i)}
-                      onClick={() => selectTag(tag)}
-                      data-active={i === tagIndex || undefined}
+                      onMouseEnter={() => setSlashIndex(i)}
+                      onClick={() => editing?.runSlashCommand(id, cmd.id)}
+                      data-active={i === slashIndex || undefined}
                       className="mm-slash-item"
                     >
-                      <span>
-                        {isNew ? t("canvas.slash.newTagPrefix") : ""}#{tag}
-                      </span>
-                      <span className="mm-slash-hint">🏷️</span>
+                      <span>{cmd.label}</span>
+                      {cmd.hint ? <span className="mm-slash-hint">{cmd.hint}</span> : null}
                     </button>
-                  );
-                })}
-              </div>
+                  ))}
+                </div>
+              ) : null}
+              {linkOpen ? (
+                <div
+                  className="nodrag nopan mm-slash-menu"
+                  aria-label={t("canvas.menu.linkToTopic")}
+                >
+                  {linkItems.map((cand, i) => (
+                    <button
+                      key={cand.id}
+                      type="button"
+                      aria-pressed={i === linkIndex}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onMouseEnter={() => setLinkIndex(i)}
+                      onClick={() => selectLink(cand)}
+                      data-active={i === linkIndex || undefined}
+                      className="mm-slash-item"
+                    >
+                      <span>{cand.label}</span>
+                      <span className="mm-slash-hint">🔗</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {tagOpen ? (
+                <div className="nodrag nopan mm-slash-menu" aria-label={t("common.addTag")}>
+                  {tagItems.map((tag, i) => {
+                    // The first row for a brand-new (not-yet-existing) tag reads as "create".
+                    const isNew =
+                      i === 0 &&
+                      tag.trim().length > 0 &&
+                      !(editing?.tagCandidates() ?? []).some(
+                        (t) => t.toLowerCase() === tag.toLowerCase(),
+                      );
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        aria-pressed={i === tagIndex}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onMouseEnter={() => setTagIndex(i)}
+                        onClick={() => selectTag(tag)}
+                        data-active={i === tagIndex || undefined}
+                        className="mm-slash-item"
+                      >
+                        <span>
+                          {isNew ? t("canvas.slash.newTagPrefix") : ""}#{tag}
+                        </span>
+                        <span className="mm-slash-hint">🏷️</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </span>
+            {hyperlink ? (
+              <button
+                type="button"
+                className="nodrag nopan"
+                title={t("canvas.node.followLink", { url: hyperlink })}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  editing?.openLink(hyperlink);
+                }}
+                style={{
+                  marginLeft: 4,
+                  border: "none",
+                  background: "transparent",
+                  padding: 0,
+                  cursor: "pointer",
+                  font: "inherit",
+                }}
+              >
+                🔗
+              </button>
+            ) : null}
+            {note?.trim() ? (
+              <button
+                type="button"
+                className="nodrag nopan"
+                title={t("canvas.node.showNote")}
+                aria-label={t("canvas.node.showNote")}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  editing?.openNote(id);
+                }}
+                onMouseEnter={() => setPeekNote(true)}
+                onMouseLeave={() => setPeekNote(false)}
+                style={{
+                  marginLeft: 4,
+                  border: "none",
+                  background: "transparent",
+                  padding: 0,
+                  cursor: "pointer",
+                  font: "inherit",
+                  opacity: 0.55,
+                }}
+              >
+                📝
+              </button>
+            ) : null}
+            {locked ? (
+              <span
+                title={t("canvas.node.positionLocked")}
+                aria-label={t("canvas.node.positionLockedShort")}
+                style={{ marginLeft: 4, opacity: 0.55, fontSize: "0.85em" }}
+              >
+                🔒
+              </span>
+            ) : null}
+            {rollup ? (
+              <span
+                title={
+                  rollupTitle
+                    ? t("canvas.node.rollUpMirrors", { title: rollupTitle })
+                    : t("canvas.node.rollUpMirrorsUnknown")
+                }
+                aria-label={t("canvas.node.rollUpSource")}
+                style={{ marginLeft: 4, opacity: 0.6, fontSize: "0.85em" }}
+              >
+                ⤵
+              </span>
             ) : null}
           </span>
-          {hyperlink ? (
-            <button
-              type="button"
+          {peekNote && note?.trim() ? (
+            // Hover-peek: read the note without opening the inspector. Clamped + scrollable for long notes.
+            <output
+              data-mm-peek="true"
               className="nodrag nopan"
-              title={t("canvas.node.followLink", { url: hyperlink })}
-              onClick={(e) => {
-                e.stopPropagation();
-                editing?.openLink(hyperlink);
-              }}
               style={{
-                marginLeft: 4,
-                border: "none",
-                background: "transparent",
-                padding: 0,
-                cursor: "pointer",
-                font: "inherit",
+                position: "absolute",
+                top: "100%",
+                left: 0,
+                marginTop: 6,
+                maxWidth: 280,
+                maxHeight: 160,
+                overflow: "auto",
+                padding: "8px 10px",
+                borderRadius: 8,
+                background: "#fffef7",
+                border: "1px solid #e7dca8",
+                boxShadow: "0 4px 14px rgba(0,0,0,0.18)",
+                fontSize: 12,
+                lineHeight: 1.45,
+                color: "#3a3320",
+                whiteSpace: "pre-wrap",
+                zIndex: 7,
               }}
             >
-              🔗
-            </button>
+              {note.trim().slice(0, 600)}
+              {note.trim().length > 600 ? "…" : ""}
+            </output>
           ) : null}
-          {note?.trim() ? (
-            <button
-              type="button"
-              className="nodrag nopan"
-              title={t("canvas.node.showNote")}
-              aria-label={t("canvas.node.showNote")}
-              onClick={(e) => {
-                e.stopPropagation();
-                editing?.openNote(id);
-              }}
-              onMouseEnter={() => setPeekNote(true)}
-              onMouseLeave={() => setPeekNote(false)}
+          {progress || due || attachmentCount || priority ? (
+            <div
               style={{
-                marginLeft: 4,
-                border: "none",
-                background: "transparent",
-                padding: 0,
-                cursor: "pointer",
-                font: "inherit",
-                opacity: 0.55,
+                marginTop: 4,
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                flexWrap: "wrap",
               }}
             >
-              📝
-            </button>
-          ) : null}
-          {locked ? (
-            <span
-              title={t("canvas.node.positionLocked")}
-              aria-label={t("canvas.node.positionLockedShort")}
-              style={{ marginLeft: 4, opacity: 0.55, fontSize: "0.85em" }}
-            >
-              🔒
-            </span>
-          ) : null}
-          {rollup ? (
-            <span
-              title={
-                rollupTitle
-                  ? t("canvas.node.rollUpMirrors", { title: rollupTitle })
-                  : t("canvas.node.rollUpMirrorsUnknown")
-              }
-              aria-label={t("canvas.node.rollUpSource")}
-              style={{ marginLeft: 4, opacity: 0.6, fontSize: "0.85em" }}
-            >
-              ⤵
-            </span>
-          ) : null}
-        </span>
-        {peekNote && note?.trim() ? (
-          // Hover-peek: read the note without opening the inspector. Clamped + scrollable for long notes.
-          <output
-            data-mm-peek="true"
-            className="nodrag nopan"
-            style={{
-              position: "absolute",
-              top: "100%",
-              left: 0,
-              marginTop: 6,
-              maxWidth: 280,
-              maxHeight: 160,
-              overflow: "auto",
-              padding: "8px 10px",
-              borderRadius: 8,
-              background: "#fffef7",
-              border: "1px solid #e7dca8",
-              boxShadow: "0 4px 14px rgba(0,0,0,0.18)",
-              fontSize: 12,
-              lineHeight: 1.45,
-              color: "#3a3320",
-              whiteSpace: "pre-wrap",
-              zIndex: 7,
-            }}
-          >
-            {note.trim().slice(0, 600)}
-            {note.trim().length > 600 ? "…" : ""}
-          </output>
-        ) : null}
-        {progress || due || attachmentCount || priority ? (
-          <div
-            style={{
-              marginTop: 4,
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              flexWrap: "wrap",
-            }}
-          >
-            {priority ? (
-              editing ? (
-                <button
-                  type="button"
-                  className="nodrag nopan"
-                  title={t("panel.priorityNamedCycle", { level: priorityLabel(priority) })}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    editing.cyclePriority(id);
-                  }}
-                  style={{ border: 0, padding: 0, background: "transparent", cursor: "pointer" }}
-                >
-                  <Badge bg={priorityColor(priority)} color="#fff" fontWeight={600}>
+              {priority ? (
+                editing ? (
+                  <button
+                    type="button"
+                    className="nodrag nopan"
+                    title={t("panel.priorityNamedCycle", { level: priorityLabel(priority) })}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      editing.cyclePriority(id);
+                    }}
+                    style={{ border: 0, padding: 0, background: "transparent", cursor: "pointer" }}
+                  >
+                    <Badge bg={priorityColor(priority)} color="#fff" fontWeight={600}>
+                      {priorityLabel(priority)}
+                    </Badge>
+                  </button>
+                ) : (
+                  <Badge
+                    title={t("panel.priorityNamed", { level: priorityLabel(priority) })}
+                    bg={priorityColor(priority)}
+                    color="#fff"
+                    fontWeight={600}
+                  >
                     {priorityLabel(priority)}
                   </Badge>
-                </button>
-              ) : (
+                )
+              ) : null}
+              {progress ? (
+                <ProgressBadge
+                  info={progress}
+                  onCycle={progress.derived ? undefined : () => editing?.cycleProgress(id)}
+                />
+              ) : null}
+              {due ? (
+                <DateChip due={due} overdue={isOverdue(due, progress?.progress ?? 0, todayISO())} />
+              ) : null}
+              {attachmentCount ? (
                 <Badge
-                  title={t("panel.priorityNamed", { level: priorityLabel(priority) })}
-                  bg={priorityColor(priority)}
-                  color="#fff"
-                  fontWeight={600}
+                  title={
+                    attachmentNames?.length
+                      ? `Attachments:\n${attachmentNames.join("\n")}`
+                      : `${attachmentCount} attachment${attachmentCount === 1 ? "" : "s"}`
+                  }
                 >
-                  {priorityLabel(priority)}
+                  📎 {attachmentCount}
                 </Badge>
-              )
-            ) : null}
-            {progress ? (
-              <ProgressBadge
-                info={progress}
-                onCycle={progress.derived ? undefined : () => editing?.cycleProgress(id)}
-              />
-            ) : null}
-            {due ? (
-              <DateChip due={due} overdue={isOverdue(due, progress?.progress ?? 0, todayISO())} />
-            ) : null}
-            {attachmentCount ? (
-              <Badge
-                title={
-                  attachmentNames?.length
-                    ? `Attachments:\n${attachmentNames.join("\n")}`
-                    : `${attachmentCount} attachment${attachmentCount === 1 ? "" : "s"}`
-                }
-              >
-                📎 {attachmentCount}
-              </Badge>
-            ) : null}
-          </div>
-        ) : null}
-        {taskInfo ? (
-          <div style={{ marginTop: 3, fontSize: 11, opacity: 0.65, whiteSpace: "pre-wrap" }}>
-            {taskInfo}
-          </div>
-        ) : null}
-        {tags?.length ? (
-          <div style={{ marginTop: 4, display: "flex", gap: 4, flexWrap: "wrap" }}>
-            {tags.map((t) => (
-              <span key={t} style={chipStyle}>
-                {t}
-              </span>
-            ))}
-          </div>
-        ) : null}
+              ) : null}
+            </div>
+          ) : null}
+          {taskInfo ? (
+            <div style={{ marginTop: 3, fontSize: 11, opacity: 0.65, whiteSpace: "pre-wrap" }}>
+              {taskInfo}
+            </div>
+          ) : null}
+          {tags?.length ? (
+            <div style={{ marginTop: 4, display: "flex", gap: 4, flexWrap: "wrap" }}>
+              {tags.map((t) => (
+                <span key={t} style={chipStyle}>
+                  {t}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </div>
       {hasChildren ? (
         <>

@@ -260,7 +260,11 @@ function mimeFromName(name: string): string {
 }
 
 // Browser-renderable raster image types (Metafile = EMF/WMF can't render in a browser).
-const IMAGE_MIME: Record<string, string> = { PngImage: "image/png", IconImage: "image/png" };
+const IMAGE_MIME: Record<string, string> = {
+  PngImage: "image/png",
+  JpegImage: "image/jpeg",
+  IconImage: "image/png",
+};
 
 /** Embedded topic image: Topic>OneImage>Image>ImageData>cor:Uri (mmarch://bin/…), with a raster
  *  AlternateImageData fallback for vector primaries. Optional ImageSize (mm) → capped display px. */
@@ -285,7 +289,7 @@ function extractImage(topic: Xml, ctx: ParseContext): MapImage | undefined {
   let h = Number(img.ImageSize?.[`${ATTR}Height`]);
   w = Number.isFinite(w) && w > 0 ? (w / 25.4) * 96 : 0;
   h = Number.isFinite(h) && h > 0 ? (h / 25.4) * 96 : 0;
-  const MAX = 280;
+  const MAX = 800;
   if (w > MAX) {
     h *= MAX / w;
     w = MAX;

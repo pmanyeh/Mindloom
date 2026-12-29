@@ -178,6 +178,20 @@ export const CANVAS_EN = {
   "canvas.hint.styleAppliedLevel": "Applied style to all topics at this level.",
   "canvas.hint.styleAppliedBranch": "Applied style to all subtopics in this branch.",
 
+  // Topic image resize & placement (Phase 7 Batch 1)
+  "canvas.img.resizeHandle": "Drag to resize image",
+  "canvas.img.size": "Image size",
+  "canvas.img.small": "Small (120px)",
+  "canvas.img.medium": "Medium (220px)",
+  "canvas.img.large": "Large (360px)",
+  "canvas.img.xlarge": "XL (520px)",
+  "canvas.img.position": "Image placement",
+  "canvas.img.posTop": "Above text",
+  "canvas.img.posBottom": "Below text",
+  "canvas.img.posLeft": "Left of text",
+  "canvas.img.posRight": "Right of text",
+  "canvas.img.remove": "Remove topic image",
+
   // Date shifting. The preset chips are messages too — a locale may not abbreviate day/week/month the
   // way English does — and the aria-label is plural-formed so "by 1 day" doesn't read "by 1 days".
   "canvas.menu.shiftDates": "Shift task dates (this branch)",
