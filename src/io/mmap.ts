@@ -1,6 +1,14 @@
 import { strToU8, zipSync } from "fflate";
 import { emojiToMindManagerIcon } from "../icons";
-import type { Boundary, Callout, CrossLink, MapNode, MindMapDoc, NodeId } from "../model/types";
+import type {
+  Boundary,
+  Callout,
+  CrossLink,
+  MapNode,
+  MindMapDoc,
+  NodeId,
+  NodeStyle,
+} from "../model/types";
 import { isDangerousUrl } from "./urlSafety";
 import { escapeXmlAttr } from "./xml";
 
@@ -348,6 +356,34 @@ function reverseLeftMains(children: readonly MapNode[]): MapNode[] {
   return children.map((c) => (c.side === "left" ? lefts[li--] : c));
 }
 
+function fontXml(style: NodeStyle | undefined): string {
+  if (!style) return "<ap:Font/>";
+  const attrs: string[] = [];
+  const color = hexToArgb(style.color);
+  if (color) attrs.push(`Color="${color}"`);
+  if (style.fontFamily) attrs.push(`Name="${esc(style.fontFamily)}"`);
+  if (style.fontSize) {
+    const sz = Number.parseFloat(style.fontSize);
+    if (Number.isFinite(sz) && sz > 0) attrs.push(`Size="${sz}"`);
+  }
+  if (style.fontWeight === "bold" || style.fontWeight === "700") attrs.push(`Bold="true"`);
+  if (style.fontStyle === "italic") attrs.push(`Italic="true"`);
+  if (style.textDecoration?.includes("underline")) attrs.push(`Underline="true"`);
+  if (style.textDecoration?.includes("line-through")) attrs.push(`Strikethrough="true"`);
+  return attrs.length > 0 ? `<ap:Font ${attrs.join(" ")}/>` : "<ap:Font/>";
+}
+
+function topicColorXml(style: NodeStyle | undefined): string {
+  if (!style) return "";
+  const attrs: string[] = [];
+  const fill = hexToArgb(style.background);
+  if (fill) attrs.push(`FillColor="${fill}"`);
+  const borderMatch = style.border?.match(/#[0-9a-fA-F]{3,6}/)?.[0];
+  const line = hexToArgb(borderMatch);
+  if (line) attrs.push(`LineColor="${line}"`);
+  return attrs.length > 0 ? `<ap:Color ${attrs.join(" ")}/>` : "";
+}
+
 function calloutXml(
   callout: Callout,
   oid: (id: string) => string,
@@ -483,8 +519,10 @@ function topicXml(
     `<ap:TopicViewGroup ViewIndex="0"><ap:Collapsed Collapsed="${node.collapsed ? "true" : "false"}"/></ap:TopicViewGroup>`,
   );
   parts.push(
-    `<ap:Text PlainText="${esc((node.topic ?? "").replace(/\r?\n+$/, ""))}" ReadOnly="false"><ap:Font/></ap:Text>`,
+    `<ap:Text PlainText="${esc((node.topic ?? "").replace(/\r?\n+$/, ""))}" ReadOnly="false">${fontXml(node.style)}</ap:Text>`,
   );
+  const colorXml = topicColorXml(node.style);
+  if (colorXml) parts.push(colorXml);
   if (node.note) {
     parts.push(
       `<ap:NotesGroup><ap:NotesXhtmlData PreviewPlainText="${esc(node.note)}"/></ap:NotesGroup>`,

@@ -14,6 +14,7 @@ import type {
   RelationshipType,
   SavedView,
   SlideRef,
+  TopicSpacing,
 } from "../model/types";
 import type { SortKey, StickyNoteColor } from "./flow/ops";
 import type { MindMapTheme } from "./theme";
@@ -166,6 +167,10 @@ export interface MindMapHandle {
    *  auto-assigned palette colour); false if nothing is selected. `branchColor` lives on the node, not in
    *  NodeStyle, so it needs its own setter rather than riding `setSelectedStyle`. */
   setSelectedBranchColor: (color: string) => boolean;
+  /** Set the incoming branch connector line style on the selected node(s) ("solid" | "dashed" | "dotted"). */
+  setSelectedLineDash: (dash: "solid" | "dashed" | "dotted") => boolean;
+  /** Set map-wide topic spacing density ("compact" | "normal" | "spacious"). */
+  setTopicSpacing: (spacing: TopicSpacing) => void;
   /** Read the anchor selected node's style (the Format-Painter "copy"); null if nothing is selected.
    *  Returns an empty object for a selected-but-unstyled node. Paste with `setSelectedStyle`. */
   copySelectedStyle: () => NodeStyle | null;

@@ -1,4 +1,11 @@
-import type { Callout, CrossLink, MapNode, MindMapDoc, NodeStyle } from "../../model/types";
+import type {
+  Callout,
+  CrossLink,
+  MapNode,
+  MindMapDoc,
+  NodeStyle,
+  TopicSpacing,
+} from "../../model/types";
 import type { CopiedCallout } from "./calloutClipboard";
 import type { OpResult } from "./ops";
 
@@ -1120,4 +1127,13 @@ export function applyFormatToBranch(doc: MindMapDoc, sourceId: string): OpResult
   if (!source || !fmt || source.children.length === 0) return { doc };
   const descIds = collectSubtreeIds(source.children);
   return applyCopiedFormat(doc, descIds, fmt, false);
+}
+
+/** Set map-wide topic spacing density ("compact" | "normal" | "spacious"). "normal" clears the override. */
+export function setTopicSpacing(doc: MindMapDoc, spacing: TopicSpacing): OpResult {
+  const nextVal = spacing === "normal" ? undefined : spacing;
+  if (doc.meta?.topicSpacing === nextVal) return { doc };
+  const next = structuredClone(doc);
+  next.meta = { ...(next.meta ?? {}), topicSpacing: nextVal };
+  return { doc: next };
 }

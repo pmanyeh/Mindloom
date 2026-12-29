@@ -43,7 +43,12 @@ export function DocumentTabs({
   }, [activeId]);
   return (
     <div className="mm-doctabs" role="tablist" aria-label="Open documents">
-      <div className="mm-doctabs-scroll">
+      <div
+        className="mm-doctabs-scroll"
+        onWheel={(e) => {
+          if (e.deltaY && !e.deltaX) e.currentTarget.scrollLeft += e.deltaY;
+        }}
+      >
         {docs.map((d, i) => {
           const active = d.id === activeId;
           const label = d.title || "Untitled map";

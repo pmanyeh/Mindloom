@@ -131,4 +131,20 @@ describe("DocumentTabs", () => {
     );
     expect(screen.getByRole("tab", { name: "Untitled map" })).toBeTruthy();
   });
+
+  it("translates vertical mouse-wheel into horizontal tab scrolling", () => {
+    const { container } = render(
+      <DocumentTabs
+        docs={docs}
+        activeId="a"
+        onActivate={() => {}}
+        onClose={() => {}}
+        onNew={() => {}}
+      />,
+    );
+    const scroller = container.querySelector(".mm-doctabs-scroll") as HTMLDivElement;
+    expect(scroller.scrollLeft).toBe(0);
+    fireEvent.wheel(scroller, { deltaY: 60, deltaX: 0 });
+    expect(scroller.scrollLeft).toBe(60);
+  });
 });

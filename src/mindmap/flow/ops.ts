@@ -1240,7 +1240,38 @@ export function assignBranchColors(doc: MindMapDoc, colors: string[]): OpResult 
   return { doc: next };
 }
 
-/** Set the line style of a node's incoming branch connector; "solid" (the default) clears it. */
+function walkLineDash(
+  node: MapNode,
+  targetId: string,
+  inherited: "solid" | "dashed" | "dotted" | undefined,
+  includeSelf: boolean,
+): { found: true; dash: "solid" | "dashed" | "dotted" | undefined } | null {
+  const effective = node.lineDash ?? inherited;
+  if (node.id === targetId) return { found: true, dash: includeSelf ? effective : inherited };
+  for (const child of node.children) {
+    const hit = walkLineDash(child, targetId, effective, includeSelf);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** Resolve the effective branch line style of `id` (its own `lineDash`, else inherited from ancestors). */
+export function effectiveLineDash(
+  doc: MindMapDoc,
+  id: string,
+): "solid" | "dashed" | "dotted" | undefined {
+  const hit = walkLineDash(doc.root, id, undefined, true);
+  if (hit) return hit.dash;
+  for (const f of doc.floatingTopics ?? []) {
+    const fhit = walkLineDash(f, id, undefined, true);
+    if (fhit) return fhit.dash;
+  }
+  return undefined;
+}
+
+/** Set the branch connector line style on a node (cascading down to its subtree, like `branchColor`).
+ *  "solid" clears the override unless an ancestor carries a non-solid dash, in which case `"solid"`
+ *  is stored explicitly so the child overrides its ancestor back to solid. */
 export function setLineDash(
   doc: MindMapDoc,
   id: string,
@@ -1249,7 +1280,16 @@ export function setLineDash(
   const next = structuredClone(doc);
   const node = findAnyNode(next, id);
   if (!node) return { doc };
-  node.lineDash = dash === "solid" ? undefined : dash;
+  if (dash === "solid") {
+    const ancHit =
+      walkLineDash(next.root, id, undefined, false) ??
+      (next.floatingTopics ?? []).map((f) => walkLineDash(f, id, undefined, false)).find(Boolean) ??
+      null;
+    const anc = ancHit?.dash;
+    node.lineDash = anc && anc !== "solid" ? "solid" : undefined;
+  } else {
+    node.lineDash = dash;
+  }
   touch(node, opsClock());
   return { doc: next };
 }

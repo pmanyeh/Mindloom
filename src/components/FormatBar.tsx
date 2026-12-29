@@ -1,7 +1,7 @@
 import { type MouseEvent as ReactMouseEvent, useEffect, useRef } from "react";
 import { t } from "../i18n/registry";
 import "../mindmap/flow/messages";
-import type { NodeShape, NodeStyle } from "../model/types";
+import type { NodeShape, NodeStyle, TopicSpacing } from "../model/types";
 import { type InlineTag, applyColor, toggleInline } from "../richTextCommands";
 import {
   FONT_SIZES,
@@ -48,8 +48,14 @@ export interface FormatBarProps {
   style?: NodeStyle;
   /** Single-selected topic's branch colour (for the branch connector picker). */
   branchColor?: string;
+  /** Single-selected topic's incoming branch line style ("solid" | "dashed" | "dotted"). */
+  lineDash?: "solid" | "dashed" | "dotted";
+  /** Map-wide topic spacing density. */
+  topicSpacing?: TopicSpacing;
   onStyle: (patch: Partial<NodeStyle>) => void;
   onBranchColor: (color: string) => void;
+  onLineDash?: (dash: "solid" | "dashed" | "dotted") => void;
+  onTopicSpacing?: (spacing: TopicSpacing) => void;
   /** Active Format Painter state ("off" | "once" | "locked"). */
   formatPainterMode?: "off" | "once" | "locked";
   /** Single-click = paint once; double-click = lock for multiple clicks. */
@@ -125,8 +131,12 @@ export default function FormatBar({
   hasSelection,
   style,
   branchColor,
+  lineDash,
+  topicSpacing,
   onStyle,
   onBranchColor,
+  onLineDash,
+  onTopicSpacing,
   formatPainterMode = "off",
   onFormatPainter,
   onApplyStyleToLevel,
@@ -232,7 +242,7 @@ export default function FormatBar({
         onPick={(hex) => onStyle({ border: `2px ${borderLineStyle(s?.border)} ${hex}` })}
       />
       <select
-        className="mm-select mm-fmt-size"
+        className="mm-select mm-fmt-select"
         aria-label={t("canvas.fmt.borderStyle")}
         title={t("canvas.fmt.borderStyle")}
         value={s?.border ? borderLineStyle(s.border) : ""}
@@ -273,6 +283,20 @@ export default function FormatBar({
         value={hexOr(branchColor, "#3f6fb0")}
         onPick={onBranchColor}
       />
+      {onLineDash ? (
+        <select
+          className="mm-select mm-fmt-select"
+          aria-label={t("canvas.fmt.branchLine")}
+          title={t("canvas.fmt.branchLine")}
+          value={lineDash ?? "solid"}
+          disabled={!hasSelection}
+          onChange={(e) => onLineDash(e.target.value as "solid" | "dashed" | "dotted")}
+        >
+          <option value="solid">{t("panel.solid")}</option>
+          <option value="dashed">{t("panel.dashed")}</option>
+          <option value="dotted">{t("panel.dotted")}</option>
+        </select>
+      ) : null}
 
       <span className="mm-vdiv" />
 
@@ -476,6 +500,20 @@ export default function FormatBar({
       >
         {t("common.reset")}
       </button>
+
+      {onTopicSpacing ? (
+        <select
+          className="mm-select mm-fmt-select"
+          aria-label={t("canvas.fmt.spacing")}
+          title={t("canvas.fmt.spacing")}
+          value={topicSpacing ?? "normal"}
+          onChange={(e) => onTopicSpacing(e.target.value as TopicSpacing)}
+        >
+          <option value="compact">{t("canvas.fmt.spacingCompact")}</option>
+          <option value="normal">{t("canvas.fmt.spacingNormal")}</option>
+          <option value="spacious">{t("canvas.fmt.spacingSpacious")}</option>
+        </select>
+      ) : null}
 
       <span className="mm-grow" />
 

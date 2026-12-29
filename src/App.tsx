@@ -418,17 +418,24 @@ export function App() {
   // the filter as the dim source; both fall back to "no dimming".
   // The full selected node (for the Info panel's tags / markers / link state); `selected` only
   // carries id/topic/note, so look the rest up in the live doc.
-  const selectedNode = useMemo<MapNode | null>(() => {
-    if (!selected) return null;
-    const find = (n: MapNode): MapNode | null => {
-      if (n.id === selected.id) return n;
+  const [selectedNode, selectedLineDash] = useMemo<[MapNode | null, MapNode["lineDash"]]>(() => {
+    if (!selected) return [null, undefined];
+    const find = (
+      n: MapNode,
+      inherited?: MapNode["lineDash"],
+    ): [MapNode, MapNode["lineDash"]] | null => {
+      const dash = n.lineDash ?? inherited;
+      if (n.id === selected.id) return [n, dash];
       for (const c of n.children) {
-        const hit = find(c);
+        const hit = find(c, dash);
         if (hit) return hit;
       }
       return null;
     };
-    return find(liveDoc.root) ?? liveDoc.floatingTopics?.map(find).find(Boolean) ?? null;
+    return (
+      find(liveDoc.root) ??
+      liveDoc.floatingTopics?.map((f) => find(f)).find(Boolean) ?? [null, undefined]
+    );
   }, [selected, liveDoc]);
   // Named styles ("styles organizer") — app-wide saved looks, persisted; captures the selected node's
   // style. Lifted into its own hook (called here, where `selectedNode` is in scope).
@@ -1733,6 +1740,8 @@ export function App() {
             hasSelection={Boolean(selected)}
             style={selectedCount > 1 ? undefined : selectedNode?.style}
             branchColor={selectedNode?.branchColor}
+            lineDash={selectedCount > 1 ? undefined : selectedLineDash}
+            topicSpacing={liveDoc.meta?.topicSpacing}
             onStyle={(patch) => {
               const ok = mapRef.current?.setSelectedStyle(patch);
               if (!ok) showHint(t("hint.selectNodeForStyle"));
@@ -1740,6 +1749,12 @@ export function App() {
             onBranchColor={(color) => {
               const ok = mapRef.current?.setSelectedBranchColor(color);
               if (!ok) showHint(t("hint.selectNodeForBranchColour"));
+            }}
+            onLineDash={(dash) => {
+              mapRef.current?.setSelectedLineDash(dash);
+            }}
+            onTopicSpacing={(spacing) => {
+              mapRef.current?.setTopicSpacing(spacing);
             }}
             formatPainterMode={painterMode}
             onFormatPainter={(locked) => {

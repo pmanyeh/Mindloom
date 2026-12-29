@@ -446,7 +446,7 @@ export const INTERACTIVE_HTML_ENGINE = `
     return 'M ' + r2(ep.sx) + ' ' + r2(ep.sy) + ' L ' + r2(ep.tx) + ' ' + r2(ep.ty);
   }
 
-  function renderBranches(parent, inheritedColor) {
+  function renderBranches(parent, inheritedColor, inheritedDash) {
     if (!parent.children.length || parent._folded) return;
     var theme = getTheme();
     var leftCount = 0, rightCount = 0;
@@ -461,7 +461,8 @@ export const INTERACTIVE_HTML_ENGINE = `
       var side = ch._dir === 'left' ? 'left' : 'right';
       var fan = side === 'left' ? leftCount : rightCount;
       var tu = isUnderlineLeaf(ch);
-      var dashArr = ch.lineDash === 'dashed' ? '6 4' : (ch.lineDash === 'dotted' ? '2 4' : '');
+      var effDash = ch.lineDash || inheritedDash || 'solid';
+      var dashArr = effDash === 'dashed' ? '6 4' : (effDash === 'dotted' ? '2 4' : '');
       var cs = state.connectorStyle || 'organic';
       if (cs === 'organic' && !dashArr) {
         linksG.appendChild(svgEl('path', {
@@ -486,7 +487,7 @@ export const INTERACTIVE_HTML_ENGINE = `
           'stroke-dasharray': dashArr || undefined
         }));
       }
-      renderBranches(ch, color);
+      renderBranches(ch, color, effDash);
     }
   }
 
@@ -1072,13 +1073,13 @@ export const INTERACTIVE_HTML_ENGINE = `
       for (var fi = 0; fi < FLOATING.length; fi++) collectVisibleBoxes(FLOATING[fi], boxes);
     }
     renderBoundaries(boxes);
-    renderBranches(state.effectiveRoot, null);
+    renderBranches(state.effectiveRoot, null, state.effectiveRoot.lineDash || null);
     renderNode(state.effectiveRoot);
     if (!state.focusedId && FLOATING.length) {
       var pal = getTheme().palette;
       for (var i = 0; i < FLOATING.length; i++) {
         FLOATING[i]._color = FLOATING[i].branchColor || pal[i % pal.length];
-        renderBranches(FLOATING[i], FLOATING[i]._color);
+        renderBranches(FLOATING[i], FLOATING[i]._color, FLOATING[i].lineDash || null);
         renderNode(FLOATING[i]);
       }
     }

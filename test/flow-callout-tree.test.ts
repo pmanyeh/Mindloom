@@ -45,6 +45,7 @@ import {
   reverseLink,
   setCalloutColorById,
   setLinkHandles,
+  setTopicSpacing,
   toggleCollapseInCallout,
   toggleFloatingSide,
   walkAllCallouts,
@@ -58,7 +59,13 @@ import { buildFlowSvg } from "../src/mindmap/flow/exportSvg";
 import { branchRender, isTaperBranch } from "../src/mindmap/flow/floating";
 import { crosslinkBezier, crosslinkGeometry } from "../src/mindmap/flow/floating";
 import { computeLayout, estimateSizeOf } from "../src/mindmap/flow/layout";
-import { addChild, detachBranch, setLinkStyle } from "../src/mindmap/flow/ops";
+import {
+  addChild,
+  detachBranch,
+  effectiveLineDash,
+  setLineDash,
+  setLinkStyle,
+} from "../src/mindmap/flow/ops";
 import { project } from "../src/mindmap/flow/project";
 import { resolveSelectedEdge } from "../src/mindmap/flow/selectionResolve";
 import { resolveSelectedNode, resolveSelectedOverlay } from "../src/mindmap/flow/selectionResolve";
@@ -987,5 +994,137 @@ describe("callout topic projection, layout, SVG export, and interactive HTML5 ex
     const html = buildInteractiveHtml(doc);
     expect(html).toContain('"border":"2px dashed #e67e22"');
     expect(html).toContain("rectAttrs['stroke-dasharray'] = bDash");
+  });
+
+  it("P6-B2: supports map-wide topic spacing (compact/normal/spacious) and MMAP topic style round-trip", () => {
+    const doc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "p6-b2",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        style: {
+          background: "#1e293b",
+          border: "2px solid #f59e0b",
+          color: "#ffffff",
+          fontFamily: "Arial",
+          fontSize: "18px",
+          fontWeight: "bold",
+          fontStyle: "italic",
+          textDecoration: "underline line-through",
+        },
+        children: [
+          { id: "a", topic: "Alpha", children: [] },
+          { id: "b", topic: "Beta", children: [] },
+        ],
+      },
+    };
+
+    // 1. Topic spacing density scales column & sibling gaps monotonically: compact < normal < spacious
+    const compactDoc = setTopicSpacing(doc, "compact").doc;
+    const spaciousDoc = setTopicSpacing(doc, "spacious").doc;
+    const normalDoc = setTopicSpacing(compactDoc, "normal").doc;
+    expect(compactDoc.meta?.topicSpacing).toBe("compact");
+    expect(spaciousDoc.meta?.topicSpacing).toBe("spacious");
+    expect(normalDoc.meta?.topicSpacing).toBeUndefined();
+    expect(setTopicSpacing(normalDoc, "normal").doc).toBe(normalDoc);
+
+    const proj = project(doc);
+    const sizeOf = estimateSizeOf(proj.nodes);
+    const posCompact = computeLayout(proj.nodes, proj.edges, sizeOf, "right", "compact");
+    const posNormal = computeLayout(proj.nodes, proj.edges, sizeOf, "right", "normal");
+    const posSpacious = computeLayout(proj.nodes, proj.edges, sizeOf, "right", "spacious");
+    const dx = (p: Map<string, { x: number; y: number }>) =>
+      (p.get("a")?.x ?? 0) - (p.get("r")?.x ?? 0);
+    const dy = (p: Map<string, { x: number; y: number }>) =>
+      (p.get("b")?.y ?? 0) - (p.get("a")?.y ?? 0);
+    expect(dx(posCompact)).toBeLessThan(dx(posNormal));
+    expect(dx(posNormal)).toBeLessThan(dx(posSpacious));
+    expect(dy(posCompact)).toBeLessThan(dy(posNormal));
+    expect(dy(posNormal)).toBeLessThan(dy(posSpacious));
+
+    // 2. MMAP topic styling round-trips fill, border colour, font family/size/weight/style/decoration
+    const rt = parseMmap(toMmap(doc)).doc;
+    expect(rt.root.style?.background).toBe("#1e293b");
+    expect(rt.root.style?.border).toContain("#f59e0b");
+    expect(rt.root.style?.color).toBe("#ffffff");
+    expect(rt.root.style?.fontFamily).toBe("Arial");
+    expect(rt.root.style?.fontSize).toBe("18px");
+    expect(rt.root.style?.fontWeight).toBe("bold");
+    expect(rt.root.style?.fontStyle).toBe("italic");
+    expect(rt.root.style?.textDecoration).toBe("underline line-through");
+
+    // 3. Branch lineDash cascades down its subtree (like branchColor) with explicit child override
+    const branchDoc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "p6-dash",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            children: [
+              {
+                id: "a1",
+                topic: "A1",
+                children: [{ id: "a1x", topic: "A1X", children: [] }],
+              },
+              { id: "a2", topic: "A2", children: [] },
+            ],
+          },
+          { id: "b", topic: "Beta", children: [] },
+        ],
+      },
+      floatingTopics: [
+        { id: "f", topic: "Float", children: [{ id: "f1", topic: "F1", children: [] }] },
+      ],
+    };
+    const dashedA = setLineDash(branchDoc, "a", "dashed").doc;
+    expect(effectiveLineDash(dashedA, "a")).toBe("dashed");
+    expect(effectiveLineDash(dashedA, "a1")).toBe("dashed");
+    expect(effectiveLineDash(dashedA, "a1x")).toBe("dashed");
+    expect(effectiveLineDash(dashedA, "b")).toBeUndefined();
+    const p1 = project(dashedA);
+    expect(p1.edges.find((e) => e.id === "e:r:a")?.data?.dash).toBe("dashed");
+    expect(p1.edges.find((e) => e.id === "e:a:a1")?.data?.dash).toBe("dashed");
+    expect(p1.edges.find((e) => e.id === "e:a1:a1x")?.data?.dash).toBe("dashed");
+    expect(p1.edges.find((e) => e.id === "e:r:b")?.data?.dash).toBeUndefined();
+
+    // Child under dashed parent explicitly overrides back to solid (and cascades solid to a1x)
+    const solidA1 = setLineDash(dashedA, "a1", "solid").doc;
+    expect(solidA1.root.children[0].children[0].lineDash).toBe("solid");
+    expect(effectiveLineDash(solidA1, "a1")).toBe("solid");
+    expect(effectiveLineDash(solidA1, "a1x")).toBe("solid");
+    const p2 = project(solidA1);
+    expect(p2.edges.find((e) => e.id === "e:r:a")?.data?.dash).toBe("dashed");
+    expect(p2.edges.find((e) => e.id === "e:a:a1")?.data?.dash).toBeUndefined();
+    expect(p2.edges.find((e) => e.id === "e:a1:a1x")?.data?.dash).toBeUndefined();
+    expect(p2.edges.find((e) => e.id === "e:a:a2")?.data?.dash).toBe("dashed");
+
+    // Interactive HTML5 keeps explicit "solid" override so runtime inheritance matches canvas
+    const dashHtml = buildInteractiveHtml(solidA1);
+    expect(dashHtml).toContain('"lineDash":"dashed"');
+    expect(dashHtml).toContain('"lineDash":"solid"');
+
+    // Setting solid with no non-solid ancestor clears lineDash to undefined; root dash cascades to all
+    const clearedA = setLineDash(dashedA, "a", "solid").doc;
+    expect(clearedA.root.children[0].lineDash).toBeUndefined();
+    const dottedRoot = setLineDash(branchDoc, "r", "dotted").doc;
+    const pRoot = project(dottedRoot);
+    expect(pRoot.edges.find((e) => e.id === "e:r:a")?.data?.dash).toBe("dotted");
+    expect(pRoot.edges.find((e) => e.id === "e:r:b")?.data?.dash).toBe("dotted");
+    expect(pRoot.edges.find((e) => e.id === "e:a:a1")?.data?.dash).toBe("dotted");
+
+    // Floating topic subtree also cascades and resolves via effectiveLineDash
+    const dashedFloat = setLineDash(branchDoc, "f", "dashed").doc;
+    expect(effectiveLineDash(dashedFloat, "f1")).toBe("dashed");
+    expect(effectiveLineDash(dashedFloat, "missing")).toBeUndefined();
+    expect(project(dashedFloat).edges.find((e) => e.id === "e:f:f1")?.data?.dash).toBe("dashed");
+    const solidF1 = setLineDash(dashedFloat, "f1", "solid").doc;
+    expect(solidF1.floatingTopics?.[0].children[0].lineDash).toBe("solid");
   });
 });

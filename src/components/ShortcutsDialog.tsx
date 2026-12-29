@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { shortcutGroups } from "../shortcuts";
 import { Dialog } from "./Dialog";
 
@@ -10,8 +11,8 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
     <Dialog
       open={open}
       onClose={onClose}
-      title="Keyboard shortcuts"
-      ariaLabel="Keyboard shortcuts"
+      title={t("cmd.shortcuts")}
+      ariaLabel={t("cmd.shortcuts")}
       style={{
         boxShadow: "var(--ed-shadow-pop, 0 20px 60px rgba(0,0,0,0.28))",
         padding: "20px 22px",

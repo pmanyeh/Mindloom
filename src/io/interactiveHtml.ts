@@ -106,7 +106,7 @@ function toExportNode(node: MapNode): ExportTreeNode {
   if (node.side) out.side = node.side;
   if (node.collapsed) out.collapsed = true;
   if (node.branchColor) out.branchColor = node.branchColor;
-  if (node.lineDash && node.lineDash !== "solid") out.lineDash = node.lineDash;
+  if (node.lineDash) out.lineDash = node.lineDash;
   if (node.style?.background || node.style?.fill || node.style?.fillImage || node.style?.border) {
     out.hasBox = true;
   }

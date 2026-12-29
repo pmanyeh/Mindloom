@@ -128,6 +128,7 @@ import {
   reverseLink,
   setCalloutColorById,
   setLinkHandles,
+  setTopicSpacing,
   toggleCollapseInCallout,
   toggleFloatingSide,
 } from "./flow/calloutTree";
@@ -183,6 +184,7 @@ import {
   deleteTag,
   detachBranch,
   distributeNodes,
+  effectiveLineDash,
   findAnyNode,
   findNode,
   findParent,
@@ -554,10 +556,11 @@ function FlowInner({
       projected.edges,
       estimateSizeOf(projected.nodes),
       direction,
+      viewOf.meta?.topicSpacing,
     );
     return projected.nodes.map((n) => ({ ...n, position: pos.get(n.id) ?? n.position }));
     // direction included so a fresh mount honours it; live changes handled by the effect below.
-  }, [projected, direction]);
+  }, [projected, direction, viewOf.meta?.topicSpacing]);
   const [nodes, setNodes, onNodesChange] = useNodesState<TopicNodeT>(initialNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>(projected.edges);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -943,7 +946,13 @@ function FlowInner({
               }
               return est(id);
             };
-            const pos = computeLayout(live, getEdges() as FlowEdge[], sizeOf, directionRef.current);
+            const pos = computeLayout(
+              live,
+              getEdges() as FlowEdge[],
+              sizeOf,
+              directionRef.current,
+              docRef.current.meta?.topicSpacing,
+            );
             setNodes((prev) =>
               prev.map((n) => {
                 const p = pos.get(n.id);
@@ -3057,6 +3066,8 @@ function FlowInner({
         );
         return true;
       },
+      setSelectedLineDash: (dash) => withSelectedAll((doc, id) => setLineDash(doc, id, dash)),
+      setTopicSpacing: (spacing) => apply(setTopicSpacing(docRef.current, spacing)),
       copySelectedStyle: () => {
         const id = selectedRef.current;
         return id ? (findNodeOrCalloutAsMapNode(docRef.current, id)?.style ?? {}) : null;
@@ -4603,8 +4614,14 @@ function FlowInner({
                       </div>
                       <MenuLabel>{t("canvas.menu.branchLine")}</MenuLabel>
                       <div className="mm-menu-row">
-                        {(["solid", "dashed", "dotted"] as const).map((d) => {
-                          const on = (findNode(docRef.current, id)?.lineDash ?? "solid") === d;
+                        {(
+                          [
+                            ["solid", t("panel.solid")],
+                            ["dashed", t("panel.dashed")],
+                            ["dotted", t("panel.dotted")],
+                          ] as const
+                        ).map(([d, dLbl]) => {
+                          const on = (effectiveLineDash(docRef.current, id) ?? "solid") === d;
                           return (
                             <button
                               key={d}
@@ -4614,7 +4631,7 @@ function FlowInner({
                               data-on={on || undefined}
                               onClick={() => apply(setLineDash(docRef.current, id, d))}
                             >
-                              {d}
+                              {dLbl}
                             </button>
                           );
                         })}

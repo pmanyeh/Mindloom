@@ -62,7 +62,7 @@ export function buildFlowState(args: BuildFlowStateArgs): {
       ? { width: m.measured.width, height: m.measured.height }
       : est(id);
   };
-  const pos = computeLayout(proj.nodes, proj.edges, sizeOf, kind);
+  const pos = computeLayout(proj.nodes, proj.edges, sizeOf, kind, doc.meta?.topicSpacing);
   const nodes: TopicNode[] = proj.nodes.map((n) => {
     const m = measuredById.get(n.id);
     const hasMeasured = Boolean(m?.measured?.width && m?.measured?.height);

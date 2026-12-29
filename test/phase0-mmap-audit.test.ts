@@ -59,12 +59,15 @@ describe("Maploom Phase 0 — upstream MMAP loss witnesses", () => {
     expect(parseMmap(bytes).doc.root.attachments).toBeUndefined();
   });
 
-  it("imports explicit topic styling but loses it when saved", () => {
+  it("preserves explicit topic fill and border colours on round-trip", () => {
     const first = parseMmap(
       pack(wrap(topic('<ap:Color FillColor="ff123456" LineColor="ff654321"/>'))),
     ).doc;
     expect(first.root.style?.background).toBe("#123456");
-    expect(parseMmap(toMmap(first)).doc.root.style).toBeUndefined();
+    // P6-B2 preserves explicit topic fill/line colour and font styling on round-trip.
+    const roundTripped = parseMmap(toMmap(first)).doc;
+    expect(roundTripped.root.style?.background).toBe("#123456");
+    expect(roundTripped.root.style?.border).toContain("#654321");
   });
 
   it("flattens full XHTML notes and writes only PreviewPlainText", () => {

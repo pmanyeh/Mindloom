@@ -155,6 +155,8 @@ export function project(
     parentUnderline = false,
     // Callout subtree context: when set, this MapNode is a child subtopic growing inside a Callout.
     calloutCtx?: { color?: string; stroke: string },
+    // Inherited branch connector line style from ancestors (cascades down like `branchColor`).
+    inheritedDash?: "solid" | "dashed" | "dotted",
   ): void => {
     // Conditional-formatting *actions* (view-only, like condStyle): rule-applied markers + branch
     // colour. Merged into the projected `icons` / `branchColor` here, so TopicNode AND the SVG export
@@ -174,6 +176,7 @@ export function project(
     const nodeColor = calloutCtx
       ? calloutCtx.stroke
       : node.branchColor || actions.branchColor || color;
+    const nodeDash = calloutCtx ? node.lineDash : (node.lineDash ?? inheritedDash);
     // Rule markers are unioned onto the node's own (deduped, node's first), so manual + auto coexist.
     const icons = actions.icons.length
       ? [...(node.icons ?? []), ...actions.icons.filter((ic) => !node.icons?.includes(ic))]
@@ -274,7 +277,7 @@ export function project(
           connectorStyle,
           branchGrowth,
           fanCount: parentFan,
-          dash: node.lineDash,
+          dash: nodeDash === "solid" ? undefined : nodeDash,
           sourceUnderline: parentUnderline || undefined,
           targetUnderline: underlineLeaf || undefined,
         },
@@ -305,6 +308,7 @@ export function project(
         fan,
         underlineLeaf,
         calloutCtx,
+        calloutCtx ? undefined : nodeDash,
       );
     }
   };
@@ -407,9 +411,24 @@ export function project(
   const rootSide: "left" | "right" =
     sides.length > 0 && sides.every((s) => s === "left") ? "left" : "right";
   emit(root, undefined, 0, rootSide, ROOT_COLOR, false, true, false);
+  const rootDash = root.lineDash;
   if (!root.collapsed) {
     root.children.forEach((child, i) => {
-      emit(child, root.id, 1, sides[i], pal[i % pal.length], false, false, true, kind, rootFan);
+      emit(
+        child,
+        root.id,
+        1,
+        sides[i],
+        pal[i % pal.length],
+        false,
+        false,
+        true,
+        kind,
+        rootFan,
+        false,
+        undefined,
+        rootDash,
+      );
     });
   }
 

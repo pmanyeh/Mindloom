@@ -1,4 +1,5 @@
 import { hierarchy, tree } from "d3-hierarchy";
+import type { TopicSpacing } from "../../model/types";
 import type { LayoutKind } from "../contract";
 import { levelFontSize } from "./style";
 import { widthUnits, wrapText } from "./text";
@@ -77,6 +78,13 @@ interface Ctx {
   root: TopicNode;
   size: SizeOf;
   positions: Map<string, Point>;
+  spacingScale: number;
+}
+
+function spacingFactor(spacing?: TopicSpacing): number {
+  if (spacing === "compact") return 0.7;
+  if (spacing === "spacious") return 1.45;
+  return 1;
 }
 
 /** Lay out the nodes for `kind`. A node carrying a `data.layout` override lays its OWN subtree out
@@ -87,14 +95,15 @@ export function computeLayout(
   edges: FlowEdge[],
   sizeOf: SizeOf = () => DEFAULT_SIZE,
   kind: LayoutKind = "side",
+  spacing?: TopicSpacing,
 ): Map<string, Point> {
   const overrideRoots =
     kind === "freeform"
       ? []
       : nodes.filter((n) => n.data.layout && !n.data.isRoot && n.data.layout !== kind);
   return overrideRoots.length === 0
-    ? computeLayoutPlain(nodes, edges, sizeOf, kind)
-    : computeLayoutComposite(nodes, edges, sizeOf, kind, overrideRoots);
+    ? computeLayoutPlain(nodes, edges, sizeOf, kind, spacing)
+    : computeLayoutComposite(nodes, edges, sizeOf, kind, overrideRoots, spacing);
 }
 
 // Per-branch layout: each override root lays its subtree out with its own kind; the main pass
@@ -107,6 +116,7 @@ function computeLayoutComposite(
   sizeOf: SizeOf,
   kind: LayoutKind,
   overrideRoots: TopicNode[],
+  spacing?: TopicSpacing,
 ): Map<string, Point> {
   const sizeFn: SizeOf = (id) => {
     const s = sizeOf(id);
@@ -151,7 +161,13 @@ function computeLayoutComposite(
         },
       }));
     const subEdges = edges.filter((e) => ids.has(e.source) && ids.has(e.target));
-    const pos = computeLayout(subNodes, subEdges, sizeOf, orNode.data.layout as LayoutKind);
+    const pos = computeLayout(
+      subNodes,
+      subEdges,
+      sizeOf,
+      orNode.data.layout as LayoutKind,
+      spacing,
+    );
     let minX = Number.POSITIVE_INFINITY;
     let minY = Number.POSITIVE_INFINITY;
     let maxX = Number.NEGATIVE_INFINITY;
@@ -181,7 +197,7 @@ function computeLayoutComposite(
     const sub = subs.get(id);
     return sub ? { width: sub.w, height: sub.h } : sizeOf(id);
   };
-  const mainPos = computeLayout(mainNodes, mainEdges, mainSizeOf, kind);
+  const mainPos = computeLayout(mainNodes, mainEdges, mainSizeOf, kind, spacing);
 
   // Translate each sub-layout so its bbox top-left lands on the blob the main pass reserved.
   const out = new Map<string, Point>(mainPos);
@@ -200,6 +216,7 @@ function computeLayoutPlain(
   edges: FlowEdge[],
   sizeOf: SizeOf = () => DEFAULT_SIZE,
   kind: LayoutKind = "side",
+  spacing?: TopicSpacing,
 ): Map<string, Point> {
   const size: SizeOf = (id) => {
     const s = sizeOf(id);
@@ -225,7 +242,15 @@ function computeLayoutPlain(
   const root = nodes.find((n) => n.data.isRoot);
   const positions = new Map<string, Point>();
   if (!root) return positions;
-  const ctx: Ctx = { nodes, byId, branchChildren, root, size, positions };
+  const ctx: Ctx = {
+    nodes,
+    byId,
+    branchChildren,
+    root,
+    size,
+    positions,
+    spacingScale: spacingFactor(spacing),
+  };
 
   // Free-canvas mode owns positions outright (each node's `pos`), so it bypasses the auto-layouts
   // and the floating placement entirely — callouts still follow their hosts.
@@ -453,8 +478,8 @@ function layoutTidyTree(
 ): void {
   const { size, byId } = ctx;
   const horizontal = orientation === "horizontal";
-  const breadthGap = horizontal ? ROW_GAP : VCOL_GAP;
-  const majorGap = horizontal ? COL_GAP : VROW_GAP;
+  const breadthGap = Math.round((horizontal ? ROW_GAP : VCOL_GAP) * ctx.spacingScale);
+  const majorGap = Math.round((horizontal ? COL_GAP : VROW_GAP) * ctx.spacingScale);
   const breadthOf = (id: string) => (horizontal ? size(id).height : size(id).width);
   const majorOf = (id: string) => (horizontal ? size(id).width : size(id).height);
 

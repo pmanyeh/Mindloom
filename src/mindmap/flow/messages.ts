@@ -161,6 +161,11 @@ export const CANVAS_EN = {
   "canvas.menu.applyStyleToLevel": "Apply style to same level",
   "canvas.menu.applyStyleToBranch": "Apply style to subtopics",
   "canvas.fmt.borderStyle": "Border line style",
+  "canvas.fmt.branchLine": "Branch connector line style",
+  "canvas.fmt.spacing": "Topic spacing",
+  "canvas.fmt.spacingCompact": "Tight spacing",
+  "canvas.fmt.spacingNormal": "Normal spacing",
+  "canvas.fmt.spacingSpacious": "Spacious spacing",
   "canvas.fmt.painter": "Format Painter",
   "canvas.fmt.painterTitle":
     "Format Painter — click to paint one topic, double-click to lock for multiple (Esc to exit)",

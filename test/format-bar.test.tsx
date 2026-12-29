@@ -119,6 +119,8 @@ describe("FormatBar (docked MindManager-style format toolbar)", () => {
 
   it("wires border line style (dashed/dotted/clear), Format Painter (once & locked), and Apply to level", () => {
     const onStyle = vi.fn();
+    const onLineDash = vi.fn();
+    const onTopicSpacing = vi.fn();
     const onFormatPainter = vi.fn();
     const onApplyStyleToLevel = vi.fn();
     render(
@@ -126,8 +128,12 @@ describe("FormatBar (docked MindManager-style format toolbar)", () => {
         hasSelection
         style={{ border: "2px dashed #e67e22" }}
         branchColor="#e67e22"
+        lineDash="dashed"
+        topicSpacing="compact"
         onStyle={onStyle}
         onBranchColor={vi.fn()}
+        onLineDash={onLineDash}
+        onTopicSpacing={onTopicSpacing}
         formatPainterMode="locked"
         onFormatPainter={onFormatPainter}
         onApplyStyleToLevel={onApplyStyleToLevel}
@@ -140,6 +146,16 @@ describe("FormatBar (docked MindManager-style format toolbar)", () => {
     expect(onStyle).toHaveBeenCalledWith({ border: "2px dotted #e67e22" });
     fireEvent.change(borderSelect, { target: { value: "" } });
     expect(onStyle).toHaveBeenCalledWith({ border: "" });
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Branch connector line style" }), {
+      target: { value: "dotted" },
+    });
+    expect(onLineDash).toHaveBeenCalledWith("dotted");
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Topic spacing" }), {
+      target: { value: "spacious" },
+    });
+    expect(onTopicSpacing).toHaveBeenCalledWith("spacious");
 
     const painterBtn = screen.getByRole("button", { name: "Format Painter" });
     fireEvent.click(painterBtn);

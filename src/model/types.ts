@@ -157,7 +157,9 @@ export interface MapNode {
   /** Per-branch connector colour (`#rrggbb`): overrides the auto-cycled palette for this node AND its
    *  subtree's branches (the subtree inherits it). Lossless in .json, ignored by flat exporters. */
   branchColor?: string;
-  /** Line style of THIS node's incoming branch connector; absent = solid. Lossless in .json. */
+  /** Per-branch connector line style: overrides THIS node's incoming connector AND cascades down to
+   *  its subtree (just like `branchColor`); an explicit `"solid"` overrides a dashed/dotted ancestor.
+   *  Lossless in .json. */
   lineDash?: "solid" | "dashed" | "dotted";
   /** Roll-up source: the library map id this node mirrors. On "Refresh roll-ups" the node's children
    *  are replaced with a fresh copy of that map's branches — so one map can aggregate several others.
@@ -363,6 +365,9 @@ export interface SavedView {
   criteria: FilterCriteria | null;
 }
 
+/** Map-wide topic spacing density: compact (0.7×), normal (1× default), or spacious (1.45×). */
+export type TopicSpacing = "compact" | "normal" | "spacious";
+
 export interface MindMapDoc {
   schemaVersion: 1;
   id: string;
@@ -439,6 +444,8 @@ export interface MindMapDoc {
      *  overrides it. Absent = "comfortable". Threaded through the layout estimate, the canvas, and the
      *  export so all three agree. Lossless in .json. */
     fontScale?: FontScale;
+    /** Map-wide topic spacing density ("compact" | "normal" | "spacious"). Absent = "normal". */
+    topicSpacing?: TopicSpacing;
     /** Custom presentation deck: an explicit, ordered list of slides (overriding the auto walk-through
      *  of overview + one slide per top branch). Each entry points at a topic by `nodeId` (the sentinel
      *  `"overview"` = the root overview slide) with an optional per-slide speaker `note` that overrides
