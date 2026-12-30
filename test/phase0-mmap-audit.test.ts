@@ -47,7 +47,7 @@ describe("Maploom Phase 0 — upstream MMAP loss witnesses", () => {
     expect(third.root.id).not.toBe(second.root.id);
   });
 
-  it("imports an attachment then silently omits it and its bytes on export", () => {
+  it("preserves attachments and their bytes on round-trip", () => {
     const attachment = `<ap:AttachmentGroup><ap:AttachmentData FileName="synthetic.txt" Type="urn:mindjet:File"><ap:Uri>mmarch://bin/attachment.bin</ap:Uri></ap:AttachmentData></ap:AttachmentGroup>`;
     const first = parseMmap(
       pack(wrap(topic(attachment)), { "bin/attachment.bin": strToU8("audit-only") }),
@@ -55,8 +55,13 @@ describe("Maploom Phase 0 — upstream MMAP loss witnesses", () => {
     expect(first.doc.root.attachments?.[0].name).toBe("synthetic.txt");
     expect(first.warnings).toEqual([]);
     const bytes = toMmap(first.doc);
-    expect(Object.keys(unzipSync(bytes))).toEqual(["Document.xml"]);
-    expect(parseMmap(bytes).doc.root.attachments).toBeUndefined();
+    const entries = Object.keys(unzipSync(bytes));
+    expect(entries.some((e) => e.startsWith("bin/att-"))).toBe(true);
+    const roundTripped = parseMmap(bytes).doc.root.attachments;
+    expect(roundTripped).toHaveLength(1);
+    expect(roundTripped?.[0].name).toBe("synthetic.txt");
+    expect(roundTripped?.[0].size).toBe(10);
+    expect(roundTripped?.[0].dataUrl).toBe(first.doc.root.attachments?.[0].dataUrl);
   });
 
   it("preserves explicit topic fill and border colours on round-trip", () => {

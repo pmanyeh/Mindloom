@@ -1,7 +1,9 @@
+import { isDangerousUrl } from "../../io/urlSafety";
 import type {
   Callout,
   CrossLink,
   ImagePosition,
+  MapAttachment,
   MapImage,
   MapNode,
   MindMapDoc,
@@ -1265,5 +1267,92 @@ export function setImagePositionAny(
     find(next.root) ?? (next.floatingTopics ?? []).map(find).find((x) => x !== null) ?? null;
   if (!node?.image || node.image.position === nextPos) return { doc };
   node.image = { ...node.image, position: nextPos };
+  return { doc: next };
+}
+
+// ---------------------------------------------------------------------------
+// Attachment & additional-hyperlink helpers across main, floating & Callouts (Phase 7 Batch 2)
+// ---------------------------------------------------------------------------
+
+function findMapNodeAny(doc: MindMapDoc, id: string): MapNode | null {
+  const walk = (n: MapNode): MapNode | null => {
+    if (n.id === id) return n;
+    for (const c of n.children) {
+      const hit = walk(c);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  return walk(doc.root) ?? (doc.floatingTopics ?? []).map(walk).find((x) => x !== null) ?? null;
+}
+
+/** Add an inline file attachment to ANY node (main tree, floating subtree, or Callout topic). */
+export function addAttachmentAny(doc: MindMapDoc, id: string, attachment: MapAttachment): OpResult {
+  if (locateInCallouts(doc, id)) {
+    return mutateCalloutTarget(doc, id, (t) => {
+      t.attachments = [...(t.attachments ?? []), attachment];
+      return true;
+    });
+  }
+  const next = structuredClone(doc);
+  const node = findMapNodeAny(next, id);
+  if (!node) return { doc };
+  node.attachments = [...(node.attachments ?? []), attachment];
+  return { doc: next };
+}
+
+/** Remove an attachment by index from ANY node (main tree, floating subtree, or Callout topic). */
+export function removeAttachmentAny(doc: MindMapDoc, id: string, index: number): OpResult {
+  if (locateInCallouts(doc, id)) {
+    return mutateCalloutTarget(doc, id, (t) => {
+      const cur = t.attachments ?? [];
+      if (index < 0 || index >= cur.length) return false;
+      const kept = cur.filter((_, i) => i !== index);
+      t.attachments = kept.length > 0 ? kept : undefined;
+      return true;
+    });
+  }
+  const next = structuredClone(doc);
+  const node = findMapNodeAny(next, id);
+  const cur = node?.attachments ?? [];
+  if (!node || index < 0 || index >= cur.length) return { doc };
+  const kept = cur.filter((_, i) => i !== index);
+  node.attachments = kept.length > 0 ? kept : undefined;
+  return { doc: next };
+}
+
+/** Append a safe additional hyperlink to ANY node (main, floating, or Callout topic). */
+export function addHyperlinkAny(doc: MindMapDoc, id: string, url: string): OpResult {
+  const clean = url.trim();
+  if (!clean || isDangerousUrl(clean)) return { doc };
+  const append = (t: { hyperlink?: string; hyperlinks?: string[] }): boolean => {
+    if (t.hyperlink === clean || (t.hyperlinks ?? []).includes(clean)) return false;
+    t.hyperlinks = [...(t.hyperlinks ?? []), clean];
+    return true;
+  };
+  if (locateInCallouts(doc, id)) {
+    return mutateCalloutTarget(doc, id, (t) => append(t));
+  }
+  const next = structuredClone(doc);
+  const node = findMapNodeAny(next, id);
+  if (!node || !append(node)) return { doc };
+  return { doc: next };
+}
+
+/** Remove an additional hyperlink by index from ANY node (main, floating, or Callout topic). */
+export function removeHyperlinkAny(doc: MindMapDoc, id: string, index: number): OpResult {
+  const strip = (t: { hyperlinks?: string[] }): boolean => {
+    const cur = t.hyperlinks ?? [];
+    if (index < 0 || index >= cur.length) return false;
+    const kept = cur.filter((_, i) => i !== index);
+    t.hyperlinks = kept.length > 0 ? kept : undefined;
+    return true;
+  };
+  if (locateInCallouts(doc, id)) {
+    return mutateCalloutTarget(doc, id, (t) => strip(t));
+  }
+  const next = structuredClone(doc);
+  const node = findMapNodeAny(next, id);
+  if (!node || !strip(node)) return { doc };
   return { doc: next };
 }

@@ -3,9 +3,11 @@ import { parseMmap } from "../src/import/mmap";
 import { buildInteractiveHtml } from "../src/io/interactiveHtml";
 import { toMmap } from "../src/io/mmap";
 import {
+  addAttachmentAny,
   addCalloutToTarget,
   addChildInCallout,
   addFloatingTopicAt,
+  addHyperlinkAny,
   addLinkAny,
   addSiblingInCallout,
   addSubtreeInCallout,
@@ -40,6 +42,8 @@ import {
   pasteCalloutToTarget,
   pasteNodesAsCallouts,
   pasteSubtreeAsNextSibling,
+  removeAttachmentAny,
+  removeHyperlinkAny,
   removeInCallout,
   renameInCallout,
   reparentCalloutHost,
@@ -1240,5 +1244,83 @@ describe("callout topic projection, layout, SVG export, and interactive HTML5 ex
     // Remove image cleanly
     const removed = setImageAny(cur, "a", undefined).doc;
     expect(removed.root.children[0].image).toBeUndefined();
+  });
+
+  it("P7-B2: supports attachments + multi-links across main/floating/Callouts, MMAP round-trip, and HTML5 export", () => {
+    const ATT_URL = "data:text/plain;base64,SGVsbG8="; // "Hello"
+    const doc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "p7-b2",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            hyperlink: "https://example.com/1",
+            callouts: [{ id: "co1", text: "NoteBubble", dx: 0, dy: -40, note: "Callout memo" }],
+            children: [],
+          },
+        ],
+      },
+      floatingTopics: [{ id: "f", topic: "Float", children: [] }],
+    };
+
+    // 1. Add & remove attachments on main, floating, and Callout topics
+    let cur = addAttachmentAny(doc, "a", { name: "spec.txt", dataUrl: ATT_URL, size: 5 }).doc;
+    cur = addAttachmentAny(cur, "co1", { name: "callout.txt", dataUrl: ATT_URL, size: 5 }).doc;
+    cur = addAttachmentAny(cur, "f", { name: "float.txt", dataUrl: ATT_URL, size: 5 }).doc;
+    expect(cur.root.children[0].attachments).toHaveLength(1);
+    expect(cur.root.children[0].callouts?.[0].attachments).toHaveLength(1);
+    expect(cur.floatingTopics?.[0].attachments).toHaveLength(1);
+    expect(addAttachmentAny(cur, "missing", { name: "x", dataUrl: ATT_URL, size: 1 }).doc).toBe(
+      cur,
+    );
+
+    // 2. Add & remove additional hyperlinks (rejects dangerous URLs and duplicates)
+    cur = addHyperlinkAny(cur, "a", "https://example.com/2").doc;
+    cur = addHyperlinkAny(cur, "a", "https://example.com/2").doc; // duplicate no-op
+    cur = addHyperlinkAny(cur, "a", "javascript:alert(1)").doc; // blocked
+    cur = addHyperlinkAny(cur, "co1", "https://example.com/callout-1").doc;
+    cur = addHyperlinkAny(cur, "co1", "https://example.com/callout-2").doc;
+    expect(cur.root.children[0].hyperlinks).toEqual(["https://example.com/2"]);
+    expect(cur.root.children[0].callouts?.[0].hyperlinks).toEqual([
+      "https://example.com/callout-1",
+      "https://example.com/callout-2",
+    ]);
+
+    // 3. MMAP round-trip preserves attachments AND multiple hyperlinks on main, floating, and Callouts
+    const rt = parseMmap(toMmap(cur)).doc;
+    expect(rt.root.children[0].attachments?.[0].name).toBe("spec.txt");
+    expect(rt.root.children[0].attachments?.[0].size).toBe(5);
+    expect(rt.root.children[0].hyperlink).toBe("https://example.com/1");
+    expect(rt.root.children[0].hyperlinks).toEqual(["https://example.com/2"]);
+    expect(rt.root.children[0].callouts?.[0].attachments?.[0].name).toBe("callout.txt");
+    expect(rt.root.children[0].callouts?.[0].hyperlink).toBe("https://example.com/callout-1");
+    expect(rt.root.children[0].callouts?.[0].hyperlinks).toEqual(["https://example.com/callout-2"]);
+    expect(rt.floatingTopics?.[0].attachments?.[0].name).toBe("float.txt");
+
+    // 4. Interactive HTML5 exports attachments and Callout metadata (note, links, attachments)
+    const html = buildInteractiveHtml(cur);
+    expect(html).toContain('"name":"spec.txt"');
+    expect(html).toContain('"name":"callout.txt"');
+    expect(html).toContain('"note":"Callout memo"');
+    expect(html).toContain("inspector-attachments");
+    expect(html).toContain("inspector-image");
+
+    // 5. Remove attachments & additional hyperlinks cleanly
+    const r1 = removeAttachmentAny(cur, "a", 0).doc;
+    expect(r1.root.children[0].attachments).toBeUndefined();
+    expect(removeAttachmentAny(cur, "a", 9).doc).toBe(cur);
+    const r2 = removeAttachmentAny(cur, "co1", 0).doc;
+    expect(r2.root.children[0].callouts?.[0].attachments).toBeUndefined();
+    expect(removeAttachmentAny(cur, "co1", 9).doc).toBe(cur);
+    const r3 = removeHyperlinkAny(cur, "a", 0).doc;
+    expect(r3.root.children[0].hyperlinks).toBeUndefined();
+    expect(removeHyperlinkAny(cur, "a", 9).doc).toBe(cur);
+    const r4 = removeHyperlinkAny(cur, "co1", 0).doc;
+    expect(r4.root.children[0].callouts?.[0].hyperlinks).toEqual(["https://example.com/callout-2"]);
   });
 });

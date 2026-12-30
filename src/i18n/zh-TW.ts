@@ -1056,6 +1056,10 @@ export const ZH_TW: Catalogue = {
   "app.imagePastedOntoTheSelected": "已將圖片貼上為子主題。",
   "app.selectATopicFirstThen": "請先選取一個主題，再貼上圖片。",
   "app.couldnTPasteThatImage": "無法貼上該圖片。",
+  "io.html.inspectorImage": "主題圖片",
+  "io.html.inspectorAttachments": "主題附件",
+  "panel.downloadNamed": "下載 {name}",
+  "panel.removeAttachment": "移除附件",
 };
 
 registerMessages("zh-TW", ZH_TW);

@@ -231,7 +231,7 @@ function base64Decode(b64: string): Uint8Array {
 
 /** Parse a `data:<mime>;base64,<payload>` URL into its mime + bytes, or null if not a base64 data URL. */
 function parseDataUrl(url: string): { mime: string; bytes: Uint8Array } | null {
-  const m = url.match(/^data:([^;,]+);base64,(.*)$/s);
+  const m = url.match(/^data:([^;,]*);base64,(.*)$/s);
   if (!m) return null;
   try {
     return { mime: m[1], bytes: base64Decode(m[2]) };
@@ -249,13 +249,40 @@ function imageTypeFor(mime: string): string | null {
 
 /** Deterministic archive filename for a node's embedded image (a hex FNV-1a of the node id) — so the
  *  export stays byte-stable and the Uri matches the bin entry. */
-function binNameFor(id: string): string {
+function binNameFor(id: string, prefix = "img"): string {
   let h = 0x811c9dc5 >>> 0;
   for (let i = 0; i < id.length; i++) {
     h ^= id.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
-  return `bin/img-${(h >>> 0).toString(16).padStart(8, "0")}.bin`;
+  return `bin/${prefix}-${(h >>> 0).toString(16).padStart(8, "0")}.bin`;
+}
+
+interface AttachmentEntry {
+  binName: string;
+  name: string;
+}
+
+function attachmentGroupXml(id: string, atts?: AttachmentEntry[]): string {
+  if (!atts?.length) return "";
+  const items = atts
+    .map(
+      (a, i) =>
+        `<ap:AttachmentData ${META} OId="${oidFor(` att:${id}:${i}`)}" FileName="${esc(a.name)}" Type="urn:mindjet:File"><cor:Uri>mmarch://${a.binName}</cor:Uri></ap:AttachmentData>`,
+    )
+    .join("");
+  return `<ap:AttachmentGroup>${items}</ap:AttachmentGroup>`;
+}
+
+function hyperlinksXml(primary?: string, extras?: string[]): string {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [primary, ...(extras ?? [])]) {
+    if (!raw || isDangerousUrl(raw) || seen.has(raw)) continue;
+    seen.add(raw);
+    out.push(`<ap:Hyperlink Url="${esc(raw)}"/>`);
+  }
+  return out.join("");
 }
 
 // --- tree helpers ----------------------------------------------------------------------------------
@@ -389,20 +416,22 @@ function calloutXml(
   oid: (id: string) => string,
   boundaryHeads: Map<NodeId, Boundary>,
   imageInfo: Map<string, ImageEntry>,
+  attachmentInfo: Map<string, AttachmentEntry[]>,
 ): string {
   // Emit Callout Topic strictly in MindManagerApplication.xsd `<ap:Topic>` xsd:sequence order:
   // SubTopics → FloatingTopics → OneBoundary → OneImage → TopicViewGroup → Text → Color →
-  // NotesGroup → Offset → IconsGroup → CalloutFloatingTopicShape → Hyperlink → Task → TextLabels.
+  // NotesGroup → Offset → IconsGroup → CalloutFloatingTopicShape → Hyperlink → AttachmentGroup →
+  // Task → TextLabels.
   const parts = [`<ap:Topic ${META} OId="${oid(callout.id)}">`];
   if (callout.children?.length) {
     const kids = callout.children
-      .map((c) => topicXml(c, 2, oid, boundaryHeads, false, imageInfo))
+      .map((c) => topicXml(c, 2, oid, boundaryHeads, false, imageInfo, attachmentInfo))
       .join("");
     parts.push(`<ap:SubTopics>${kids}</ap:SubTopics>`);
   }
   if (callout.callouts?.length) {
     const nested = callout.callouts
-      .map((nc) => calloutXml(nc, oid, boundaryHeads, imageInfo))
+      .map((nc) => calloutXml(nc, oid, boundaryHeads, imageInfo, attachmentInfo))
       .join("");
     parts.push(`<ap:FloatingTopics>${nested}</ap:FloatingTopics>`);
   }
@@ -450,9 +479,10 @@ function calloutXml(
   parts.push(
     '<ap:CalloutFloatingTopicShape CalloutFloatingTopicShape="urn:mindjet:Capsule" VerticalCalloutFloatingTopicShape="urn:mindjet:Capsule"/>',
   );
-  if (callout.hyperlink && !isDangerousUrl(callout.hyperlink)) {
-    parts.push(`<ap:Hyperlink Url="${esc(callout.hyperlink)}"/>`);
-  }
+  const coLinks = hyperlinksXml(callout.hyperlink, callout.hyperlinks);
+  if (coLinks) parts.push(coLinks);
+  const coAtts = attachmentGroupXml(callout.id, attachmentInfo.get(callout.id));
+  if (coAtts) parts.push(coAtts);
   if (callout.task) {
     const t = callout.task;
     const attrs: string[] = [];
@@ -479,21 +509,22 @@ function topicXml(
   boundaryHeads: Map<NodeId, Boundary>,
   central: boolean,
   imageInfo: Map<string, ImageEntry>,
+  attachmentInfo: Map<string, AttachmentEntry[]>,
   extraFloatingInner = "",
 ): string {
   // Emit child elements strictly in MindManagerApplication.xsd `<ap:Topic>` xsd:sequence order:
-  // SubTopics → FloatingTopics → OneBoundary → OneImage → TopicViewGroup → Text → NotesGroup →
-  // Offset → IconsGroup → SubTopicsShape → Hyperlink → Task → TextLabels.
+  // SubTopics → FloatingTopics → OneBoundary → OneImage → TopicViewGroup → Text → Color →
+  // NotesGroup → Offset → IconsGroup → SubTopicsShape → Hyperlink → AttachmentGroup → Task → TextLabels.
   const parts = [`<ap:Topic ${META} OId="${oid(node.id)}">`];
   if (node.children.length > 0) {
     const ordered = central && depth === 0 ? reverseLeftMains(node.children) : node.children;
     const kids = ordered
-      .map((c) => topicXml(c, depth + 1, oid, boundaryHeads, central, imageInfo))
+      .map((c) => topicXml(c, depth + 1, oid, boundaryHeads, central, imageInfo, attachmentInfo))
       .join("");
     parts.push(`<ap:SubTopics>${kids}</ap:SubTopics>`);
   }
   const calloutInner = (node.callouts ?? [])
-    .map((c) => calloutXml(c, oid, boundaryHeads, imageInfo))
+    .map((c) => calloutXml(c, oid, boundaryHeads, imageInfo, attachmentInfo))
     .join("");
   const floatingInner = `${extraFloatingInner}${calloutInner}`;
   if (floatingInner) {
@@ -557,9 +588,10 @@ function topicXml(
   ) {
     parts.push('<ap:SubTopicsShape SubTopicsGrowthDirection="urn:mindjet:LeftAndRight"/>');
   }
-  if (node.hyperlink && !isDangerousUrl(node.hyperlink)) {
-    parts.push(`<ap:Hyperlink Url="${esc(node.hyperlink)}"/>`);
-  }
+  const topicLinks = hyperlinksXml(node.hyperlink, node.hyperlinks);
+  if (topicLinks) parts.push(topicLinks);
+  const topicAtts = attachmentGroupXml(node.id, attachmentInfo.get(node.id));
+  if (topicAtts) parts.push(topicAtts);
   // Task info → the Task attrs the importer reads: priority (Prio1..9), % complete, start / deadline
   // (ISO local dateTime), resources (comma-joined). Only present fields are written.
   if (node.task) {
@@ -649,6 +681,7 @@ export function toMmap(doc: MindMapDoc): Uint8Array {
   // record the OneImage element info for topicXml. px→mm at 96dpi (the inverse of the importer's
   // mm→px). Non-png/jpeg images are skipped (the importer can't render them anyway).
   const imageInfo = new Map<string, ImageEntry>();
+  const attachmentInfo = new Map<string, AttachmentEntry[]>();
   const bins: Record<string, [Uint8Array, { mtime: number }]> = {};
   const recordImage = (id: string, image?: MapNode["image"]) => {
     if (!image?.url) return;
@@ -665,24 +698,47 @@ export function toMmap(doc: MindMapDoc): Uint8Array {
       });
     }
   };
-  const collectCalloutImages = (co: Callout) => {
+  const recordAttachments = (id: string, attachments?: MapNode["attachments"]) => {
+    if (!attachments?.length) return;
+    const entries: AttachmentEntry[] = [];
+    attachments.forEach((a, idx) => {
+      const parsed = a?.dataUrl ? parseDataUrl(a.dataUrl) : null;
+      if (!parsed) return;
+      const binName = binNameFor(`${id}:${idx}:${a.name}`, "att");
+      bins[binName] = [parsed.bytes, { mtime: FIXED_MTIME }];
+      entries.push({ binName, name: a.name || `attachment-${idx + 1}` });
+    });
+    if (entries.length > 0) attachmentInfo.set(id, entries);
+  };
+  const collectCalloutBinaries = (co: Callout) => {
     recordImage(co.id, co.image);
-    for (const c of co.children ?? []) collectImages(c);
-    for (const nc of co.callouts ?? []) collectCalloutImages(nc);
+    recordAttachments(co.id, co.attachments);
+    for (const c of co.children ?? []) collectBinaries(c);
+    for (const nc of co.callouts ?? []) collectCalloutBinaries(nc);
   };
-  const collectImages = (n: MapNode) => {
+  const collectBinaries = (n: MapNode) => {
     recordImage(n.id, n.image);
-    for (const c of n.children) collectImages(c);
-    for (const co of n.callouts ?? []) collectCalloutImages(co);
+    recordAttachments(n.id, n.attachments);
+    for (const c of n.children) collectBinaries(c);
+    for (const co of n.callouts ?? []) collectCalloutBinaries(co);
   };
-  for (const r of allRoots) collectImages(r);
+  for (const r of allRoots) collectBinaries(r);
 
   const floats = doc.floatingTopics ?? [];
   const floatInner = floats
-    .map((f) => topicXml(f, 0, oid, boundaryHeads, false, imageInfo))
+    .map((f) => topicXml(f, 0, oid, boundaryHeads, false, imageInfo, attachmentInfo))
     .join("");
 
-  const rootXml = topicXml(doc.root, 0, oid, boundaryHeads, true, imageInfo, floatInner);
+  const rootXml = topicXml(
+    doc.root,
+    0,
+    oid,
+    boundaryHeads,
+    true,
+    imageInfo,
+    attachmentInfo,
+    floatInner,
+  );
 
   // Relationships — only links whose endpoints both exist (mirror the importer's >=2-ref rule).
   const ids = new Set<string>();

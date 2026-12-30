@@ -89,9 +89,11 @@ import {
 } from "./flow/calloutClipboard";
 import {
   type CopiedFormat,
+  addAttachmentAny,
   addCalloutToTarget,
   addChildInCallout,
   addFloatingTopicAt,
+  addHyperlinkAny,
   addLinkAny,
   addSiblingInCallout,
   addSubtreeInCallout,
@@ -122,6 +124,8 @@ import {
   pasteCalloutToTarget,
   pasteNodesAsCallouts,
   pasteSubtreeAsNextSibling,
+  removeAttachmentAny,
+  removeHyperlinkAny,
   removeInCallout,
   renameInCallout,
   reparentCalloutHost,
@@ -162,10 +166,8 @@ import { FIT_MAX_ZOOM } from "./flow/nodeChrome";
 import { countDescendants, subtreeIds, walkTree as walkNodeTree } from "./flow/nodeWalk";
 import {
   type OpResult,
-  addAttachment,
   addChild,
   addFloatingTopic,
-  addHyperlink,
   addShape,
   addSibling,
   addSiblingBefore,
@@ -206,8 +208,6 @@ import {
   nextTabSelectionId,
   outdent,
   pasteBranch,
-  removeAttachment,
-  removeHyperlink,
   renameTag,
   reparent,
   replaceTopics,
@@ -1964,11 +1964,11 @@ function FlowInner({
       // Attach an autocompleted link: the first link becomes the visible primary hyperlink (canvas 🔗),
       // any further ones its additional hyperlinks. Edit stays open — the user keeps typing the topic.
       addNodeLink: (id: string, link: string) => {
-        const n = findNode(docRef.current, id);
+        const n = findNodeOrCalloutAsMapNode(docRef.current, id);
         apply(
           n?.hyperlink
-            ? addHyperlink(docRef.current, id, link)
-            : setHyperlink(docRef.current, id, link),
+            ? addHyperlinkAny(docRef.current, id, link)
+            : setHyperlinkAny(docRef.current, id, link),
         );
       },
       // Inline #tag accelerator: every tag used anywhere in the map (deduped), for the suggestion list.
@@ -2993,8 +2993,8 @@ function FlowInner({
         return true;
       },
       addNodeAttachment: (id, attachment) => {
-        if (!findNode(docRef.current, id)) return false;
-        apply(addAttachment(docRef.current, id, attachment));
+        if (!findNodeOrCalloutAsMapNode(docRef.current, id)) return false;
+        apply(addAttachmentAny(docRef.current, id, attachment));
         return true;
       },
       setSelectedNote: (note) => withSelected((id) => apply(setNoteAny(docRef.current, id, note))),
@@ -3130,9 +3130,9 @@ function FlowInner({
       setSelectedHyperlink: (url) =>
         withSelected((id) => apply(setHyperlinkAny(docRef.current, id, url))),
       addSelectedHyperlink: (url) =>
-        withSelected((id) => apply(addHyperlink(docRef.current, id, url))),
+        withSelected((id) => apply(addHyperlinkAny(docRef.current, id, url))),
       removeSelectedHyperlink: (index) =>
-        withSelected((id) => apply(removeHyperlink(docRef.current, id, index))),
+        withSelected((id) => apply(removeHyperlinkAny(docRef.current, id, index))),
       groupBranch: (id) => {
         apply(groupBranch(docRef.current, id));
         return Boolean(findAnyNode(docRef.current, id));
@@ -3242,9 +3242,9 @@ function FlowInner({
         return true;
       },
       addSelectedAttachment: (attachment) =>
-        withSelected((id) => apply(addAttachment(docRef.current, id, attachment))),
+        withSelected((id) => apply(addAttachmentAny(docRef.current, id, attachment))),
       removeSelectedAttachment: (index) =>
-        withSelected((id) => apply(removeAttachment(docRef.current, id, index))),
+        withSelected((id) => apply(removeAttachmentAny(docRef.current, id, index))),
       addSubtreeToSelected: (nodes) =>
         withSelected((id) => apply(addSubtreeAny(docRef.current, id, nodes))),
       addStickyNote: (color) => apply(addStickyNote(docRef.current, undefined, color)),

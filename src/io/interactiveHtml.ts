@@ -33,7 +33,7 @@ function safeHref(url: string | undefined): string | null {
   return SAFE_URL_RE.test(trimmed) ? trimmed : null;
 }
 
-function collectSafeLinks(node: MapNode): string[] {
+function collectSafeLinks(node: { hyperlink?: string; hyperlinks?: string[] }): string[] {
   const out: string[] = [];
   const primary = safeHref(node.hyperlink);
   if (primary) out.push(primary);
@@ -63,6 +63,19 @@ function nodeHtml(node: MapNode): string {
   return `<li class="node"${hasKids ? "" : ' data-leaf="1"'} data-id="${id}" data-topic="${topic}"><div class="row">${toggle}<span class="topic">${topic}</span>${link}</div>${note}${children}</li>`;
 }
 
+interface ExportAttachment {
+  name: string;
+  dataUrl: string;
+  size: number;
+}
+
+interface ExportImage {
+  url: string;
+  width: number;
+  height: number;
+  position?: "top" | "bottom" | "left" | "right";
+}
+
 interface ExportCallout {
   text: string;
   dx: number;
@@ -70,6 +83,12 @@ interface ExportCallout {
   color?: string;
   collapsed?: boolean;
   side?: "left" | "right";
+  note?: string;
+  tags?: string[];
+  icons?: string[];
+  links?: string[];
+  image?: ExportImage;
+  attachments?: ExportAttachment[];
   children?: ExportTreeNode[];
   callouts?: ExportCallout[];
 }
@@ -92,15 +111,29 @@ interface ExportTreeNode {
   tags?: string[];
   icons?: string[];
   links?: string[];
-  image?: {
-    url: string;
-    width: number;
-    height: number;
-    position?: "top" | "bottom" | "left" | "right";
-  };
+  image?: ExportImage;
+  attachments?: ExportAttachment[];
   task?: TaskInfo;
   callouts?: ExportCallout[];
   children: ExportTreeNode[];
+}
+
+function toExportImage(img?: MapNode["image"]): ExportImage | undefined {
+  if (!img?.url || !/^data:image\//i.test(img.url)) return undefined;
+  return {
+    url: img.url,
+    width: Math.min(800, Math.max(32, Math.round(img.width ?? 120))),
+    height: Math.min(800, Math.max(16, Math.round(img.height ?? 120))),
+    ...(img.position && img.position !== "top" ? { position: img.position } : {}),
+  };
+}
+
+function toExportAttachments(atts?: MapNode["attachments"]): ExportAttachment[] | undefined {
+  if (!atts?.length) return undefined;
+  const safe = atts
+    .filter((a) => a?.dataUrl && /^data:/i.test(a.dataUrl))
+    .map((a) => ({ name: a.name || "attachment", dataUrl: a.dataUrl, size: a.size ?? 0 }));
+  return safe.length ? safe : undefined;
 }
 
 function toExportNode(node: MapNode): ExportTreeNode {
@@ -125,16 +158,10 @@ function toExportNode(node: MapNode): ExportTreeNode {
   if (node.note?.trim()) out.note = node.note;
   if (node.tags?.length) out.tags = node.tags;
   if (node.icons?.length) out.icons = node.icons;
-  if (node.image?.url && /^data:image\//i.test(node.image.url)) {
-    out.image = {
-      url: node.image.url,
-      width: Math.min(800, Math.max(32, Math.round(node.image.width ?? 120))),
-      height: Math.min(800, Math.max(16, Math.round(node.image.height ?? 120))),
-      ...(node.image.position && node.image.position !== "top"
-        ? { position: node.image.position }
-        : {}),
-    };
-  }
+  const img = toExportImage(node.image);
+  if (img) out.image = img;
+  const atts = toExportAttachments(node.attachments);
+  if (atts) out.attachments = atts;
   const links = collectSafeLinks(node);
   if (links.length) out.links = links;
   if (node.task) out.task = node.task;
@@ -145,6 +172,9 @@ function toExportNode(node: MapNode): ExportTreeNode {
 }
 
 function toExportCallout(c: Callout): ExportCallout {
+  const links = collectSafeLinks(c);
+  const img = toExportImage(c.image);
+  const atts = toExportAttachments(c.attachments);
   const out: ExportCallout = {
     text: c.text,
     dx: c.dx,
@@ -152,6 +182,12 @@ function toExportCallout(c: Callout): ExportCallout {
     ...(c.color ? { color: c.color } : {}),
     ...(c.collapsed ? { collapsed: true } : {}),
     ...(c.side ? { side: c.side } : {}),
+    ...(c.note?.trim() ? { note: c.note } : {}),
+    ...(c.tags?.length ? { tags: c.tags } : {}),
+    ...(c.icons?.length ? { icons: c.icons } : {}),
+    ...(links.length ? { links } : {}),
+    ...(img ? { image: img } : {}),
+    ...(atts ? { attachments: atts } : {}),
   };
   if (c.children?.length) out.children = c.children.map(toExportNode);
   if (c.callouts?.length) out.callouts = c.callouts.map(toExportCallout);
@@ -396,6 +432,10 @@ export function buildInteractiveHtml(doc: MindMapDoc, _svg?: string): string {
         <div id="inspector-topic-title" class="inspector-topic-name"></div>
       </div>
       <div class="inspector-section" style="display:none;">
+        <div class="inspector-label">${escapeHtml(t("io.html.inspectorImage"))}</div>
+        <div id="inspector-image"></div>
+      </div>
+      <div class="inspector-section" style="display:none;">
         <div class="inspector-label">${escapeHtml(t("io.html.inspectorNotes"))}</div>
         <div id="inspector-notes" class="inspector-notes-box"></div>
       </div>
@@ -410,6 +450,10 @@ export function buildInteractiveHtml(doc: MindMapDoc, _svg?: string): string {
       <div class="inspector-section" style="display:none;">
         <div class="inspector-label">${escapeHtml(t("io.html.inspectorLinks"))}</div>
         <div id="inspector-links" class="inspector-links"></div>
+      </div>
+      <div class="inspector-section" style="display:none;">
+        <div class="inspector-label">${escapeHtml(t("io.html.inspectorAttachments"))}</div>
+        <div id="inspector-attachments" class="inspector-links"></div>
       </div>
       <div class="inspector-section" style="display:none;">
         <div class="inspector-label">${escapeHtml(t("io.html.inspectorCallouts"))}</div>

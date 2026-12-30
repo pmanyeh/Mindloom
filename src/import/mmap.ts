@@ -422,6 +422,24 @@ function isCalloutTopic(t: Xml): boolean {
 }
 
 let calloutCounter = 0;
+/** Extract all safe hyperlinks from a Topic's `<ap:Hyperlink Url="..."/>` element(s). */
+function extractHyperlinks(topic: Xml): { hyperlink?: string; hyperlinks?: string[] } {
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const h of asList(topic?.Hyperlink)) {
+    const raw = h?.[`${ATTR}Url`];
+    if (!raw) continue;
+    const u = String(raw).trim();
+    if (!u || isDangerousUrl(u) || seen.has(u)) continue;
+    seen.add(u);
+    urls.push(u);
+  }
+  if (urls.length === 0) return {};
+  return urls.length === 1
+    ? { hyperlink: urls[0] }
+    : { hyperlink: urls[0], hyperlinks: urls.slice(1) };
+}
+
 /** Callouts are floating topics under a parent carrying CalloutFloatingTopicShape — lifted onto the
  *  parent node as Callout Topics, recursively preserving their child subtopics, nested callouts,
  *  and topic metadata. (MindManager offsets use mm, so we stagger defaults cleanly.) */
@@ -432,12 +450,12 @@ function extractCallouts(topic: Xml, ctx: ParseContext): Callout[] {
     .forEach((c, idx) => {
       const color = argbToHex(c?.Color?.[`${ATTR}FillColor`]);
       const note = extractNote(c);
-      const url = c?.Hyperlink?.[`${ATTR}Url`];
-      const hyperlink = url && !isDangerousUrl(String(url)) ? String(url) : undefined;
+      const links = extractHyperlinks(c);
       const icons = extractIcons(c);
       const tags = extractTags(c);
       const task = extractTask(c);
       const image = extractImage(c, ctx);
+      const attachments = extractAttachments(c, ctx);
       const children = asList(c?.SubTopics?.Topic).map((ch) => topicToNode(ch, ctx, 2));
       const nested = extractCallouts(c, ctx);
       calloutCounter += 1;
@@ -448,11 +466,12 @@ function extractCallouts(topic: Xml, ctx: ParseContext): Callout[] {
         dy: -18 - idx * 44,
         ...(color ? { color } : {}),
         ...(note ? { note } : {}),
-        ...(hyperlink ? { hyperlink } : {}),
+        ...links,
         ...(icons.length > 0 ? { icons } : {}),
         ...(tags.length > 0 ? { tags } : {}),
         ...(task ? { task } : {}),
         ...(image ? { image } : {}),
+        ...(attachments.length > 0 ? { attachments } : {}),
         ...(children.length > 0 ? { children } : {}),
         ...(nested.length > 0 ? { callouts: nested } : {}),
       });
@@ -503,9 +522,10 @@ function topicToNode(topic: Xml, ctx: ParseContext, depth = 0): MapNode {
   const note = extractNote(topic);
   if (note) node.note = note;
 
-  const url = topic?.Hyperlink?.[`${ATTR}Url`];
+  const links = extractHyperlinks(topic);
   // A malicious .mmap could carry a javascript:/data: hyperlink — skip it on import.
-  if (url && !isDangerousUrl(String(url))) node.hyperlink = String(url);
+  if (links.hyperlink) node.hyperlink = links.hyperlink;
+  if (links.hyperlinks) node.hyperlinks = links.hyperlinks;
 
   const icons = extractIcons(topic);
   if (icons.length > 0) node.icons = icons;

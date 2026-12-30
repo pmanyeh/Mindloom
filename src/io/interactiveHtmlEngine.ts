@@ -207,6 +207,7 @@ export const INTERACTIVE_HTML_ENGINE = `
     if (node.icons && node.icons.length) prefix += node.icons.slice(0, 3).join('') + ' ';
     if (node.note) prefix += '📝 ';
     if (node.links && node.links.length) prefix += '🔗 ';
+    if (node.attachments && node.attachments.length) prefix += '📎 ';
     var rawTopic = (node.topic || '').trim();
     var imageOnly = Boolean(node.image && node.image.url && !rawTopic && !prefix);
     var lines = imageOnly ? [] : wrapLines(prefix + (rawTopic || 'Untitled'), relDepth === 0 ? 28 : 30);
@@ -530,7 +531,7 @@ export const INTERACTIVE_HTML_ENGINE = `
     var ry = by - m.h;
     var bg = c.color || '#fff8c5';
     var stroke = c.color || '#d4a72c';
-    var g = svgEl('g', { class: 'callout-group' });
+    var g = svgEl('g', { class: 'callout-group', style: 'cursor:pointer' });
     g.appendChild(svgEl('line', {
       x1: ax, y1: ay, x2: bx, y2: below ? ry : by,
       stroke: stroke, 'stroke-width': 1.5
@@ -549,6 +550,23 @@ export const INTERACTIVE_HTML_ENGINE = `
       txt.appendChild(sp);
     }
     g.appendChild(txt);
+    (function (co) {
+      g.addEventListener('click', function (e) {
+        e.stopPropagation();
+        openInspector({
+          id: '',
+          topic: co.text || '…',
+          note: co.note,
+          tags: co.tags,
+          icons: co.icons,
+          links: co.links,
+          image: co.image,
+          attachments: co.attachments,
+          children: co.children || [],
+          callouts: co.callouts || []
+        });
+      });
+    })(c);
     calloutsG.appendChild(g);
     var dir = c.side === 'left' ? -1 : (c.side === 'right' ? 1 : (parentDir || 1));
     if (!c.collapsed && c.children && c.children.length) {
@@ -1309,18 +1327,35 @@ export const INTERACTIVE_HTML_ENGINE = `
   function openInspector(node) {
     if (!inspectorDrawer) return;
     var titleEl = document.getElementById('inspector-topic-title');
+    var imgEl = document.getElementById('inspector-image');
     var crumbsEl = document.getElementById('inspector-breadcrumbs');
     var notesEl = document.getElementById('inspector-notes');
     var taskEl = document.getElementById('inspector-task');
     var tagsEl = document.getElementById('inspector-labels');
     var linksEl = document.getElementById('inspector-links');
+    var attsEl = document.getElementById('inspector-attachments');
     var calloutsEl = document.getElementById('inspector-callouts');
     var kidsEl = document.getElementById('inspector-children');
     var focusBtn = document.getElementById('inspector-focus-btn');
 
     if (titleEl) {
       var prefix = node.icons && node.icons.length ? node.icons.join(' ') + ' ' : '';
-      titleEl.textContent = prefix + (node.topic || 'Untitled');
+      titleEl.textContent = prefix + (node.topic || (node.image ? '' : 'Untitled'));
+    }
+    if (imgEl) {
+      clearEl(imgEl);
+      if (node.image && node.image.url && /^data:image\//i.test(node.image.url)) {
+        var im = document.createElement('img');
+        im.src = node.image.url;
+        im.alt = '';
+        im.style.maxWidth = '100%';
+        im.style.borderRadius = '8px';
+        im.style.display = 'block';
+        imgEl.appendChild(im);
+        imgEl.parentElement.style.display = 'flex';
+      } else {
+        imgEl.parentElement.style.display = 'none';
+      }
     }
     if (crumbsEl) {
       clearEl(crumbsEl);
@@ -1411,6 +1446,24 @@ export const INTERACTIVE_HTML_ENGINE = `
       } else {
         linksEl.parentElement.style.display = 'none';
       }
+    }
+    if (attsEl) {
+      clearEl(attsEl);
+      var atts = node.attachments || [];
+      var shownAtts = 0;
+      for (var ai = 0; ai < atts.length; ai++) {
+        var att = atts[ai];
+        if (!att || !att.dataUrl || !/^data:/i.test(att.dataUrl)) continue;
+        var dl = document.createElement('a');
+        dl.className = 'inspector-link-btn';
+        dl.href = att.dataUrl;
+        dl.download = att.name || 'attachment';
+        var sz = att.size ? (att.size < 1024 ? att.size + ' B' : (att.size < 1048576 ? Math.round(att.size / 1024) + ' KB' : (att.size / 1048576).toFixed(1) + ' MB')) : '';
+        dl.textContent = '📎 ' + (att.name || 'attachment') + (sz ? ' (' + sz + ')' : '');
+        attsEl.appendChild(dl);
+        shownAtts++;
+      }
+      attsEl.parentElement.style.display = shownAtts ? 'flex' : 'none';
     }
     if (calloutsEl) {
       clearEl(calloutsEl);
