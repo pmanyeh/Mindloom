@@ -1,18 +1,17 @@
+import { useState } from "react";
 import { t } from "../../i18n/registry";
 import "./messages";
 import { MenuItem, MenuLabel, MenuSeparator } from "../../design/primitives";
 import { MARKER_PALETTE, markerImage } from "../../icons";
 import type { MindMapDoc } from "../../model/types";
 import { PRIORITY_LEVELS, priorityLabel } from "../../priority";
-import { groupSummaryNodes } from "./calloutTree";
 import {
-  type OpResult,
-  applyAcrossIds,
-  bulkToggleIcon,
-  groupNodes,
-  setBranchColor,
-  setPriority,
-} from "./ops";
+  bulkToggleIconAny,
+  bulkToggleTagAny,
+  collectAllTags,
+  groupSummaryNodes,
+} from "./calloutTree";
+import { type OpResult, applyAcrossIds, groupNodes, setBranchColor, setPriority } from "./ops";
 
 // The right-click menu shown when several topics are selected (the bulk path) — previously impossible
 // because right-click collapsed the selection to one node. It does the op-wiring itself (given the live
@@ -21,6 +20,87 @@ import {
 // <ContextMenu> (the MenuItem rows read its context).
 
 const BRANCH_COLOURS = ["#c2701a", "#3f6fb0", "#1b8a5e", "#b23b6a", "#8a6d2f", "#6a5acd"];
+
+/** Reusable inline Tags section for single-node and multi-select right-click context menus:
+ *  renders existing map tags as quick-toggle chips PLUS an inline input to create a brand-new tag. */
+export function MenuTagsSection({
+  ids,
+  getDoc,
+  apply,
+  activeTags,
+}: {
+  ids: string[];
+  getDoc: () => MindMapDoc;
+  apply: (result: OpResult) => void;
+  activeTags?: string[];
+}) {
+  const [draft, setDraft] = useState("");
+  const mapTags = collectAllTags(getDoc());
+  const commit = () => {
+    const clean = draft.trim().replace(/^#+/, "");
+    if (!clean) return;
+    apply(bulkToggleTagAny(getDoc(), ids, clean));
+    setDraft("");
+  };
+  return (
+    <>
+      <MenuLabel>{t("common.tags")}</MenuLabel>
+      {mapTags.length > 0 ? (
+        <div className="mm-menu-row">
+          {mapTags.map((tag) => {
+            const on = (activeTags ?? []).some((x) => x.toLowerCase() === tag.toLowerCase());
+            return (
+              <button
+                key={tag}
+                type="button"
+                className="mm-menu-chip"
+                aria-pressed={on}
+                aria-label={
+                  on ? t("canvas.removeTagNamed", { tag }) : t("canvas.addTagNamed", { tag })
+                }
+                data-on={on || undefined}
+                onClick={() => apply(bulkToggleTagAny(getDoc(), ids, tag))}
+              >
+                #{tag}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      <div className="mm-menu-row" style={{ flexWrap: "nowrap", gap: 4 }}>
+        <input
+          type="text"
+          className="mm-input"
+          value={draft}
+          placeholder={t("panel.addATagPlaceholder")}
+          aria-label={t("common.addTag")}
+          onChange={(e) => setDraft(e.target.value)}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") return;
+            e.stopPropagation();
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commit();
+            }
+          }}
+          style={{ flex: 1, minWidth: 0, height: 26, fontSize: 12, padding: "0 7px" }}
+        />
+        <button
+          type="button"
+          className="mm-menu-chip"
+          aria-label={t("common.addTag")}
+          onClick={(e) => {
+            e.stopPropagation();
+            commit();
+          }}
+        >
+          ＋
+        </button>
+      </div>
+    </>
+  );
+}
 
 export interface BulkNodeMenuProps {
   /** The selected node ids (≥2). */
@@ -71,7 +151,7 @@ export function BulkNodeMenu({ ids, getDoc, apply, onDelete, onCopy, onCut }: Bu
             type="button"
             className="mm-menu-chip"
             aria-label={t("canvas.bulk.toggleMarker", { marker: m })}
-            onClick={() => apply(bulkToggleIcon(getDoc(), ids, m))}
+            onClick={() => apply(bulkToggleIconAny(getDoc(), ids, m))}
           >
             {markerImage(m) ? (
               <img src={markerImage(m) as string} alt={m} width={16} height={16} />
@@ -103,6 +183,7 @@ export function BulkNodeMenu({ ids, getDoc, apply, onDelete, onCopy, onCut }: Bu
           {t("common.none")}
         </button>
       </div>
+      <MenuTagsSection ids={ids} getDoc={getDoc} apply={apply} />
       <MenuLabel>{t("common.branchColour")}</MenuLabel>
       <div className="mm-menu-row">
         {BRANCH_COLOURS.map((c) => (

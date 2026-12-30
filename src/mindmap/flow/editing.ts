@@ -55,6 +55,8 @@ export interface EditingApi {
   cycleTask: (id: string) => void;
   /** Click the on-canvas priority chip to step priority: none → High → Med → Low → none. */
   cyclePriority: (id: string) => void;
+  /** Click a grouped marker icon on the canvas to cycle within its single-select group (Status / Priority / Mood / Vote). */
+  cycleMarker: (id: string, marker: string) => void;
   /** Select the node and open the inspector on its Notes tab (clicking the node's 📝 indicator). */
   openNote: (id: string) => void;
   /** Native browser spell-check on the topic editors (a view setting; off by default). */

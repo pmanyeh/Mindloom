@@ -57,7 +57,7 @@ import { BackgroundImage } from "./flow/BackgroundImage";
 import { Boundaries } from "./flow/Boundaries";
 import { BraceConnectors } from "./flow/BraceConnectors";
 import { BranchEdge } from "./flow/BranchEdge";
-import { BulkNodeMenu } from "./flow/BulkNodeMenu";
+import { BulkNodeMenu, MenuTagsSection } from "./flow/BulkNodeMenu";
 import {
   AffordanceScale,
   CoachMark,
@@ -100,10 +100,14 @@ import {
   applyCopiedFormat,
   applyFormatToBranch,
   applyFormatToSameLevel,
+  bulkToggleIconAny,
+  bulkToggleTagAny,
   calloutToMapNodeFresh,
   clearFloatingPos,
+  collectAllTags,
   collectCalloutSubtreeIds,
   collectSubtreeIds,
+  cycleMarkerAny,
   detachBranchAt,
   duplicateInCallout,
   expandBoundariesForNewChildren,
@@ -139,6 +143,7 @@ import {
   setTopicSpacing,
   toggleCollapseInCallout,
   toggleFloatingSide,
+  toggleMarkerAny,
 } from "./flow/calloutTree";
 import { resolveDropTarget } from "./flow/dropTarget";
 import { EditingContext } from "./flow/editing";
@@ -178,8 +183,6 @@ import {
   assignBranchColors,
   assignSides,
   balanceMap,
-  bulkToggleIcon,
-  bulkToggleTag,
   clearBackdrop,
   deleteBoundary,
   deleteLink,
@@ -266,7 +269,6 @@ import {
   sortChildren,
   subtreeExportDoc,
   toggleCollapse,
-  toggleIcon,
   toggleLocked,
   viewDoc,
 } from "./flow/ops";
@@ -406,13 +408,7 @@ function setNoteAny(doc: MindMapDoc, id: string, note: string) {
   });
 }
 function toggleIconAny(doc: MindMapDoc, id: string, icon: string) {
-  if (!isInsideCallout(doc, id)) return toggleIcon(doc, id, icon);
-  return mutateCalloutTarget(doc, id, (tgt) => {
-    const cur = tgt.icons ?? [];
-    const next = cur.includes(icon) ? cur.filter((x) => x !== icon) : [...cur, icon];
-    tgt.icons = next.length > 0 ? next : undefined;
-    return true;
-  });
+  return toggleMarkerAny(doc, id, icon);
 }
 function setTagsAny(doc: MindMapDoc, id: string, tags: string[]) {
   if (!isInsideCallout(doc, id)) return setTags(doc, id, tags);
@@ -1896,6 +1892,9 @@ function FlowInner({
             `priority:${id}`,
           );
       },
+      cycleMarker: (id: string, marker: string) => {
+        apply(cycleMarkerAny(docRef.current, id, marker), false, false, `marker:${id}`);
+      },
       // Click the node's 📝 indicator → select it, open Notes tab, and focus the note editor.
       openNote: (id: string) => openAndFocusNote(id),
       // Drop a marker dragged from the palette onto a node — toggles it on that topic.
@@ -1938,7 +1937,7 @@ function FlowInner({
             apply(groupBranch(d, id));
             return;
           case "marker-star":
-            apply(toggleIcon(d, id, "⭐"));
+            apply(toggleMarkerAny(d, id, "⭐"));
             return;
           case "note":
             // No doc mutation — select the node, open Notes tab, and focus the note editor.
@@ -1971,25 +1970,16 @@ function FlowInner({
             : setHyperlinkAny(docRef.current, id, link),
         );
       },
-      // Inline #tag accelerator: every tag used anywhere in the map (deduped), for the suggestion list.
-      tagCandidates: () => {
-        const seen = new Set<string>();
-        const walk = (n: MapNode) => {
-          for (const t of n.tags ?? []) seen.add(t);
-          for (const c of n.children) walk(c);
-        };
-        walk(docRef.current.root);
-        for (const f of docRef.current.floatingTopics ?? []) walk(f);
-        return [...seen];
-      },
-      // Commit an inline-picked tag: add it to the node's tags (setTags dedupes). Edit stays open.
+      // Inline #tag accelerator: every tag used anywhere in the map (incl. Callouts), for suggestions.
+      tagCandidates: () => collectAllTags(docRef.current),
+      // Commit an inline-picked tag: add it to the node's tags (works on regular, floating & Callouts).
       addNodeTag: (id: string, tag: string) => {
         const t = tag.trim();
         if (!t) return;
-        const n = findAnyNode(docRef.current, id);
+        const n = findNodeOrCalloutAsMapNode(docRef.current, id);
         const tags = n?.tags ?? [];
         if (tags.some((x) => x.toLowerCase() === t.toLowerCase())) return; // already tagged
-        apply(setTags(docRef.current, id, [...tags, t]));
+        apply(setTagsAny(docRef.current, id, [...tags, t]));
       },
       // Native browser spell-check on the topic editors (view setting; off by default).
       spellcheck,
@@ -3003,13 +2993,13 @@ function FlowInner({
       bulkToggleSelectedIcon: (icon) => {
         const ids = [...selectedIdsRef.current];
         if (ids.length === 0) return false;
-        apply(bulkToggleIcon(docRef.current, ids, icon));
+        apply(bulkToggleIconAny(docRef.current, ids, icon));
         return true;
       },
       bulkToggleSelectedTag: (tag) => {
         const ids = [...selectedIdsRef.current];
         if (ids.length === 0) return false;
-        apply(bulkToggleTag(docRef.current, ids, tag));
+        apply(bulkToggleTagAny(docRef.current, ids, tag));
         return true;
       },
       replaceTopics: (query, replacement, scope) => {
@@ -3209,8 +3199,8 @@ function FlowInner({
       setSlides: (slides) => apply(setSlides(docRef.current, slides)),
       setSelectedTags: (tags) => withSelected((id) => apply(setTagsAny(docRef.current, id, tags))),
       setNodeTags: (id, tags) => {
-        if (!findAnyNode(docRef.current, id)) return false;
-        apply(setTags(docRef.current, id, tags));
+        if (!findNodeOrCalloutAsMapNode(docRef.current, id)) return false;
+        apply(setTagsAny(docRef.current, id, tags));
         return true;
       },
       setNodeMarkers: (id, icons) => {
@@ -4491,6 +4481,12 @@ function FlowInner({
                           {t("common.none")}
                         </button>
                       </div>
+                      <MenuTagsSection
+                        ids={[id]}
+                        getDoc={() => docRef.current}
+                        apply={(res) => apply(res)}
+                        activeTags={findNodeOrCalloutAsMapNode(docRef.current, id)?.tags ?? []}
+                      />
                       {/* "Move project" (item 14): shift every task date in THIS branch by a preset,
                         preserving relative offsets. Shown only when the branch actually has dated
                         tasks. The shiftDates op is a no-op when nothing's dated, so this stays honest. */}

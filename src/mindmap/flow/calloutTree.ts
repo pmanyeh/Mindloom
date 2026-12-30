@@ -1,3 +1,4 @@
+import { MARKER_GROUPS, markerGroupOf, toggleMarkerInList } from "../../icons";
 import { isDangerousUrl } from "../../io/urlSafety";
 import type {
   Callout,
@@ -1355,4 +1356,149 @@ export function removeHyperlinkAny(doc: MindMapDoc, id: string, index: number): 
   const node = findMapNodeAny(next, id);
   if (!node || !strip(node)) return { doc };
   return { doc: next };
+}
+
+// ---------------------------------------------------------------------------
+// Marker group cycling, Callout/multi-select markers & tags (Phase 7 Batch 3)
+// ---------------------------------------------------------------------------
+
+/** Step a grouped marker (Priority / Status / Mood / Vote) to the next member in its single-select
+ *  group, or remove it after the last member. Ungrouped (free) markers return unchanged. Pure. */
+export function cycleMarkerInList(icons: readonly string[], marker: string): string[] {
+  const gid = markerGroupOf(marker);
+  if (!gid) return [...icons];
+  const group = MARKER_GROUPS.find((g) => g.id === gid);
+  if (!group) return [...icons];
+  const idx = group.members.indexOf(marker);
+  if (idx < 0) return [...icons];
+  const nextMember = idx + 1 < group.members.length ? group.members[idx + 1] : null;
+  const out: string[] = [];
+  let replaced = false;
+  for (const ic of icons) {
+    if (ic === marker) {
+      if (nextMember && !replaced) {
+        out.push(nextMember);
+        replaced = true;
+      }
+    } else if (markerGroupOf(ic) !== gid) {
+      out.push(ic);
+    }
+  }
+  return out;
+}
+
+/** Toggle a marker on ANY node (main, floating, or Callout) with single-select group semantics. */
+export function toggleMarkerAny(doc: MindMapDoc, id: string, marker: string): OpResult {
+  const applyIcons = (t: { icons?: string[] }): boolean => {
+    const nextIcons = toggleMarkerInList(t.icons ?? [], marker);
+    t.icons = nextIcons.length > 0 ? nextIcons : undefined;
+    return true;
+  };
+  if (locateInCallouts(doc, id)) {
+    return mutateCalloutTarget(doc, id, (t) => applyIcons(t));
+  }
+  const next = structuredClone(doc);
+  const node = findMapNodeAny(next, id);
+  if (!node) return { doc };
+  applyIcons(node);
+  return { doc: next };
+}
+
+/** Cycle a grouped marker on ANY node (main, floating, or Callout). */
+export function cycleMarkerAny(doc: MindMapDoc, id: string, marker: string): OpResult {
+  if (!markerGroupOf(marker)) return { doc };
+  const applyCycle = (t: { icons?: string[] }): boolean => {
+    const cur = t.icons ?? [];
+    if (!cur.includes(marker)) return false;
+    const nextIcons = cycleMarkerInList(cur, marker);
+    t.icons = nextIcons.length > 0 ? nextIcons : undefined;
+    return true;
+  };
+  if (locateInCallouts(doc, id)) {
+    return mutateCalloutTarget(doc, id, (t) => applyCycle(t));
+  }
+  const next = structuredClone(doc);
+  const node = findMapNodeAny(next, id);
+  if (!node || !applyCycle(node)) return { doc };
+  return { doc: next };
+}
+
+/** Tri-state bulk marker toggle across any combination of main, floating, and Callout topics. */
+export function bulkToggleIconAny(doc: MindMapDoc, ids: string[], icon: string): OpResult {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return { doc };
+  const next = structuredClone(doc);
+  const targets: { icons?: string[] }[] = [];
+  for (const id of unique) {
+    const coHit = locateInCallouts(next, id);
+    if (coHit) {
+      targets.push(coHit.kind === "callout" ? coHit.callout : coHit.node);
+    } else {
+      const n = findMapNodeAny(next, id);
+      if (n) targets.push(n);
+    }
+  }
+  if (targets.length === 0) return { doc };
+  const allHave = targets.every((t) => (t.icons ?? []).includes(icon));
+  for (const t of targets) {
+    const cur = t.icons ?? [];
+    const nextIcons = allHave
+      ? cur.filter((x) => x !== icon)
+      : cur.includes(icon)
+        ? cur
+        : toggleMarkerInList(cur, icon);
+    t.icons = nextIcons.length > 0 ? nextIcons : undefined;
+  }
+  return { doc: next };
+}
+
+/** Tri-state bulk tag toggle across any combination of main, floating, and Callout topics. */
+export function bulkToggleTagAny(doc: MindMapDoc, ids: string[], tag: string): OpResult {
+  const clean = tag.trim();
+  const unique = [...new Set(ids)];
+  if (!clean || unique.length === 0) return { doc };
+  const next = structuredClone(doc);
+  const targets: { tags?: string[] }[] = [];
+  for (const id of unique) {
+    const coHit = locateInCallouts(next, id);
+    if (coHit) {
+      targets.push(coHit.kind === "callout" ? coHit.callout : coHit.node);
+    } else {
+      const n = findMapNodeAny(next, id);
+      if (n) targets.push(n);
+    }
+  }
+  if (targets.length === 0) return { doc };
+  const lower = clean.toLowerCase();
+  const allHave = targets.every((t) => (t.tags ?? []).some((x) => x.toLowerCase() === lower));
+  for (const t of targets) {
+    const cur = t.tags ?? [];
+    const nextTags = allHave
+      ? cur.filter((x) => x.toLowerCase() !== lower)
+      : cur.some((x) => x.toLowerCase() === lower)
+        ? cur
+        : [...cur, clean];
+    t.tags = nextTags.length > 0 ? nextTags : undefined;
+  }
+  return { doc: next };
+}
+
+/** Collect every distinct tag used anywhere in the map (central tree, floating topics, and Callouts). */
+export function collectAllTags(doc: MindMapDoc): string[] {
+  const seen = new Set<string>();
+  const walkCallouts = (list?: Callout[]) => {
+    for (const c of list ?? []) {
+      for (const t of c.tags ?? []) seen.add(t);
+      for (const ch of c.children ?? []) walkNode(ch);
+      walkCallouts(c.callouts);
+    }
+  };
+  const walkNode = (n: MapNode) => {
+    for (const t of n.tags ?? []) seen.add(t);
+    for (const ch of n.children) walkNode(ch);
+    walkCallouts(n.callouts);
+  };
+  walkNode(doc.root);
+  for (const f of doc.floatingTopics ?? []) walkNode(f);
+  return [...seen];
 }

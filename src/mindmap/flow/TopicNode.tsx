@@ -14,7 +14,7 @@ import {
 import { Badge, DateChip } from "../../Badge";
 import { ProgressPie } from "../../ProgressPie";
 import { t } from "../../i18n/registry";
-import { markerImage } from "../../icons";
+import { MARKER_GROUPS, markerGroupOf, markerImage } from "../../icons";
 import { sanitizeRich } from "../../io/richText";
 import { priorityColor, priorityLabel } from "../../priority";
 import type { ProgressInfo } from "../../progress";
@@ -1186,18 +1186,42 @@ function TopicNodeImpl({ id, data, selected }: NodeProps<TopicNodeT>) {
             >
               {icons.map((ic) => {
                 const url = markerImage(ic);
-                return url ? (
-                  <img
-                    key={ic}
-                    src={url}
-                    alt=""
-                    width={14}
-                    height={14}
-                    style={{ display: "block" }}
-                  />
+                const glyph = url ? (
+                  <img src={url} alt="" width={14} height={14} style={{ display: "block" }} />
                 ) : (
-                  <span key={ic} style={{ fontSize: 13 }}>
-                    {ic}
+                  <span style={{ fontSize: 13, lineHeight: 1 }}>{ic}</span>
+                );
+                const gid = markerGroupOf(ic);
+                if (gid && editing && !editing.readOnly) {
+                  const groupName = MARKER_GROUPS.find((g) => g.id === gid)?.name ?? gid;
+                  return (
+                    <button
+                      key={ic}
+                      type="button"
+                      className="nodrag nopan"
+                      title={t("canvas.node.cycleMarker", { name: groupName })}
+                      aria-label={t("canvas.node.cycleMarker", { name: groupName })}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        editing.cycleMarker(id, ic);
+                      }}
+                      style={{
+                        border: 0,
+                        padding: 0,
+                        background: "transparent",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        lineHeight: 0,
+                      }}
+                    >
+                      {glyph}
+                    </button>
+                  );
+                }
+                return (
+                  <span key={ic} style={{ display: "inline-flex", alignItems: "center" }}>
+                    {glyph}
                   </span>
                 );
               })}

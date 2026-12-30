@@ -2256,4 +2256,47 @@ describe("FlowMindMap canvas", () => {
     run(() => expect(h.setNodeImage("a", { url: PNG_URL, width: 180, height: 90 })).toBe(true));
     expect((onChange.mock.calls.at(-1)?.[0] as MindMapDoc).root.children[0].image?.width).toBe(180);
   });
+
+  it("P7-B3: cycles grouped markers directly on canvas and toggles quick tags in context menu", () => {
+    const { container } = mount({
+      schemaVersion: 1,
+      id: "mk-tags",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        tags: ["core"],
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            icons: ["🔴", "⭐"],
+            children: [],
+          },
+        ],
+      },
+    });
+
+    // Click grouped Status marker 🔴 on canvas → cycles to 🟡 (preserving free ⭐)
+    const statusBtn = within(nodeEl(container, "a") as HTMLElement).getByRole("button", {
+      name: "Click to cycle Status",
+    });
+    run(() => fireEvent.click(statusBtn));
+    const afterCycle = within(nodeEl(container, "a") as HTMLElement).getByRole("button", {
+      name: "Click to cycle Status",
+    });
+    expect(afterCycle).toBeTruthy();
+
+    // Right-click "a" → quick Tags row shows #core AND inline "Add a tag" input creates a new tag
+    run(() => fireEvent.contextMenu(nodeEl(container, "a")));
+    const menuEl = openMenu() as HTMLElement;
+    const tagBtn = within(menuEl).getByRole("button", { name: "Add tag core" });
+    run(() => fireEvent.click(tagBtn));
+    expect(within(nodeEl(container, "a") as HTMLElement).getByText("core")).toBeTruthy();
+
+    const tagInput = within(menuEl).getByPlaceholderText("Add a tag, press Enter");
+    run(() => fireEvent.change(tagInput, { target: { value: "fresh" } }));
+    run(() => fireEvent.keyDown(tagInput, { key: "Enter" }));
+    expect(within(nodeEl(container, "a") as HTMLElement).getByText("fresh")).toBeTruthy();
+  });
 });

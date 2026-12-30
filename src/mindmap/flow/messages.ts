@@ -192,6 +192,11 @@ export const CANVAS_EN = {
   "canvas.img.posRight": "Right of text",
   "canvas.img.remove": "Remove topic image",
 
+  // Marker cycling & quick tags (Phase 7 Batch 3)
+  "canvas.node.cycleMarker": "Click to cycle {name}",
+  "canvas.addTagNamed": "Add tag {tag}",
+  "canvas.removeTagNamed": "Remove tag {tag}",
+
   // Date shifting. The preset chips are messages too — a locale may not abbreviate day/week/month the
   // way English does — and the aria-label is plural-formed so "by 1 day" doesn't read "by 1 days".
   "canvas.menu.shiftDates": "Shift task dates (this branch)",

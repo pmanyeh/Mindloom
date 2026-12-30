@@ -14,11 +14,16 @@ import {
   applyCopiedFormat,
   applyFormatToBranch,
   applyFormatToSameLevel,
+  bulkToggleIconAny,
+  bulkToggleTagAny,
   calloutToMapNodeFresh,
   clampImageSize,
   clearFloatingPos,
+  collectAllTags,
   collectCalloutSubtreeIds,
   collectSubtreeIds,
+  cycleMarkerAny,
+  cycleMarkerInList,
   detachBranchAt,
   duplicateInCallout,
   expandBoundariesForNewChildren,
@@ -57,6 +62,7 @@ import {
   setTopicSpacing,
   toggleCollapseInCallout,
   toggleFloatingSide,
+  toggleMarkerAny,
   walkAllCallouts,
 } from "../src/mindmap/flow/calloutTree";
 import {
@@ -1322,5 +1328,70 @@ describe("callout topic projection, layout, SVG export, and interactive HTML5 ex
     expect(removeHyperlinkAny(cur, "a", 9).doc).toBe(cur);
     const r4 = removeHyperlinkAny(cur, "co1", 0).doc;
     expect(r4.root.children[0].callouts?.[0].hyperlinks).toEqual(["https://example.com/callout-2"]);
+  });
+
+  it("P7-B3: cycles grouped markers, enforces Callout single-select exclusivity, and bulk-toggles markers/tags across Callouts", () => {
+    // 1. cycleMarkerInList cycles Status / Vote / Mood and drops after the last; free markers untouched
+    expect(cycleMarkerInList(["⭐", "🔴"], "🔴")).toEqual(["⭐", "🟡"]);
+    expect(cycleMarkerInList(["⭐", "🟣"], "🟣")).toEqual(["⭐"]);
+    expect(cycleMarkerInList(["👍"], "👍")).toEqual(["👎"]);
+    expect(cycleMarkerInList(["👎"], "👎")).toEqual([]);
+    expect(cycleMarkerInList(["⭐"], "⭐")).toEqual(["⭐"]);
+
+    const doc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "p7-b3",
+      title: "Root",
+      root: {
+        id: "r",
+        topic: "Root",
+        children: [
+          {
+            id: "a",
+            topic: "Alpha",
+            icons: ["🔴"],
+            tags: ["backend"],
+            callouts: [
+              { id: "co1", text: "Note", dx: 0, dy: -40, icons: ["🔴"], tags: ["review"] },
+            ],
+            children: [],
+          },
+        ],
+      },
+      floatingTopics: [{ id: "f", topic: "Float", tags: ["ops"], children: [] }],
+    };
+
+    // 2. Callout single-select exclusivity: toggling 🟢 replaces 🔴 instead of stacking both
+    const coSwapped = toggleMarkerAny(doc, "co1", "🟢").doc;
+    expect(coSwapped.root.children[0].callouts?.[0].icons).toEqual(["🟢"]);
+
+    // 3. cycleMarkerAny steps grouped markers on main & Callout topics
+    const cycMain = cycleMarkerAny(doc, "a", "🔴").doc;
+    expect(cycMain.root.children[0].icons).toEqual(["🟡"]);
+    const cycCo = cycleMarkerAny(doc, "co1", "🔴").doc;
+    expect(cycCo.root.children[0].callouts?.[0].icons).toEqual(["🟡"]);
+    expect(cycleMarkerAny(doc, "a", "⭐").doc).toBe(doc); // free marker no-op
+
+    // 4. Tri-state bulk marker & tag toggle across main + floating + Callout
+    const b1 = bulkToggleIconAny(doc, ["a", "co1", "f"], "🟢").doc;
+    expect(b1.root.children[0].icons).toEqual(["🟢"]);
+    expect(b1.root.children[0].callouts?.[0].icons).toEqual(["🟢"]);
+    expect(b1.floatingTopics?.[0].icons).toEqual(["🟢"]);
+    const b2 = bulkToggleIconAny(b1, ["a", "co1", "f"], "🟢").doc;
+    expect(b2.root.children[0].icons).toBeUndefined();
+    expect(b2.root.children[0].callouts?.[0].icons).toBeUndefined();
+    expect(b2.floatingTopics?.[0].icons).toBeUndefined();
+
+    const t1 = bulkToggleTagAny(doc, ["a", "co1", "f"], "urgent").doc;
+    expect(t1.root.children[0].tags).toEqual(["backend", "urgent"]);
+    expect(t1.root.children[0].callouts?.[0].tags).toEqual(["review", "urgent"]);
+    expect(t1.floatingTopics?.[0].tags).toEqual(["ops", "urgent"]);
+    const t2 = bulkToggleTagAny(t1, ["a", "co1", "f"], "URGENT").doc;
+    expect(t2.root.children[0].tags).toEqual(["backend"]);
+    expect(t2.root.children[0].callouts?.[0].tags).toEqual(["review"]);
+    expect(t2.floatingTopics?.[0].tags).toEqual(["ops"]);
+
+    // 5. collectAllTags gathers tags from central tree, floating topics, and Callouts
+    expect(collectAllTags(doc).sort()).toEqual(["backend", "ops", "review"]);
   });
 });
