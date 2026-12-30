@@ -898,13 +898,12 @@ export function Toolbar({
               <MenuCheckboxItem
                 icon={mi("settings")}
                 label={PANEL_LABELS.info.menu}
-                checked={panels.infoOpen || panels.infoMinimized}
+                checked={panels.infoOpen}
                 trailing={mi("check")}
                 onSelect={() => {
-                  // One clean toggle: if shown (panel OR minimized strip) close both; else open.
-                  const shown = panels.infoOpen || panels.infoMinimized;
-                  panels.setInfoMinimized(() => false);
-                  panels.setInfoOpen(() => !shown);
+                  const next = !panels.infoOpen;
+                  panels.setInfoMinimized(() => !next);
+                  panels.setInfoOpen(() => next);
                 }}
               />
               <MenuCheckboxItem

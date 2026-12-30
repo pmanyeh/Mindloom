@@ -1,7 +1,7 @@
-import { compareText } from "./i18n";
+import { compareText, t } from "./i18n";
 import { MARKER_GROUPS, markerName } from "./icons";
-import type { MapNode, MindMapDoc } from "./model/types";
-import { progressMap, toPercent } from "./progress";
+import type { Callout, MapNode, MindMapDoc } from "./model/types";
+import { progressMapDoc, toPercent } from "./progress";
 import { addDaysISO } from "./taskDate";
 
 // Group a map's topics into Kanban columns — a "board" view of the same data — keyed by one of three
@@ -22,10 +22,12 @@ export interface BoardCard {
   tags: string[];
   /** The topic's markers — needed by the drag-to-set-marker drop. */
   icons: string[];
+  /** Assigned people / resources — needed by the resource board's drag-to-reassign drop. */
+  resources: string[];
 }
 
 export interface BoardColumn {
-  /** Stable column key — the tag, the marker glyph (""=none), or the schedule-bucket id. */
+  /** Stable column key — the tag, the marker glyph (""=none), the resource, or the schedule-bucket id. */
   key: string;
   /** Display heading for the column. */
   label: string;
@@ -36,9 +38,11 @@ export interface BoardColumn {
 export type BoardSource =
   | { kind: "tag" }
   | { kind: "marker"; group: string }
-  | { kind: "schedule" };
+  | { kind: "schedule" }
+  | { kind: "resource" };
 
 export const UNTAGGED = "";
+export const UNASSIGNED = "";
 
 /** DataTransfer MIME identifying a Kanban card dragged between columns. */
 export const CARD_DND_TYPE = "application/x-mm-card";
@@ -62,20 +66,28 @@ export function reMarkForMove(icons: string[], group: string, toGlyph: string): 
   return next;
 }
 
+/** A card's new resource list when dragged from `fromRes` to `toRes`: drop the source column's
+ *  assignee, add the target column's assignee (deduped), keeping any other assignees intact. Pure. */
+export function reResourceForMove(resources: string[], fromRes: string, toRes: string): string[] {
+  const next = resources.filter((r) => r !== fromRes || fromRes === UNASSIGNED);
+  if (toRes !== UNASSIGNED && !next.includes(toRes)) next.push(toRes);
+  return next;
+}
+
 // Schedule buckets, in board order. `test(due, today)` decides membership for a dated, unfinished task.
 const SCHEDULE_BUCKETS: {
   key: string;
-  label: string;
+  labelKey: "panel.overdue" | "common.today" | "panel.thisWeek" | "panel.later";
   test: (due: string, today: string) => boolean;
 }[] = [
-  { key: "overdue", label: "Overdue", test: (due, today) => due < today },
-  { key: "today", label: "Today", test: (due, today) => due === today },
+  { key: "overdue", labelKey: "panel.overdue", test: (due, today) => due < today },
+  { key: "today", labelKey: "common.today", test: (due, today) => due === today },
   {
     key: "week",
-    label: "This week",
+    labelKey: "panel.thisWeek",
     test: (due, today) => due > today && due <= addDaysISO(today, 7),
   },
-  { key: "later", label: "Later", test: (due, today) => due > addDaysISO(today, 7) },
+  { key: "later", labelKey: "panel.later", test: (due, today) => due > addDaysISO(today, 7) },
 ];
 
 /** The schedule bucket id a card lands in: "unscheduled" (no due, or a finished task), else the first
@@ -109,18 +121,24 @@ export function bucketDueDate(bucketKey: string, today: string): string | undefi
 
 /** Build the board's columns for a source. `today` (ISO) anchors the schedule buckets. Pure. */
 export function buildBoard(doc: MindMapDoc, source: BoardSource, today: string): BoardColumn[] {
-  const prog = new Map(progressMap(doc.root));
-  for (const f of doc.floatingTopics ?? []) for (const [k, v] of progressMap(f)) prog.set(k, v);
+  const prog = progressMapDoc(doc);
 
-  const cardOf = (n: MapNode): BoardCard => {
-    const info = prog.get(n.id);
+  const cardOf = (
+    id: string,
+    topic: string,
+    tags: string[] | undefined,
+    icons: string[] | undefined,
+    task: MapNode["task"],
+  ): BoardCard => {
+    const info = prog.get(id);
     return {
-      id: n.id,
-      topic: n.topic,
+      id,
+      topic,
       progress: info ? toPercent(info.progress) : undefined,
-      due: n.task?.due,
-      tags: n.tags ?? [],
-      icons: n.icons ?? [],
+      due: task?.due,
+      tags: tags ?? [],
+      icons: icons ?? [],
+      resources: task?.resources ?? [],
     };
   };
 
@@ -134,19 +152,31 @@ export function buildBoard(doc: MindMapDoc, source: BoardSource, today: string):
   const group =
     source.kind === "marker" ? MARKER_GROUPS.find((g) => g.id === source.group) : undefined;
 
-  const walk = (n: MapNode) => {
-    const card = cardOf(n);
+  const fileCard = (card: BoardCard) => {
     if (source.kind === "tag") {
       const tags = card.tags;
       if (tags.length === 0) push(UNTAGGED, card);
-      else for (const t of new Set(tags)) push(t, card);
+      else for (const tg of new Set(tags)) push(tg, card);
+    } else if (source.kind === "resource") {
+      const res = card.resources;
+      if (res.length === 0) push(UNASSIGNED, card);
+      else for (const r of new Set(res)) push(r, card);
     } else if (source.kind === "marker" && group) {
       const member = card.icons.find((m) => group.members.includes(m));
       push(member ?? "", card); // ""=the "None" column
     } else if (source.kind === "schedule") {
-      const info = prog.get(n.id);
+      const info = prog.get(card.id);
       push(scheduleBucketOf(card.due, info?.progress, today), card);
     }
+  };
+  const walkCallout = (c: Callout) => {
+    fileCard(cardOf(c.id, c.text, c.tags, c.icons, c.task));
+    for (const ch of c.children ?? []) walk(ch);
+    for (const nested of c.callouts ?? []) walkCallout(nested);
+  };
+  const walk = (n: MapNode) => {
+    fileCard(cardOf(n.id, n.topic, n.tags, n.icons, n.task));
+    for (const co of n.callouts ?? []) walkCallout(co);
     for (const c of n.children) walk(c);
   };
   walk(doc.root);
@@ -158,7 +188,19 @@ export function buildBoard(doc: MindMapDoc, source: BoardSource, today: string):
       .sort(compareText)
       .map((tag) => ({ key: tag, label: tag, cards: cols.get(tag) ?? [] }));
     const untagged = cols.get(UNTAGGED);
-    return untagged ? [...tagged, { key: UNTAGGED, label: "Untagged", cards: untagged }] : tagged;
+    return untagged
+      ? [...tagged, { key: UNTAGGED, label: t("panel.untagged"), cards: untagged }]
+      : tagged;
+  }
+  if (source.kind === "resource") {
+    const assigned = [...cols.keys()]
+      .filter((k) => k !== UNASSIGNED)
+      .sort(compareText)
+      .map((res) => ({ key: res, label: res, cards: cols.get(res) ?? [] }));
+    const unassigned = cols.get(UNASSIGNED);
+    return unassigned
+      ? [...assigned, { key: UNASSIGNED, label: t("panel.unassigned"), cards: unassigned }]
+      : assigned;
   }
   if (source.kind === "marker" && group) {
     // One column per group member (in the group's order), then a trailing "None" column.
@@ -167,13 +209,16 @@ export function buildBoard(doc: MindMapDoc, source: BoardSource, today: string):
       label: markerName(glyph) ?? glyph,
       cards: cols.get(glyph) ?? [],
     }));
-    out.push({ key: "", label: "None", cards: cols.get("") ?? [] });
+    out.push({ key: "", label: t("common.none"), cards: cols.get("") ?? [] });
     return out;
   }
   // schedule: Unscheduled first, then the date buckets in order.
   const order = ["unscheduled", ...SCHEDULE_BUCKETS.map((b) => b.key)];
-  const label = (k: string) =>
-    k === "unscheduled" ? "Unscheduled" : (SCHEDULE_BUCKETS.find((b) => b.key === k)?.label ?? k);
+  const label = (k: string) => {
+    if (k === "unscheduled") return t("panel.unscheduled");
+    const bucket = SCHEDULE_BUCKETS.find((b) => b.key === k);
+    return bucket ? t(bucket.labelKey) : k;
+  };
   return order.map((k) => ({ key: k, label: label(k), cards: cols.get(k) ?? [] }));
 }
 

@@ -313,9 +313,9 @@ export function buildEditorCommands(props: ToolbarProps): Command[] {
     panels.setNoteEditorOpen((v) => !v),
   );
   add("panel-info", t("cmd.panel-info"), "panel", () => {
-    const shown = panels.infoOpen || panels.infoMinimized;
-    panels.setInfoMinimized(() => false);
-    panels.setInfoOpen(() => !shown);
+    const next = !panels.infoOpen;
+    panels.setInfoMinimized(() => !next);
+    panels.setInfoOpen(() => next);
   });
   // Parity with the Panels menu (item 19): these four were reachable only from the menu, not ⌘K.
   add("panel-agenda", t("cmd.panel-agenda"), "panel", () => panels.setAgendaOpen((v) => !v));

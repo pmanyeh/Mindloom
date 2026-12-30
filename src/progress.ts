@@ -1,4 +1,4 @@
-import type { MapNode } from "./model/types";
+import type { Callout, MapNode, MindMapDoc } from "./model/types";
 
 // Task progress + roll-up (pure). A node is a "task" when it carries `task.progress` (0..1).
 // A parent with task descendants shows a *rolled-up* completion: the flat average over every
@@ -50,6 +50,37 @@ export function progressMap(root: MapNode): Map<string, ProgressInfo> {
     return info;
   };
   visit(root);
+  return map;
+}
+
+/** Progress info across the whole document: central tree, floating topics, and Callout subtrees.
+ *  Callouts roll up their own child subtopics independently without affecting their host topic. Pure. */
+export function progressMapDoc(doc: MindMapDoc): Map<string, ProgressInfo> {
+  const map = new Map<string, ProgressInfo>();
+  const mergeTree = (root: MapNode) => {
+    for (const [k, v] of progressMap(root)) map.set(k, v);
+  };
+  const walkCallout = (c: Callout) => {
+    const pseudo: MapNode = {
+      id: c.id,
+      topic: c.text,
+      task: c.task,
+      children: c.children ?? [],
+    };
+    mergeTree(pseudo);
+    for (const ch of c.children ?? []) walkCalloutsOf(ch);
+    for (const nested of c.callouts ?? []) walkCallout(nested);
+  };
+  const walkCalloutsOf = (n: MapNode) => {
+    for (const c of n.callouts ?? []) walkCallout(c);
+    for (const ch of n.children) walkCalloutsOf(ch);
+  };
+  mergeTree(doc.root);
+  walkCalloutsOf(doc.root);
+  for (const f of doc.floatingTopics ?? []) {
+    mergeTree(f);
+    walkCalloutsOf(f);
+  }
   return map;
 }
 

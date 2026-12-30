@@ -8,6 +8,7 @@ import {
   bucketDueDate,
   buildBoard,
   reMarkForMove,
+  reResourceForMove,
   retagForMove,
 } from "./board";
 import { t } from "./i18n";
@@ -36,14 +37,17 @@ function sources(): { value: string; label: string; source: BoardSource }[] {
       source: { kind: "marker" as const, group: g.id },
     })),
     { value: "schedule", label: t("app.scheduleDates"), source: { kind: "schedule" } },
+    { value: "resource", label: t("panel.resources"), source: { kind: "resource" } },
   ];
 }
 
-/** A card's payload carried on the drag (its full tag/marker set, so the drop can compute the change). */
+/** A card's payload carried on the drag (its full tag/marker/resource set + source column key). */
 interface DragPayload {
   id: string;
+  fromKey: string;
   tags: string[];
   icons: string[];
+  resources: string[];
 }
 
 export function Kanban({
@@ -52,6 +56,7 @@ export function Kanban({
   onRetag,
   onSetMarkers,
   onSetDue,
+  onSetResources,
   onClose,
 }: {
   doc: MindMapDoc;
@@ -63,6 +68,8 @@ export function Kanban({
   onSetMarkers: (id: string, icons: string[]) => void;
   /** Set / clear a topic's due date (schedule board drop). */
   onSetDue: (id: string, due: string | undefined) => void;
+  /** Replace a topic's assigned resources (resource board drop). */
+  onSetResources?: (id: string, resources: string[]) => void;
   onClose: () => void;
 }) {
   const [sourceValue, setSourceValue] = useState("tag");
@@ -73,10 +80,9 @@ export function Kanban({
   // Resolve a drop on `col` into the right model change for the active source.
   const onDrop = (payload: DragPayload, col: BoardColumn) => {
     if (source.kind === "tag") {
-      // `col.key` is the target tag; the source tag is whichever of the card's tags this came from —
-      // but retagForMove only needs the target set, so recompute from the card's current tags.
-      const from = payload.tags.length === 0 ? "" : (payload.tags.find(() => true) ?? "");
-      onRetag(payload.id, retagForMove(payload.tags, from, col.key));
+      onRetag(payload.id, retagForMove(payload.tags, payload.fromKey, col.key));
+    } else if (source.kind === "resource") {
+      onSetResources?.(payload.id, reResourceForMove(payload.resources, payload.fromKey, col.key));
     } else if (source.kind === "marker") {
       onSetMarkers(payload.id, reMarkForMove(payload.icons, source.group, col.key));
     } else {
@@ -217,7 +223,13 @@ function Column({
               onDragStart={(e) => {
                 e.dataTransfer.setData(
                   CARD_DND_TYPE,
-                  JSON.stringify({ id: card.id, tags: card.tags, icons: card.icons }),
+                  JSON.stringify({
+                    id: card.id,
+                    fromKey: col.key,
+                    tags: card.tags,
+                    icons: card.icons,
+                    resources: card.resources,
+                  }),
                 );
                 e.dataTransfer.effectAllowed = "move";
               }}
@@ -238,12 +250,23 @@ function Column({
               }}
             >
               <span>{card.topic || t("common.untitled")}</span>
-              {card.progress !== undefined || card.due ? (
-                <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11 }}>
+              {card.progress !== undefined || card.due || card.resources.length > 0 ? (
+                <span
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 6,
+                    fontSize: 11,
+                  }}
+                >
                   {card.progress !== undefined ? (
                     <ProgressPie fraction={card.progress / 100} size={14} />
                   ) : null}
                   {card.due ? <DateChip due={card.due} overdue={overdue} variant="text" /> : null}
+                  {card.resources.length > 0 ? (
+                    <span style={{ color: "var(--ed-muted)" }}>@{card.resources.join(", ")}</span>
+                  ) : null}
                 </span>
               ) : null}
             </button>

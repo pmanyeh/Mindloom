@@ -43,7 +43,6 @@ import { OverlayInspector } from "./components/OverlayInspector";
 import { type DockEntry, PanelDock } from "./components/PanelDock";
 import { SearchResults } from "./components/SearchResults";
 import { SettingsDialog } from "./components/SettingsDialog";
-import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import { ToastBar } from "./components/ToastBar";
 import { Toolbar, type ToolbarProps } from "./components/Toolbar";
 import { buildEditorCommands } from "./components/editorCommands";
@@ -99,7 +98,7 @@ import {
 import { findAnyNode, newMapFromBranch } from "./mindmap/flow/ops";
 import { anyMobileSheetOpen, closeMobileSheets } from "./mobileSheets";
 import { sampleDoc } from "./model/sampleMap";
-import type { MapNode, MindMapDoc } from "./model/types";
+import type { Callout, MapNode, MindMapDoc } from "./model/types";
 import { NavHistory, type NavPoint } from "./navHistory";
 import {
   backlinksFor,
@@ -189,6 +188,9 @@ const ThemeDesignerDialog = lazy(() =>
 const FormatBar = lazy(() => import("./components/FormatBar"));
 // On-demand: Kanban board only loads when opened, keeping it out of the entry bundle.
 const Kanban = lazy(() => import("./Kanban").then((m) => ({ default: m.Kanban })));
+const ShortcutsDialog = lazy(() =>
+  import("./components/ShortcutsDialog").then((m) => ({ default: m.ShortcutsDialog })),
+);
 
 // How many recently-used document tabs keep their canvas session (viewport + undo/redo) cached for
 // lossless switching; beyond this the least-recently-used session is dropped (that tab reopens fresh).
@@ -420,12 +422,51 @@ export function App() {
   // carries id/topic/note, so look the rest up in the live doc.
   const [selectedNode, selectedLineDash] = useMemo<[MapNode | null, MapNode["lineDash"]]>(() => {
     if (!selected) return [null, undefined];
+    const findInCallout = (
+      co: Callout,
+      inherited?: MapNode["lineDash"],
+    ): [MapNode, MapNode["lineDash"]] | null => {
+      if (co.id === selected.id) {
+        return [
+          {
+            id: co.id,
+            topic: co.text,
+            topicRich: co.topicRich,
+            note: co.note,
+            icons: co.icons,
+            tags: co.tags,
+            task: co.task,
+            style: co.style,
+            hyperlink: co.hyperlink,
+            hyperlinks: co.hyperlinks,
+            image: co.image,
+            attachments: co.attachments,
+            children: co.children ?? [],
+            callouts: co.callouts,
+          },
+          inherited,
+        ];
+      }
+      for (const ch of co.children ?? []) {
+        const hit = find(ch, inherited);
+        if (hit) return hit;
+      }
+      for (const nested of co.callouts ?? []) {
+        const hit = findInCallout(nested, inherited);
+        if (hit) return hit;
+      }
+      return null;
+    };
     const find = (
       n: MapNode,
       inherited?: MapNode["lineDash"],
     ): [MapNode, MapNode["lineDash"]] | null => {
       const dash = n.lineDash ?? inherited;
       if (n.id === selected.id) return [n, dash];
+      for (const co of n.callouts ?? []) {
+        const hit = findInCallout(co, dash);
+        if (hit) return hit;
+      }
       for (const c of n.children) {
         const hit = find(c, dash);
         if (hit) return hit;
@@ -653,6 +694,7 @@ export function App() {
   const [navState, setNavState] = useState({ canBack: false, canForward: false });
 
   // Note editor (debounced draft + commit, and the "switch to Notes tab" nonce) — its own hook.
+  const [infoDetailsNonce, setInfoDetailsNonce] = useState(0);
   const { noteNonce, noteDraft, setNoteDraft, onNoteChange, flushNote, bumpNoteNonce } =
     useNoteEditor(mapRef);
 
@@ -2344,6 +2386,7 @@ export function App() {
                 onOpenInfo={() => {
                   panels.setInfoMinimized(false);
                   panels.setInfoOpen(true);
+                  setInfoDetailsNonce((n) => n + 1);
                 }}
                 onMapLink={(id, nodeId) => {
                   // Cross-map topic link: focus the target node once the new map mounts (the
@@ -2412,6 +2455,7 @@ export function App() {
                       onRetag={(id, tags) => mapRef.current?.setNodeTags(id, tags)}
                       onSetMarkers={(id, icons) => mapRef.current?.setNodeMarkers(id, icons)}
                       onSetDue={(id, due) => mapRef.current?.setNodeDue(id, due)}
+                      onSetResources={(id, res) => mapRef.current?.setNodeResources(id, res)}
                       onClose={() => panels.setBoardOpen(false)}
                     />
                   </Suspense>
@@ -2510,6 +2554,7 @@ export function App() {
                 selectedCount={selectedCount}
                 fields={selectionFields}
                 openNoteNonce={noteNonce}
+                openDetailsNonce={infoDetailsNonce}
                 width={panels.inspectorWidth}
                 onResize={panels.setInspectorWidth}
                 breadcrumb={inspectorInfo.breadcrumb}
@@ -2573,6 +2618,12 @@ export function App() {
                 onSetStart={(d) => {
                   const ok = mapRef.current?.setSelectedStart(d);
                   if (!ok) showHint(t("hint.selectNodeForStart"));
+                }}
+                onSetDuration={(days) => {
+                  mapRef.current?.setSelectedDuration(days);
+                }}
+                onSetResources={(res) => {
+                  mapRef.current?.setSelectedResources(res);
                 }}
                 onSetPriority={(p) => {
                   const ok = mapRef.current?.setSelectedPriority(p);
@@ -2845,7 +2896,11 @@ export function App() {
       </Dialog>
 
       {/* Keyboard shortcuts cheat-sheet (#2) — opened from the icon-rail (?) and ⌘K. */}
-      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      {shortcutsOpen ? (
+        <Suspense fallback={null}>
+          <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+        </Suspense>
+      ) : null}
 
       {/* "Export this branch…" format picker (B4), scoped to the chosen subtree. Lazy: only mounted
           (and fetched) once a branch export is chosen, so it stays out of the entry bundle. */}

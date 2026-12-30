@@ -29,7 +29,7 @@ const GROUPS = [
   {
     id: "today",
     get label() {
-      return t("start.today");
+      return t("common.today");
     },
   },
   {

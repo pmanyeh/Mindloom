@@ -1561,10 +1561,10 @@ export function AgendaPanel({
             {t("panel.noOverdueOr")}
           </div>
         ) : null}
-        {group("Overdue", buckets.overdue, "#b23b3a")}
-        {group("Today", buckets.today, colors.text)}
+        {group(t("panel.overdue"), buckets.overdue, "#b23b3a")}
+        {group(t("common.today"), buckets.today, colors.text)}
         {group(t("panel.thisWeek"), buckets.thisWeek)}
-        {group("Later", buckets.later)}
+        {group(t("panel.later"), buckets.later)}
       </div>
     </Panel>
   );
@@ -2027,9 +2027,7 @@ export function FilterPanel({
             color: colors.muted,
           }}
         >
-          <span>
-            {active ? `${matchCount} match${matchCount === 1 ? "" : "es"}` : t("panel.showingAll")}
-          </span>
+          <span>{active ? t("count.matches", { n: matchCount }) : t("panel.showingAll")}</span>
           {active ? (
             <Button onClick={onClear} style={{ padding: "2px 8px" }}>
               {t("common.clear")}
@@ -2624,7 +2622,9 @@ export function StylesPanel({
     label: string,
   ) => (
     <div style={{ display: "flex", alignItems: "center", gap: 3, padding: "0 10px 4px" }}>
-      <span style={{ fontSize: fontSize.sm, color: colors.muted, width: 44 }}>{label}</span>
+      <span style={{ fontSize: fontSize.sm, color: colors.muted, width: 56, flexShrink: 0 }}>
+        {label}
+      </span>
       {swatches.map((c) => (
         <button
           key={c}
@@ -2768,10 +2768,10 @@ export function StylesPanel({
         >
           {t("panel.addAndCondition")}
         </Button>
-        {swatchRow(FILL_SWATCHES, fill, setFill, "Fill")}
-        {swatchRow(BORDER_SWATCHES, border, setBorder, "Border")}
+        {swatchRow(FILL_SWATCHES, fill, setFill, t("panel.fillColour"))}
+        {swatchRow(BORDER_SWATCHES, border, setBorder, t("panel.borderColour"))}
         <div style={{ display: "flex", gap: 4, padding: "2px 10px 4px", alignItems: "center" }}>
-          <span style={{ fontSize: fontSize.sm, color: colors.muted, width: 44 }}>
+          <span style={{ fontSize: fontSize.sm, color: colors.muted, width: 56, flexShrink: 0 }}>
             {t("panel.marker")}
           </span>
           <Select
@@ -2788,7 +2788,7 @@ export function StylesPanel({
             ))}
           </Select>
         </div>
-        {swatchRow(BORDER_SWATCHES, actionColor, setActionColor, "Branch")}
+        {swatchRow(BORDER_SWATCHES, actionColor, setActionColor, t("common.branchColour"))}
         <Button onClick={add} style={{ margin: "4px 10px", fontSize: fontSize.sm }}>
           {t("panel.addRule")}
         </Button>
@@ -2898,6 +2898,7 @@ export function InfoPanel({
   selectedCount,
   fields,
   openNoteNonce,
+  openDetailsNonce,
   node,
   noteDraft,
   onNoteChange,
@@ -2920,6 +2921,8 @@ export function InfoPanel({
   onSetProgress,
   onSetDue,
   onSetStart,
+  onSetDuration,
+  onSetResources,
   onSetPriority,
   onAddAttachment,
   onRemoveAttachment,
@@ -2955,6 +2958,8 @@ export function InfoPanel({
   fields?: SelectionFields | null;
   /** Bumped when a node's 📝 indicator is clicked — switches the panel to its Notes tab. */
   openNoteNonce?: number;
+  /** Bumped when Topic Info is explicitly requested — switches the panel to its Details tab. */
+  openDetailsNonce?: number;
   /** Persisted inspector width (px) + the drag-resize callback. */
   width: number;
   onResize: (next: number) => void;
@@ -2993,6 +2998,8 @@ export function InfoPanel({
   onSetProgress: (progress: number | undefined) => void;
   onSetDue: (due: string) => void;
   onSetStart: (start: string) => void;
+  onSetDuration?: (days: number | undefined) => void;
+  onSetResources?: (resources: string[]) => void;
   onSetPriority: (priority: number | undefined) => void;
   onAddAttachment: (file: File) => void;
   onRemoveAttachment: (index: number) => void;
@@ -3052,6 +3059,10 @@ export function InfoPanel({
   useEffect(() => {
     if (openNoteNonce) setTab("notes");
   }, [openNoteNonce]);
+  // Explicitly requesting Topic Info bumps openDetailsNonce → jump to the Details tab.
+  useEffect(() => {
+    if (openDetailsNonce) setTab("details");
+  }, [openDetailsNonce]);
   // Persist the chosen tab (the underlying state, not the bulk-mode-derived value) so a reload reopens it.
   useEffect(() => {
     try {
@@ -3337,7 +3348,7 @@ export function InfoPanel({
                     // Bulk: tri-state markers lead Details too (lit = on all, dashed = on some), so the
                     // control set doesn't reshuffle between single and multi select.
                     <>
-                      {sectionLabel("Markers")}
+                      {sectionLabel(t("common.markers"))}
                       <MarkerBar
                         markers={markers}
                         active={bulkMarkers?.all}
@@ -3349,7 +3360,7 @@ export function InfoPanel({
                   {!multi && (
                     <>
                       {/* Markers lead Details; the note moved to its own Notes tab (P3). */}
-                      {sectionLabel("Markers")}
+                      {sectionLabel(t("common.markers"))}
                       <MarkerBar markers={markers} active={node.icons} onToggle={onToggleMarker} />
                       {(() => {
                         const suggested = suggestNewMarkers(node.topic, node.icons ?? []);
@@ -3398,7 +3409,7 @@ export function InfoPanel({
                           </div>
                         ) : null;
                       })()}
-                      {sectionLabel("Tags")}
+                      {sectionLabel(t("common.tags"))}
                       <div
                         style={{ padding: "0 10px 4px", display: "flex", flexWrap: "wrap", gap: 4 }}
                       >
@@ -3450,7 +3461,7 @@ export function InfoPanel({
 
                   {multi && bulkTags && onBulkToggleTag ? (
                     <>
-                      {sectionLabel("Tags")}
+                      {sectionLabel(t("common.tags"))}
                       <div
                         style={{ padding: "0 10px 4px", display: "flex", flexWrap: "wrap", gap: 4 }}
                       >
@@ -3556,6 +3567,65 @@ export function InfoPanel({
                       </label>
                     </div>
                   </PropRow>
+
+                  {onSetDuration ? (
+                    <PropRow label={t("panel.duration")}>
+                      <input
+                        key={`dur:${node.id}:${node.task?.durationDays ?? ""}`}
+                        type="number"
+                        min={0}
+                        step="0.5"
+                        defaultValue={node.task?.durationDays ?? ""}
+                        placeholder="0"
+                        aria-label={t("panel.duration")}
+                        onBlur={(e) => {
+                          const v = Number(e.target.value);
+                          onSetDuration(
+                            e.target.value.trim() && Number.isFinite(v) && v > 0 ? v : undefined,
+                          );
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
+                        }}
+                        style={{
+                          ...inputStyle,
+                          width: 64,
+                          padding: "2px 6px",
+                          fontSize: fontSize.sm,
+                        }}
+                      />
+                      <span style={{ fontSize: fontSize.xs, color: "var(--ed-muted)" }}>d</span>
+                    </PropRow>
+                  ) : null}
+
+                  {onSetResources ? (
+                    <PropRow label={t("panel.resources")}>
+                      <input
+                        key={`res:${node.id}:${(node.task?.resources ?? []).join(",")}`}
+                        type="text"
+                        defaultValue={(node.task?.resources ?? []).join(", ")}
+                        placeholder={t("panel.resourcesPlaceholder")}
+                        aria-label={t("panel.resources")}
+                        onBlur={(e) =>
+                          onSetResources(
+                            e.target.value
+                              .split(/[,，、]/)
+                              .map((s) => s.trim())
+                              .filter(Boolean),
+                          )
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
+                        }}
+                        style={{
+                          ...inputStyle,
+                          width: 148,
+                          padding: "2px 6px",
+                          fontSize: fontSize.sm,
+                        }}
+                      />
+                    </PropRow>
+                  ) : null}
 
                   <PropRow label={t("common.priority")}>
                     <div

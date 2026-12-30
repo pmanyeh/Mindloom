@@ -266,6 +266,8 @@ export interface MindMapHandle {
   /** Set / clear the due date on a SPECIFIC node by id (the schedule board's drag-to-date drop); false
    *  if the id isn't found. One undoable edit. */
   setNodeDue: (id: string, due: string | undefined) => boolean;
+  /** Replace the assigned resources on a SPECIFIC node by id (the resource board's drag drop). */
+  setNodeResources: (id: string, resources: string[]) => boolean;
   /** Rename a tag map-wide (central tree + floating topics); renaming to an existing tag MERGES them.
    *  The tag manager's rename/merge. No-op on a blank target or when nothing carries the tag. */
   renameTag: (from: string, to: string) => void;
@@ -277,6 +279,10 @@ export interface MindMapHandle {
   setSelectedDue: (due: string) => boolean;
   /** Set the selected node's start date ("YYYY-MM-DD"), or clear with ""; false if nothing selected. */
   setSelectedStart: (start: string) => boolean;
+  /** Set the selected node's duration in days (positive number), or clear with undefined. */
+  setSelectedDuration: (days: number | undefined) => boolean;
+  /** Replace the selected node's assigned resources (empty array clears). */
+  setSelectedResources: (resources: string[]) => boolean;
   /** Set the selected node's task priority (1=High..3=Low), or clear with undefined; false if none. */
   setSelectedPriority: (priority: number | undefined) => boolean;
   /** "Move project" — shift every task start/due date by `days` (±), preserving relative offsets.

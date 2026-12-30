@@ -491,6 +491,13 @@ function calloutXml(
       attrs.push(`TaskPercentage="${Math.round(Math.max(0, Math.min(1, t.progress)) * 100)}"`);
     if (t.start) attrs.push(`StartDate="${t.start}T00:00:00"`);
     if (t.due) attrs.push(`DeadlineDate="${t.due}T00:00:00"`);
+    if (
+      typeof t.durationDays === "number" &&
+      Number.isFinite(t.durationDays) &&
+      t.durationDays > 0
+    ) {
+      attrs.push(`Duration="${t.durationDays}" DurationUnit="urn:mindjet:Day"`);
+    }
     if (t.resources?.length) attrs.push(`Resources="${esc(t.resources.join(","))}"`);
     if (attrs.length) parts.push(`<ap:Task ${attrs.join(" ")}/>`);
   }
@@ -602,6 +609,13 @@ function topicXml(
       attrs.push(`TaskPercentage="${Math.round(Math.max(0, Math.min(1, t.progress)) * 100)}"`);
     if (t.start) attrs.push(`StartDate="${t.start}T00:00:00"`);
     if (t.due) attrs.push(`DeadlineDate="${t.due}T00:00:00"`);
+    if (
+      typeof t.durationDays === "number" &&
+      Number.isFinite(t.durationDays) &&
+      t.durationDays > 0
+    ) {
+      attrs.push(`Duration="${t.durationDays}" DurationUnit="urn:mindjet:Day"`);
+    }
     if (t.resources?.length) attrs.push(`Resources="${esc(t.resources.join(","))}"`);
     if (attrs.length) parts.push(`<ap:Task ${attrs.join(" ")}/>`);
   }

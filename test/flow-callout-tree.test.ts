@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { agendaBuckets } from "../src/agenda";
+import { filterResult } from "../src/filter";
 import { parseMmap } from "../src/import/mmap";
 import { buildInteractiveHtml } from "../src/io/interactiveHtml";
 import { toMmap } from "../src/io/mmap";
@@ -56,10 +58,14 @@ import {
   reverseLink,
   scaleImageToWidth,
   setCalloutColorById,
+  setDurationAny,
+  setIconsAny,
   setImageAny,
   setImagePositionAny,
   setLinkHandles,
+  setResourcesAny,
   setTopicSpacing,
+  shiftDatesAny,
   toggleCollapseInCallout,
   toggleFloatingSide,
   toggleMarkerAny,
@@ -1393,5 +1399,111 @@ describe("callout topic projection, layout, SVG export, and interactive HTML5 ex
 
     // 5. collectAllTags gathers tags from central tree, floating topics, and Callouts
     expect(collectAllTags(doc).sort()).toEqual(["backend", "ops", "review"]);
+  });
+
+  it("P8-B1: edits duration & resources across Callouts, round-trips MMAP Duration, and includes Callouts in shiftDates/Agenda/Filter", () => {
+    const doc: MindMapDoc = {
+      schemaVersion: 1,
+      id: "p8-b1",
+      title: "Project",
+      root: {
+        id: "r",
+        topic: "Project",
+        children: [
+          {
+            id: "a",
+            topic: "Design",
+            task: { start: "2026-07-01", due: "2026-07-05", progress: 0.5 },
+            callouts: [
+              {
+                id: "co1",
+                text: "Legal review",
+                dx: 0,
+                dy: -40,
+                task: { due: "2026-07-03", progress: 0, priority: 1 },
+                children: [
+                  {
+                    id: "co1-sub",
+                    topic: "Sign contract",
+                    task: { due: "2026-07-06", progress: 0 },
+                    children: [],
+                  },
+                ],
+              },
+            ],
+            children: [],
+          },
+        ],
+      },
+      floatingTopics: [
+        {
+          id: "f",
+          topic: "Milestone",
+          task: { due: "2026-07-10" },
+          children: [],
+        },
+      ],
+    };
+
+    // 1. Duration & Resources ops across main, floating, and Callout topics (with normalization + cleanup)
+    let cur = setDurationAny(doc, "a", 3.56).doc;
+    expect(cur.root.children[0].task?.durationDays).toBe(3.6);
+    cur = setDurationAny(cur, "co1", 2).doc;
+    expect(cur.root.children[0].callouts?.[0].task?.durationDays).toBe(2);
+    cur = setResourcesAny(cur, "a", [" Alice ", "Bob", "alice", ""]).doc;
+    expect(cur.root.children[0].task?.resources).toEqual(["Alice", "Bob"]);
+    cur = setResourcesAny(cur, "co1", ["Carol"]).doc;
+    expect(cur.root.children[0].callouts?.[0].task?.resources).toEqual(["Carol"]);
+    cur = setIconsAny(cur, "co1", ["🟢"]).doc;
+    expect(cur.root.children[0].callouts?.[0].icons).toEqual(["🟢"]);
+    // Clearing duration & resources prunes empty task objects cleanly
+    const bare = setDurationAny(
+      setResourcesAny(
+        setDurationAny(
+          {
+            ...doc,
+            root: { id: "r", topic: "R", children: [{ id: "x", topic: "X", children: [] }] },
+          },
+          "x",
+          5,
+        ).doc,
+        "x",
+        ["Dev"],
+      ).doc,
+      "x",
+      undefined,
+    ).doc;
+    const pruned = setResourcesAny(bare, "x", []).doc;
+    expect(pruned.root.children[0].task).toBeUndefined();
+
+    // 2. MMAP round-trip preserves Duration + Resources on both main topics and Callouts
+    const rt = parseMmap(toMmap(cur)).doc;
+    expect(rt.root.children[0].task?.durationDays).toBe(3.6);
+    expect(rt.root.children[0].task?.resources).toEqual(["Alice", "Bob"]);
+    expect(rt.root.children[0].callouts?.[0].task?.durationDays).toBe(2);
+    expect(rt.root.children[0].callouts?.[0].task?.resources).toEqual(["Carol"]);
+
+    // 3. shiftDatesAny shifts main, floating, Callout root, AND Callout child tasks
+    const shiftedAll = shiftDatesAny(cur, 2).doc;
+    expect(shiftedAll.root.children[0].task?.start).toBe("2026-07-03");
+    expect(shiftedAll.root.children[0].task?.due).toBe("2026-07-07");
+    expect(shiftedAll.root.children[0].callouts?.[0].task?.due).toBe("2026-07-05");
+    expect(shiftedAll.root.children[0].callouts?.[0].children?.[0].task?.due).toBe("2026-07-08");
+    expect(shiftedAll.floatingTopics?.[0].task?.due).toBe("2026-07-12");
+    // Scoped shift on Callout root shifts only that Callout subtree
+    const shiftedCo = shiftDatesAny(cur, -1, "co1").doc;
+    expect(shiftedCo.root.children[0].task?.due).toBe("2026-07-05"); // host unchanged
+    expect(shiftedCo.root.children[0].callouts?.[0].task?.due).toBe("2026-07-02");
+    expect(shiftedCo.root.children[0].callouts?.[0].children?.[0].task?.due).toBe("2026-07-05");
+    expect(shiftDatesAny(cur, 0).doc).toBe(cur);
+
+    // 4. Agenda & Power Filter include Callout tasks and light host ancestors
+    const buckets = agendaBuckets(cur, "2026-07-04");
+    expect(buckets.overdue.map((x) => x.id)).toContain("co1");
+    expect(buckets.thisWeek.map((x) => x.id)).toEqual(["a", "co1-sub", "f"]);
+
+    const filt = filterResult(cur, { text: "", markers: [], tags: [], priority: 1 }, "2026-07-04");
+    expect(filt.matches).toBe(1);
+    expect([...filt.lit].sort()).toEqual(["a", "co1", "r"]);
   });
 });

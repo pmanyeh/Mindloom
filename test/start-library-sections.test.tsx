@@ -282,7 +282,7 @@ describe("Recent section", () => {
     // and tsc could not catch the drift either. Buckets are keyed on ids now, labels resolved at
     // render.
     registerMessages("da" as Locale, {
-      "start.today": "I dag",
+      "common.today": "I dag",
       "start.earlierThisWeek": "Tidligere i denne uge",
       "start.notYetSaved": "Ikke gemt endnu",
     });

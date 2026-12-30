@@ -137,10 +137,14 @@ import {
   reverseLink,
   scaleImageToWidth,
   setCalloutColorById,
+  setDurationAny,
+  setIconsAny,
   setImageAny,
   setImagePositionAny,
   setLinkHandles,
+  setResourcesAny,
   setTopicSpacing,
+  shiftDatesAny,
   toggleCollapseInCallout,
   toggleFloatingSide,
   toggleMarkerAny,
@@ -168,7 +172,7 @@ import type { LinkCandidate } from "./flow/linkAutocomplete";
 import { LinkEditContext } from "./flow/linkEdit";
 import { arrowNavigate, siblingRangeIds } from "./flow/navigation";
 import { FIT_MAX_ZOOM } from "./flow/nodeChrome";
-import { countDescendants, subtreeIds, walkTree as walkNodeTree } from "./flow/nodeWalk";
+import { countDescendants, subtreeIds } from "./flow/nodeWalk";
 import {
   type OpResult,
   addChild,
@@ -237,7 +241,6 @@ import {
   setFontScale,
   setFreeform,
   setHyperlink,
-  setIcons,
   setLegend,
   setLineDash,
   setLineJumps,
@@ -265,7 +268,6 @@ import {
   setTags,
   setTopic,
   setTopicRich,
-  shiftDates,
   sortChildren,
   subtreeExportDoc,
   toggleCollapse,
@@ -3204,13 +3206,18 @@ function FlowInner({
         return true;
       },
       setNodeMarkers: (id, icons) => {
-        if (!findAnyNode(docRef.current, id)) return false;
-        apply(setIcons(docRef.current, id, icons));
+        if (!findNodeOrCalloutAsMapNode(docRef.current, id)) return false;
+        apply(setIconsAny(docRef.current, id, icons));
         return true;
       },
       setNodeDue: (id, due) => {
-        if (!findAnyNode(docRef.current, id)) return false;
-        apply(setDue(docRef.current, id, due));
+        if (!findNodeOrCalloutAsMapNode(docRef.current, id)) return false;
+        apply(setDueAny(docRef.current, id, due));
+        return true;
+      },
+      setNodeResources: (id, resources) => {
+        if (!findNodeOrCalloutAsMapNode(docRef.current, id)) return false;
+        apply(setResourcesAny(docRef.current, id, resources));
         return true;
       },
       renameTag: (from, to) => apply(renameTag(docRef.current, from, to)),
@@ -3219,6 +3226,9 @@ function FlowInner({
         withSelectedAll((doc, id) => setProgressAny(doc, id, progress)),
       setSelectedDue: (due) => withSelectedAll((doc, id) => setDueAny(doc, id, due)),
       setSelectedStart: (start) => withSelectedAll((doc, id) => setStartAny(doc, id, start)),
+      setSelectedDuration: (days) => withSelectedAll((doc, id) => setDurationAny(doc, id, days)),
+      setSelectedResources: (resources) =>
+        withSelectedAll((doc, id) => setResourcesAny(doc, id, resources)),
       setSelectedPriority: (priority) =>
         withSelectedAll((doc, id) => setPriorityAny(doc, id, priority)),
       shiftDates: (days, scope) => {
@@ -3226,7 +3236,7 @@ function FlowInner({
         const scopeId =
           scope === "map" ? docRef.current.root.id : (selectedRef.current ?? undefined);
         if (scope === "branch" && !scopeId) return false;
-        const r = shiftDates(docRef.current, days, scopeId);
+        const r = shiftDatesAny(docRef.current, days, scopeId);
         if (r.doc === docRef.current) return false; // nothing dated in scope → no-op, report false
         apply(r);
         return true;
@@ -4492,11 +4502,26 @@ function FlowInner({
                         tasks. The shiftDates op is a no-op when nothing's dated, so this stays honest. */}
                       {(() => {
                         let hasDated = false;
-                        const scope = findAnyNode(docRef.current, id);
-                        if (scope)
-                          walkNodeTree(scope, (n) => {
-                            if (n.task?.start || n.task?.due) hasDated = true;
-                          });
+                        const scope = findNodeOrCalloutAsMapNode(docRef.current, id);
+                        const checkCallouts = (
+                          list?: {
+                            task?: { start?: string; due?: string };
+                            children?: typeof docRef.current.root.children;
+                            callouts?: unknown;
+                          }[],
+                        ) => {
+                          for (const co of list ?? []) {
+                            if (co.task?.start || co.task?.due) hasDated = true;
+                            for (const ch of co.children ?? []) checkNode(ch);
+                            checkCallouts(co.callouts as typeof list);
+                          }
+                        };
+                        const checkNode = (n: typeof docRef.current.root) => {
+                          if (n.task?.start || n.task?.due) hasDated = true;
+                          checkCallouts(n.callouts);
+                          for (const ch of n.children) checkNode(ch);
+                        };
+                        if (scope) checkNode(scope);
                         if (!hasDated) return null;
                         return (
                           <>
@@ -4516,7 +4541,7 @@ function FlowInner({
                                   type="button"
                                   className="mm-menu-chip"
                                   aria-label={t("canvas.menu.shiftDatesBy", { n: days })}
-                                  onClick={() => apply(shiftDates(docRef.current, days, id))}
+                                  onClick={() => apply(shiftDatesAny(docRef.current, days, id))}
                                 >
                                   {label}
                                 </button>

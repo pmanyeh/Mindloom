@@ -1,6 +1,13 @@
-import type { CompletionMode, DueMode, FilterCriteria, MapNode, MindMapDoc } from "./model/types";
+import type {
+  Callout,
+  CompletionMode,
+  DueMode,
+  FilterCriteria,
+  MapNode,
+  MindMapDoc,
+} from "./model/types";
 import { priorityLabel } from "./priority";
-import { progressMap } from "./progress";
+import { progressMapDoc } from "./progress";
 import { isDueSoon, isOverdue, todayISO } from "./taskDate";
 
 // Read-only "Power Filter": given criteria (free text + required markers/tags), find which nodes
@@ -92,7 +99,7 @@ function relMatches(
 }
 
 function nodeMatches(
-  n: MapNode,
+  n: Pick<MapNode, "topic" | "note" | "icons" | "tags" | "task">,
   c: FilterCriteria,
   q: string,
   today: string,
@@ -193,13 +200,30 @@ export function filterResult(
   today = todayISO(),
 ): FilterResult {
   const q = c.text.trim().toLowerCase();
-  // Effective (rolled-up) completion per node, so a "done" parent isn't flagged overdue.
-  const prog = new Map(progressMap(doc.root));
-  for (const f of doc.floatingTopics ?? []) for (const [k, v] of progressMap(f)) prog.set(k, v);
+  // Effective (rolled-up) completion per node (central, floating & Callout subtrees), so a "done"
+  // parent isn't flagged overdue.
+  const prog = progressMapDoc(doc);
   // Per-node out/in relationship-type sets, built once, only when the "has relationship" filter is on.
   const rel = c.relDir ? relationshipDirIndex(doc) : undefined;
   const lit = new Set<string>();
   let matches = 0;
+  const walkCallout = (co: Callout, ancestors: string[]): void => {
+    const view = {
+      topic: co.text,
+      note: co.note,
+      icons: co.icons,
+      tags: co.tags,
+      task: co.task,
+    };
+    if (nodeMatches(view, c, q, today, prog.get(co.id)?.progress, rel?.get(co.id))) {
+      matches += 1;
+      lit.add(co.id);
+      for (const a of ancestors) lit.add(a);
+    }
+    const next = [...ancestors, co.id];
+    for (const child of co.children ?? []) walk(child, next);
+    for (const nested of co.callouts ?? []) walkCallout(nested, next);
+  };
   const walk = (n: MapNode, ancestors: string[]): void => {
     if (nodeMatches(n, c, q, today, prog.get(n.id)?.progress, rel?.get(n.id))) {
       matches += 1;
@@ -207,6 +231,7 @@ export function filterResult(
       for (const a of ancestors) lit.add(a);
     }
     const next = [...ancestors, n.id];
+    for (const co of n.callouts ?? []) walkCallout(co, next);
     for (const child of n.children) walk(child, next);
   };
   walk(doc.root, []);

@@ -11,8 +11,9 @@ import type {
   NodeStyle,
   TopicSpacing,
 } from "../../model/types";
+import { addDaysISO } from "../../taskDate";
 import type { CopiedCallout } from "./calloutClipboard";
-import type { OpResult } from "./ops";
+import { type OpResult, setIcons } from "./ops";
 
 // Pure recursive Callout-Topic tree helpers (Phase 5 Batch 1 — MindManager Callout parity).
 // Lives inside the lazy FlowMindMap chunk (0 bytes on first load) so callout topics and their
@@ -1501,4 +1502,140 @@ export function collectAllTags(doc: MindMapDoc): string[] {
   walkNode(doc.root);
   for (const f of doc.floatingTopics ?? []) walkNode(f);
   return [...seen];
+}
+
+// ---------------------------------------------------------------------------
+// Phase 8: Task duration, resources, Kanban icon drop, & Callout-aware shiftDates
+// ---------------------------------------------------------------------------
+
+function pruneEmptyTask(target: { task?: MapNode["task"] }): void {
+  const t = target.task;
+  if (!t) return;
+  const hasAny =
+    t.progress !== undefined ||
+    t.priority !== undefined ||
+    t.start !== undefined ||
+    t.due !== undefined ||
+    t.durationDays !== undefined ||
+    (t.resources !== undefined && t.resources.length > 0);
+  if (!hasAny) target.task = undefined;
+}
+
+/** Set (or clear with undefined / <=0) `task.durationDays` on ANY topic (main, floating, Callout). */
+export function setDurationAny(doc: MindMapDoc, id: string, days: number | undefined): OpResult {
+  const normalized =
+    days !== undefined && Number.isFinite(days) && days > 0
+      ? Math.round(days * 10) / 10
+      : undefined;
+  const applyDur = (target: { task?: MapNode["task"] }): boolean => {
+    if (target.task?.durationDays === normalized) return false;
+    if (normalized === undefined) {
+      if (!target.task) return false;
+      const { durationDays: _, ...rest } = target.task;
+      target.task = rest;
+      pruneEmptyTask(target);
+      return true;
+    }
+    target.task = { ...target.task, durationDays: normalized };
+    return true;
+  };
+  if (locateInCallouts(doc, id)) {
+    return mutateCalloutTarget(doc, id, (t) => applyDur(t));
+  }
+  const next = structuredClone(doc);
+  const node = findMapNodeAny(next, id);
+  if (!node || !applyDur(node)) return { doc };
+  return { doc: next };
+}
+
+/** Replace (or clear with []) `task.resources` on ANY topic (main, floating, Callout). */
+export function setResourcesAny(doc: MindMapDoc, id: string, resources: string[]): OpResult {
+  const clean: string[] = [];
+  const seen = new Set<string>();
+  for (const r of resources) {
+    const trimmed = r.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push(trimmed);
+  }
+  const applyRes = (target: { task?: MapNode["task"] }): boolean => {
+    const cur = target.task?.resources ?? [];
+    if (cur.length === clean.length && cur.every((v, i) => v === clean[i])) return false;
+    if (clean.length === 0) {
+      if (!target.task) return false;
+      const { resources: _, ...rest } = target.task;
+      target.task = rest;
+      pruneEmptyTask(target);
+      return true;
+    }
+    target.task = { ...target.task, resources: clean };
+    return true;
+  };
+  if (locateInCallouts(doc, id)) {
+    return mutateCalloutTarget(doc, id, (t) => applyRes(t));
+  }
+  const next = structuredClone(doc);
+  const node = findMapNodeAny(next, id);
+  if (!node || !applyRes(node)) return { doc };
+  return { doc: next };
+}
+
+/** Replace the marker list on ANY topic (main, floating, or Callout) — used by Kanban marker drops. */
+export function setIconsAny(doc: MindMapDoc, id: string, icons: string[]): OpResult {
+  const clean = icons.length > 0 ? [...icons] : undefined;
+  if (locateInCallouts(doc, id)) {
+    return mutateCalloutTarget(doc, id, (t) => {
+      t.icons = clean;
+      return true;
+    });
+  }
+  return setIcons(doc, id, icons);
+}
+
+/** Shift every `task.start` and `task.due` by `days` across main topics, floating topics, AND
+ *  Callouts. With `scopeId` omitted or equal to `doc.root.id`, shifts the whole map; otherwise
+ *  shifts only that node/Callout and its descendants (including attached Callouts). */
+export function shiftDatesAny(doc: MindMapDoc, days: number, scopeId?: string): OpResult {
+  if (!Number.isFinite(days) || days === 0) return { doc };
+  const next = structuredClone(doc);
+  let changed = false;
+  const shiftTask = (target: { task?: MapNode["task"] }) => {
+    const t = target.task;
+    if (!t) return;
+    if (t.start) {
+      t.start = addDaysISO(t.start, days);
+      changed = true;
+    }
+    if (t.due) {
+      t.due = addDaysISO(t.due, days);
+      changed = true;
+    }
+  };
+  const walkCallout = (c: Callout) => {
+    shiftTask(c);
+    for (const ch of c.children ?? []) walkNode(ch);
+    for (const nested of c.callouts ?? []) walkCallout(nested);
+  };
+  const walkNode = (n: MapNode) => {
+    shiftTask(n);
+    for (const co of n.callouts ?? []) walkCallout(co);
+    for (const ch of n.children) walkNode(ch);
+  };
+
+  if (!scopeId || scopeId === next.root.id) {
+    walkNode(next.root);
+    for (const f of next.floatingTopics ?? []) walkNode(f);
+  } else {
+    const coHit = locateInCallouts(next, scopeId);
+    if (coHit) {
+      if (coHit.kind === "callout") walkCallout(coHit.callout);
+      else walkNode(coHit.node);
+    } else {
+      const target = findMapNodeAny(next, scopeId);
+      if (target) walkNode(target);
+    }
+  }
+  return changed ? { doc: next } : { doc };
 }

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  UNASSIGNED,
   UNTAGGED,
   boardColumns,
   bucketDueDate,
   buildBoard,
   reMarkForMove,
+  reResourceForMove,
   retagForMove,
   scheduleBucketOf,
 } from "../src/board";
@@ -166,5 +168,40 @@ describe("schedule board (item 5)", () => {
   it("buildBoard lays out Unscheduled first, then the date buckets", () => {
     const cols = buildBoard(doc, { kind: "schedule" }, "2026-06-24");
     expect(cols.map((c) => c.key)).toEqual(["unscheduled", "overdue", "today", "week", "later"]);
+  });
+});
+
+describe("resource board (Phase 8)", () => {
+  const resDoc: MindMapDoc = {
+    schemaVersion: 1,
+    id: "res",
+    title: "T",
+    root: {
+      id: "r",
+      topic: "Root",
+      children: [
+        {
+          id: "a",
+          topic: "Backend",
+          task: { resources: ["Alice", "Bob"] },
+          callouts: [{ id: "co1", text: "Review", dx: 0, dy: -30, task: { resources: ["Carol"] } }],
+          children: [],
+        },
+        { id: "b", topic: "Docs", children: [] },
+      ],
+    },
+  };
+
+  it("groups by assignee/resource including Callouts, with Unassigned last", () => {
+    const cols = buildBoard(resDoc, { kind: "resource" }, "2026-06-24");
+    expect(cols.map((c) => c.key)).toEqual(["Alice", "Bob", "Carol", UNASSIGNED]);
+    expect(cols.find((c) => c.key === "Carol")?.cards.map((x) => x.id)).toEqual(["co1"]);
+    expect(cols.find((c) => c.key === UNASSIGNED)?.cards.map((x) => x.id)).toEqual(["r", "b"]);
+  });
+
+  it("reResourceForMove swaps only the dragged column's assignee", () => {
+    expect(reResourceForMove(["Alice", "Bob"], "Alice", "Carol")).toEqual(["Bob", "Carol"]);
+    expect(reResourceForMove(["Alice"], "Alice", UNASSIGNED)).toEqual([]);
+    expect(reResourceForMove([], UNASSIGNED, "Alice")).toEqual(["Alice"]);
   });
 });
