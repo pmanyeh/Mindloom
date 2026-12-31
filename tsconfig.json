@@ -22,6 +22,7 @@
     "*.config.ts",
     "tools/mmap-cli.ts",
     "tools/mmap-corpus-cli.ts",
-    "tools/mmap-real-cli.ts"
+    "tools/mmap-real-cli.ts",
+    "tools/mcp/**/*.ts"
   ]
 }

@@ -197,8 +197,16 @@ function extractTask(topic: Xml): TaskInfo | undefined {
   if (due) info.due = due;
   const start = isoDate(t[`${ATTR}StartDate`]);
   if (start) info.start = start;
+  const rawMins = Number(t[`${ATTR}DurationMinutes`]);
+  const rawHours = Number(t[`${ATTR}DurationHours`]);
   const rawDur = Number(t[`${ATTR}Duration`]);
-  if (Number.isFinite(rawDur) && rawDur > 0) {
+  if (Number.isFinite(rawMins) && rawMins > 0) {
+    const days = Math.round((rawMins / 480) * 10) / 10;
+    if (days > 0) info.durationDays = days;
+  } else if (Number.isFinite(rawHours) && rawHours > 0) {
+    const days = Math.round((rawHours / 8) * 10) / 10;
+    if (days > 0) info.durationDays = days;
+  } else if (Number.isFinite(rawDur) && rawDur > 0) {
     const unit = String(t[`${ATTR}DurationUnit`] ?? "")
       .replace(/^urn:mindjet:/i, "")
       .toLowerCase();

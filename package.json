@@ -9,7 +9,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:site": "vite build && node scripts/build-site.mjs",
     "preview": "vite preview",
+    "mcp": "node tools/mcp/server.mjs",
     "mmap-inspect": "node --experimental-strip-types tools/mmap-cli.ts inspect",
     "mmap-normalize": "node --experimental-strip-types tools/mmap-cli.ts normalize",
     "mmap-corpus:generate": "node --experimental-strip-types tools/mmap-corpus-cli.ts",

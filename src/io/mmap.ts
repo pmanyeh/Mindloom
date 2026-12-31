@@ -496,7 +496,9 @@ function calloutXml(
       Number.isFinite(t.durationDays) &&
       t.durationDays > 0
     ) {
-      attrs.push(`Duration="${t.durationDays}" DurationUnit="urn:mindjet:Day"`);
+      const mins = Math.max(1, Math.round(t.durationDays * 480));
+      const hrs = Math.round(mins / 60);
+      attrs.push(`DurationUnit="urn:mindjet:Day" DurationHours="${hrs}" DurationMinutes="${mins}"`);
     }
     if (t.resources?.length) attrs.push(`Resources="${esc(t.resources.join(","))}"`);
     if (attrs.length) parts.push(`<ap:Task ${attrs.join(" ")}/>`);
@@ -614,7 +616,9 @@ function topicXml(
       Number.isFinite(t.durationDays) &&
       t.durationDays > 0
     ) {
-      attrs.push(`Duration="${t.durationDays}" DurationUnit="urn:mindjet:Day"`);
+      const mins = Math.max(1, Math.round(t.durationDays * 480));
+      const hrs = Math.round(mins / 60);
+      attrs.push(`DurationUnit="urn:mindjet:Day" DurationHours="${hrs}" DurationMinutes="${mins}"`);
     }
     if (t.resources?.length) attrs.push(`Resources="${esc(t.resources.join(","))}"`);
     if (attrs.length) parts.push(`<ap:Task ${attrs.join(" ")}/>`);
